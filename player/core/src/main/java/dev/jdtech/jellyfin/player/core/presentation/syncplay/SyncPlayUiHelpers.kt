@@ -1,13 +1,25 @@
 package dev.jdtech.jellyfin.player.core.presentation.syncplay
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayActiveGroupMedia
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNotification
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.SendCommandType
 
@@ -79,35 +91,101 @@ val SyncPlayState.isIndicatorPlaying: Boolean
 val SyncPlayState.isIndicatorWaiting: Boolean
     get() = isActive && (activeGroup?.state == GroupStateType.WAITING || isIndicatorReconnecting)
 
+/** Maps [SyncPlayConnectionStatus] to its localized status string resource. */
+@StringRes
+fun SyncPlayConnectionStatus.labelRes(): Int =
+    when (this) {
+        SyncPlayConnectionStatus.CONNECTED -> PlayerR.string.syncplay_status_connected
+        SyncPlayConnectionStatus.CONNECTING,
+        SyncPlayConnectionStatus.RECONNECTING -> PlayerR.string.syncplay_status_connecting
+        SyncPlayConnectionStatus.DISCONNECTED -> PlayerR.string.syncplay_status_disconnected
+    }
+
+/** Maps Jellyfin [GroupStateType] to its localized SyncPlay room state string resource. */
+@StringRes
+fun GroupStateType.labelRes(): Int =
+    when (this) {
+        GroupStateType.PLAYING -> PlayerR.string.syncplay_state_playing
+        GroupStateType.PAUSED -> PlayerR.string.syncplay_state_paused
+        GroupStateType.WAITING -> PlayerR.string.syncplay_state_waiting
+        GroupStateType.IDLE -> PlayerR.string.syncplay_state_idle
+    }
+
+data class SyncPlayMediaDisplayText(
+    val primaryTitle: String,
+    val secondaryLine: String?,
+)
+
+/** Resolves display titles for an active group's currently playing media item or episode. */
+@Composable
+fun SyncPlayActiveGroupMedia.displayText(): SyncPlayMediaDisplayText {
+    val primaryTitle =
+        seriesName?.takeIf { it.isNotBlank() }
+            ?: itemTitle?.takeIf { it.isNotBlank() }
+            ?: stringResource(PlayerR.string.syncplay_active_stream_fallback)
+    val seasonNum = seasonNumber
+    val episodeNum = episodeNumber
+    val releaseYear = year
+    val secondaryLine =
+        when {
+            seasonNum != null && episodeNum != null ->
+                stringResource(
+                    PlayerR.string.syncplay_episode_subtitle_format,
+                    seasonNum,
+                    episodeNum,
+                    itemTitle.orEmpty(),
+                )
+            releaseYear != null -> releaseYear.toString()
+            else -> null
+        }
+    return SyncPlayMediaDisplayText(primaryTitle = primaryTitle, secondaryLine = secondaryLine)
+}
+
+/** Formats a participant chip label, appending device count when > 1. */
+@Composable
+fun SyncPlayParticipant.formattedLabel(): String =
+    if (sessionCount > 1) {
+        stringResource(PlayerR.string.syncplay_participant_multi_device, username, sessionCount)
+    } else {
+        username
+    }
+
 /**
- * Deduplicates raw SyncPlay session usernames case-insensitively while preserving first-seen
- * display casing and counting multiple concurrent sessions per user.
+ * Tracks persistent and transient SyncPlay banner text for player overlays, returning whether a
+ * banner should currently be visible paired with the latest non-blank text for smooth fade-outs.
  */
-fun groupSyncPlayParticipants(
-    rawParticipants: List<String>,
-    currentUsername: String? = null,
-    avatarUrlProvider: (String) -> String? = { null },
-): List<SyncPlayParticipant> {
-    if (rawParticipants.isEmpty()) return emptyList()
-    val grouped = LinkedHashMap<String, Pair<String, Int>>()
-    for (rawName in rawParticipants) {
-        val key = rawName.lowercase()
-        val existing = grouped[key]
-        if (existing == null) {
-            grouped[key] = rawName to 1
-        } else {
-            grouped[key] = existing.first to (existing.second + 1)
+@Composable
+fun rememberSyncPlayBannerState(
+    syncPlayState: SyncPlayState,
+    notifications: Flow<SyncPlayNotification>,
+): Pair<Boolean, String> {
+    val context = LocalContext.current
+    var transientMessage by remember { mutableStateOf<String?>(null) }
+    var transientSeq by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(notifications) {
+        notifications.collect { notification ->
+            val msg = notification.toMessage(context)
+            if (msg.isNotBlank()) {
+                transientMessage = msg
+                transientSeq++
+            }
         }
     }
-    return grouped.values.map { (displayName, count) ->
-        SyncPlayParticipant(
-            username = displayName,
-            isCurrentUser =
-                currentUsername != null && displayName.equals(currentUsername, ignoreCase = true),
-            sessionCount = count,
-            avatarUrl = avatarUrlProvider(displayName),
-        )
+
+    LaunchedEffect(transientMessage, transientSeq) {
+        if (transientMessage != null) {
+            delay(2_500L.milliseconds)
+            transientMessage = null
+        }
     }
+
+    val displayMessage = syncPlayState.persistentStatusMessage() ?: transientMessage
+    var lastDisplayText by remember { mutableStateOf("") }
+    if (displayMessage != null) {
+        lastDisplayText = displayMessage
+    }
+    return (displayMessage != null) to lastDisplayText
 }
 
 /**
@@ -121,19 +199,8 @@ fun formatSyncPlayParticipantsLabel(participants: List<SyncPlayParticipant>): St
     }
     val builder = StringBuilder()
     for (index in participants.indices) {
-        val participant = participants[index]
         if (index > 0) builder.append(", ")
-        builder.append(
-            if (participant.sessionCount > 1) {
-                stringResource(
-                    PlayerR.string.syncplay_participant_multi_device,
-                    participant.username,
-                    participant.sessionCount,
-                )
-            } else {
-                participant.username
-            },
-        )
+        builder.append(participants[index].formattedLabel())
     }
     return builder.toString()
 }

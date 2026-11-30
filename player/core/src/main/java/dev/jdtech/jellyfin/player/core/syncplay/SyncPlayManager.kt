@@ -533,14 +533,7 @@ constructor(
         }
 
         return try {
-            val user = jellyfinApi.userApi.getCurrentUser().content
-            currentUsername = user.name
-            isCurrentUserAdmin = user.policy?.isAdministrator == true
-            queueManager.cacheUserAvatar(
-                username = user.name,
-                userId = user.id,
-                primaryImageTag = user.primaryImageTag,
-            )
+            val user = fetchAndCacheCurrentUser()
             val access =
                 user.policy?.syncPlayAccess ?: SyncPlayUserAccessType.CREATE_AND_JOIN_GROUPS
             _state.update { current ->
@@ -1149,25 +1142,29 @@ constructor(
         }
     }
 
+    private suspend fun fetchAndCacheCurrentUser() =
+        jellyfinApi.userApi.getCurrentUser().content.also { user ->
+            currentUsername = user.name
+            isCurrentUserAdmin = user.policy?.isAdministrator == true
+            queueManager.cacheUserAvatar(
+                username = user.name,
+                userId = user.id,
+                primaryImageTag = user.primaryImageTag,
+            )
+        }
+
     private suspend fun ensureCapabilitiesPosted(force: Boolean = false) {
         val key = jellyfinApi.api.baseUrl to jellyfinApi.userId
         if (currentUsername == null && jellyfinApi.userId != null) {
             val currentUser =
                 try {
-                    jellyfinApi.userApi.getCurrentUser().content
+                    fetchAndCacheCurrentUser()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     null
                 }
             if (currentUser != null) {
-                currentUsername = currentUser.name
-                isCurrentUserAdmin = currentUser.policy?.isAdministrator == true
-                queueManager.cacheUserAvatar(
-                    username = currentUser.name,
-                    userId = currentUser.id,
-                    primaryImageTag = currentUser.primaryImageTag,
-                )
                 _state.update { current ->
                     current.copy(
                         currentUsername = currentUser.name,

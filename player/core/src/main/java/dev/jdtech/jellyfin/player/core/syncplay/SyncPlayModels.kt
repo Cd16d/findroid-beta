@@ -6,6 +6,7 @@ import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupRepeatMode
 import org.jellyfin.sdk.model.api.GroupShuffleMode
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.SendCommand
 import org.jellyfin.sdk.model.api.SendCommandType
 import org.jellyfin.sdk.model.api.SyncPlayUserAccessType
@@ -27,6 +28,25 @@ data class SyncPlayQueueEntry(
     val itemId: UUID,
     val playlistItemId: UUID,
 )
+
+data class SyncPlayQueueAnchor(
+    val itemId: UUID,
+    val playlistItemId: UUID,
+    val startPositionMs: Long,
+    val serverUtcMs: Long,
+    val isPlaying: Boolean,
+)
+
+fun PlayQueueUpdate.toActiveQueueAnchor(ticksPerMs: Long = 10_000L): SyncPlayQueueAnchor? {
+    val activeItem = playlist.getOrNull(playingItemIndex) ?: return null
+    return SyncPlayQueueAnchor(
+        itemId = activeItem.itemId,
+        playlistItemId = activeItem.playlistItemId,
+        startPositionMs = (startPositionTicks / ticksPerMs).coerceAtLeast(0L),
+        serverUtcMs = lastUpdate.toEpochMilliSystemDefault(),
+        isPlaying = isPlaying,
+    )
+}
 
 data class SyncPlayPlaybackAnchor(
     val playlistItemId: UUID,
@@ -78,6 +98,37 @@ data class SyncPlayParticipant(
     val sessionCount: Int = 1,
     val avatarUrl: String? = null,
 )
+
+/**
+ * Deduplicates raw SyncPlay session usernames case-insensitively while preserving first-seen
+ * display casing and counting multiple concurrent sessions per user.
+ */
+fun groupSyncPlayParticipants(
+    rawParticipants: List<String>,
+    currentUsername: String? = null,
+    avatarUrlProvider: (String) -> String? = { null },
+): List<SyncPlayParticipant> {
+    if (rawParticipants.isEmpty()) return emptyList()
+    val grouped = LinkedHashMap<String, Pair<String, Int>>()
+    for (rawName in rawParticipants) {
+        val key = rawName.lowercase()
+        val existing = grouped[key]
+        if (existing == null) {
+            grouped[key] = rawName to 1
+        } else {
+            grouped[key] = existing.first to (existing.second + 1)
+        }
+    }
+    return grouped.values.map { (displayName, count) ->
+        SyncPlayParticipant(
+            username = displayName,
+            isCurrentUser =
+                currentUsername != null && displayName.equals(currentUsername, ignoreCase = true),
+            sessionCount = count,
+            avatarUrl = avatarUrlProvider(displayName),
+        )
+    }
+}
 
 data class SyncPlayCommandEnvelope(
     val command: SendCommand,

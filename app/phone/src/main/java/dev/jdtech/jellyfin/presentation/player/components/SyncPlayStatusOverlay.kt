@@ -19,16 +19,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -36,16 +32,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.player.core.R as PlayerR
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.persistentStatusMessage
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.toMessage
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.rememberSyncPlayBannerState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNotification
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import java.util.UUID
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import org.jellyfin.sdk.model.api.GroupStateType
@@ -125,42 +118,19 @@ fun SyncPlayStatusBanner(
     notifications: Flow<SyncPlayNotification> = emptyFlow(),
     suppressDisplay: Boolean = false,
 ) {
-    val context = LocalContext.current
-    var transientMessage by remember { mutableStateOf<String?>(null) }
-    var transientSeq by remember { mutableLongStateOf(0L) }
-
-    LaunchedEffect(notifications) {
-        notifications.collect { notification ->
-            val msg = notification.toMessage(context)
-            if (msg.isNotBlank()) {
-                transientMessage = msg
-                transientSeq++
-            }
-        }
-    }
-
-    LaunchedEffect(transientMessage, transientSeq) {
-        if (transientMessage != null) {
-            delay(2_500L.milliseconds)
-            transientMessage = null
-        }
-    }
-
-    val persistentMessage = syncPlayState.persistentStatusMessage()
-
-    val displayMessage = persistentMessage ?: transientMessage
-    var lastDisplayText by remember { mutableStateOf("") }
-    if (displayMessage != null) {
-        lastDisplayText = displayMessage
-    }
+    val (isBannerVisible, bannerText) =
+        rememberSyncPlayBannerState(
+            syncPlayState = syncPlayState,
+            notifications = notifications,
+        )
     AnimatedVisibility(
-        visible = !suppressDisplay && displayMessage != null,
+        visible = !suppressDisplay && isBannerVisible,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier,
     ) {
         PlayerFeedbackPill(
-            text = lastDisplayText,
+            text = bannerText,
             leadingIcon = CoreR.drawable.ic_syncplay,
         )
     }

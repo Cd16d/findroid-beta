@@ -1,20 +1,20 @@
 package dev.jdtech.jellyfin.player.core.presentation.syncplay
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import java.util.UUID
 import javax.inject.Inject
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -26,26 +26,27 @@ class SyncPlayViewModel
 @Inject
 constructor(
     private val syncPlayManager: SyncPlayManager,
-    private val jellyfinApi: JellyfinApi,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     val state: StateFlow<SyncPlayState> = syncPlayManager.state
     val navigationEvents: SharedFlow<SyncPlayNavigationEvent> = syncPlayManager.navigationEvents
 
-    private val _currentUsername = MutableStateFlow<String?>(null)
-    val currentUsername: StateFlow<String?> = _currentUsername.asStateFlow()
+    val currentUsername: StateFlow<String?> =
+        state
+            .map { it.currentUsername }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = syncPlayManager.state.value.currentUsername,
+            )
 
     fun refreshAccess() {
-        appScope.launch {
-            syncPlayManager.refreshUserAccess()
-            refreshCurrentUsername()
-        }
+        appScope.launch { syncPlayManager.refreshUserAccess() }
     }
 
     fun refreshGroups() {
         appScope.launch {
             syncPlayManager.refreshUserAccess()
-            refreshCurrentUsername()
             syncPlayManager.refreshAvailableGroups()
             if (syncPlayManager.state.value.isActive) {
                 syncPlayManager.refreshActiveGroup()
@@ -99,24 +100,5 @@ constructor(
 
     fun clearError() {
         syncPlayManager.clearError()
-    }
-
-    private suspend fun refreshCurrentUsername() {
-        val currentUserId = jellyfinApi.userId
-        if (currentUserId == null) {
-            _currentUsername.value = null
-            return
-        }
-        val name =
-            try {
-                jellyfinApi.userApi.getCurrentUser().content.name
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        if (name != null) {
-            _currentUsername.value = name
-        }
     }
 }

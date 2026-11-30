@@ -69,14 +69,17 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatSyncPlayParticipantsLabel
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.groupSyncPlayParticipants
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.formattedLabel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.labelRes
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayActiveGroupMedia
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimingConfig
+import dev.jdtech.jellyfin.player.core.syncplay.groupSyncPlayParticipants
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
@@ -396,16 +399,7 @@ private fun SyncPlayActiveGroupContent(
             contentPadding = PaddingValues(bottom = 12.dp),
         ) {
             item(key = "active_header") {
-                val connectionTextRes =
-                    when (state.connectionStatus) {
-                        SyncPlayConnectionStatus.CONNECTED ->
-                            PlayerR.string.syncplay_status_connected
-                        SyncPlayConnectionStatus.CONNECTING,
-                        SyncPlayConnectionStatus.RECONNECTING ->
-                            PlayerR.string.syncplay_status_connecting
-                        SyncPlayConnectionStatus.DISCONNECTED ->
-                            PlayerR.string.syncplay_status_disconnected
-                    }
+                val connectionTextRes = state.connectionStatus.labelRes()
                 val connectionColor =
                     when (state.connectionStatus) {
                         SyncPlayConnectionStatus.CONNECTED ->
@@ -539,25 +533,7 @@ private fun SyncPlayNowPlayingCard(
     media: SyncPlayActiveGroupMedia,
     onOpenPlayer: () -> Unit,
 ) {
-    val primaryTitle =
-        media.seriesName?.takeIf { it.isNotBlank() }
-            ?: media.itemTitle?.takeIf { it.isNotBlank() }
-            ?: stringResource(PlayerR.string.syncplay_active_stream_fallback)
-    val seasonNum = media.seasonNumber
-    val episodeNum = media.episodeNumber
-    val year = media.year
-    val secondaryLine =
-        when {
-            seasonNum != null && episodeNum != null ->
-                stringResource(
-                    PlayerR.string.syncplay_episode_subtitle_format,
-                    seasonNum,
-                    episodeNum,
-                    media.itemTitle.orEmpty(),
-                )
-            year != null -> year.toString()
-            else -> null
-        }
+    val (primaryTitle, secondaryLine) = media.displayText()
 
     Surface(
         shape = CentralShapes.GroupSingle,
@@ -911,13 +887,7 @@ private fun SyncPlayNoticeCard(
 
 @Composable
 private fun SyncPlayStateChip(groupState: GroupStateType) {
-    val labelRes =
-        when (groupState) {
-            GroupStateType.PLAYING -> PlayerR.string.syncplay_state_playing
-            GroupStateType.PAUSED -> PlayerR.string.syncplay_state_paused
-            GroupStateType.WAITING -> PlayerR.string.syncplay_state_waiting
-            GroupStateType.IDLE -> PlayerR.string.syncplay_state_idle
-        }
+    val labelRes = groupState.labelRes()
     val containerColor =
         when (groupState) {
             GroupStateType.PLAYING -> MaterialTheme.colorScheme.primaryContainer
@@ -949,16 +919,7 @@ private fun SyncPlayStateChip(groupState: GroupStateType) {
 
 @Composable
 private fun SyncPlayParticipantChip(participant: SyncPlayParticipant) {
-    val label =
-        if (participant.sessionCount > 1) {
-            stringResource(
-                PlayerR.string.syncplay_participant_multi_device,
-                participant.username,
-                participant.sessionCount,
-            )
-        } else {
-            participant.username
-        }
+    val label = participant.formattedLabel()
     val containerColor =
         if (participant.isCurrentUser) {
             MaterialTheme.colorScheme.primaryContainer

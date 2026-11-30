@@ -122,8 +122,7 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.presentation.TrickplayScrubber
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.persistentStatusMessage
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.toMessage
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.rememberSyncPlayBannerState
 import dev.jdtech.jellyfin.player.local.mpv.updateMpvResizeMode
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -724,30 +723,13 @@ fun PlayerScreen(
             )
         }
 
-        var transientSyncPlayText by remember { mutableStateOf<String?>(null) }
-        var transientSyncPlaySeq by remember { mutableLongStateOf(0L) }
-        LaunchedEffect(viewModel) {
-            viewModel.syncPlayNotifications.collect { notification ->
-                val text = notification.toMessage(context)
-                if (text.isNotBlank()) {
-                    transientSyncPlayText = text
-                    transientSyncPlaySeq++
-                }
-            }
-        }
-        LaunchedEffect(transientSyncPlayText, transientSyncPlaySeq) {
-            if (transientSyncPlayText != null) {
-                delay(2_500L.milliseconds)
-                transientSyncPlayText = null
-            }
-        }
-        val bannerText = syncPlayState.persistentStatusMessage() ?: transientSyncPlayText
-        var lastBannerText by remember { mutableStateOf("") }
-        if (bannerText != null) {
-            lastBannerText = bannerText
-        }
+        val (isSyncPlayBannerVisible, syncPlayBannerText) =
+            rememberSyncPlayBannerState(
+                syncPlayState = syncPlayState,
+                notifications = viewModel.syncPlayNotifications,
+            )
         AnimatedVisibility(
-            visible = !isPanelOpen && bannerText != null,
+            visible = !isPanelOpen && isSyncPlayBannerVisible,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp).zIndex(9f),
@@ -767,7 +749,7 @@ fun PlayerScreen(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = lastBannerText,
+                    text = syncPlayBannerText,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,

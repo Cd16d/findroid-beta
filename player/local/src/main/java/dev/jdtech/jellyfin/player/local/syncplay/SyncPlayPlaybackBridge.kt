@@ -13,6 +13,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayPlaybackAnchor
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeSync
+import dev.jdtech.jellyfin.player.core.syncplay.toActiveQueueAnchor
 import dev.jdtech.jellyfin.player.core.syncplay.toEpochMilliSystemDefault
 import dev.jdtech.jellyfin.player.local.mpv.MPVPlayer
 import java.util.UUID
@@ -709,16 +710,16 @@ class SyncPlayPlaybackBridge(
         pendingDebouncedSeekTargetMs = null
         isSkipToSyncSeekInFlight = false
 
-        val activeEntry = update.playlist.getOrNull(update.playingItemIndex)
-        if (activeEntry == null) {
+        val anchor = update.toActiveQueueAnchor()
+        if (anchor == null) {
             currentAnchor = null
             resetInternalSpeedToNormal()
             player.pause()
             return
         }
 
-        val startPosMs = (update.startPositionTicks / TICKS_PER_MS).coerceAtLeast(0L)
-        val updateServerUtcMs = update.lastUpdate.toEpochMilliSystemDefault()
+        val startPosMs = anchor.startPositionMs
+        val updateServerUtcMs = anchor.serverUtcMs
         lastQueueUpdateServerUtcMs = maxOf(lastQueueUpdateServerUtcMs, updateServerUtcMs)
         val elapsedMs =
             if (update.isPlaying) {
@@ -730,12 +731,12 @@ class SyncPlayPlaybackBridge(
 
         currentAnchor =
             SyncPlayPlaybackAnchor(
-                playlistItemId = activeEntry.playlistItemId,
+                playlistItemId = anchor.playlistItemId,
                 positionMs = startPosMs,
                 serverUtcMs = updateServerUtcMs,
                 isPlaying = update.isPlaying,
             )
-        awaitingInitialReadyForItem = activeEntry.playlistItemId
+        awaitingInitialReadyForItem = anchor.playlistItemId
         hasReportedReadyForCurrentWaiting = false
         hasReportedBuffering = false
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -749,15 +750,14 @@ class SyncPlayPlaybackBridge(
             return
         }
         if (
-            isLocalStreamReloading &&
-                player.currentMediaItem?.mediaId == activeEntry.itemId.toString()
+            isLocalStreamReloading && player.currentMediaItem?.mediaId == anchor.itemId.toString()
         ) {
             return
         }
 
         val shouldPlay = update.isPlaying && groupState == GroupStateType.PLAYING
 
-        if (player.currentMediaItem?.mediaId == activeEntry.itemId.toString()) {
+        if (player.currentMediaItem?.mediaId == anchor.itemId.toString()) {
             if (abs(safePlayerPositionMs() - targetPosMs) > SAME_ITEM_SEEK_TOLERANCE_MS) {
                 activeDriftSeekExpiryElapsedMs = nowElapsed + DRIFT_SEEK_SUPPRESSION_WINDOW_MS
                 seekPlayerExact(targetPosMs)
@@ -772,7 +772,7 @@ class SyncPlayPlaybackBridge(
             }
         } else {
             callbacks.loadSyncPlayMediaItem(
-                itemId = activeEntry.itemId,
+                itemId = anchor.itemId,
                 startPositionMs = targetPosMs,
                 autoPlay = shouldPlay,
             )

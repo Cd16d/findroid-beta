@@ -4,7 +4,6 @@ import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidMovie
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.groupSyncPlayParticipants
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -66,25 +65,23 @@ constructor(
                     playlistItemId = it.playlistItemId,
                 )
             }
-        val activeEntry = entries.getOrNull(update.playingItemIndex)
-        val startPosMs = (update.startPositionTicks / TICKS_PER_MS).coerceAtLeast(0L)
-        val updateServerUtcMs = update.lastUpdate.toEpochMilliSystemDefault()
+        val anchor = update.toActiveQueueAnchor(TICKS_PER_MS)
         val activeMedia =
-            if (activeEntry != null) {
-                val existingForItem = existingMedia?.takeIf { it.itemId == activeEntry.itemId }
-                val cachedDetails = activeMediaCache[activeEntry.itemId]
+            if (anchor != null) {
+                val existingForItem = existingMedia?.takeIf { it.itemId == anchor.itemId }
+                val cachedDetails = activeMediaCache[anchor.itemId]
                 SyncPlayActiveGroupMedia(
-                    itemId = activeEntry.itemId,
-                    playlistItemId = activeEntry.playlistItemId,
+                    itemId = anchor.itemId,
+                    playlistItemId = anchor.playlistItemId,
                     itemTitle = existingForItem?.itemTitle ?: cachedDetails?.itemTitle,
                     seriesName = existingForItem?.seriesName ?: cachedDetails?.seriesName,
                     seasonNumber = existingForItem?.seasonNumber ?: cachedDetails?.seasonNumber,
                     episodeNumber = existingForItem?.episodeNumber ?: cachedDetails?.episodeNumber,
                     year = existingForItem?.year ?: cachedDetails?.year,
                     imageUrl = existingForItem?.imageUrl ?: cachedDetails?.imageUrl,
-                    isGroupPlaying = update.isPlaying,
-                    groupPositionMs = startPosMs,
-                    anchorServerUtcMs = updateServerUtcMs,
+                    isGroupPlaying = anchor.isPlaying,
+                    groupPositionMs = anchor.startPositionMs,
+                    anchorServerUtcMs = anchor.serverUtcMs,
                 )
             } else {
                 null

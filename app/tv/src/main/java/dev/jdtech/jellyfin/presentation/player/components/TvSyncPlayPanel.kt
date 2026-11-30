@@ -52,14 +52,17 @@ import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSidePanelContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatSyncPlayParticipantsLabel
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.groupSyncPlayParticipants
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.formattedLabel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.labelRes
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayActiveGroupMedia
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimingConfig
+import dev.jdtech.jellyfin.player.core.syncplay.groupSyncPlayParticipants
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import java.util.UUID
 import org.jellyfin.sdk.model.DateTime
@@ -274,17 +277,7 @@ private fun TvSyncPlayLobbyContent(
                     items = state.availableGroups,
                     key = { group -> group.groupId },
                 ) { group ->
-                    val stateLabel =
-                        when (group.state) {
-                            GroupStateType.PLAYING ->
-                                stringResource(PlayerR.string.syncplay_state_playing)
-                            GroupStateType.PAUSED ->
-                                stringResource(PlayerR.string.syncplay_state_paused)
-                            GroupStateType.WAITING ->
-                                stringResource(PlayerR.string.syncplay_state_waiting)
-                            GroupStateType.IDLE ->
-                                stringResource(PlayerR.string.syncplay_state_idle)
-                        }
+                    val stateLabel = stringResource(group.state.labelRes())
                     val groupedParticipants =
                         remember(group.participants) {
                             groupSyncPlayParticipants(
@@ -363,13 +356,7 @@ private fun TvSyncPlayActiveContent(
     val focusLeaveModifier =
         if (!showHomeNowPlaying) Modifier.focusRequester(initialFocusRequester) else Modifier
 
-    val stateLabelRes =
-        when (group.state) {
-            GroupStateType.PLAYING -> PlayerR.string.syncplay_state_playing
-            GroupStateType.PAUSED -> PlayerR.string.syncplay_state_paused
-            GroupStateType.WAITING -> PlayerR.string.syncplay_state_waiting
-            GroupStateType.IDLE -> PlayerR.string.syncplay_state_idle
-        }
+    val stateLabelRes = group.state.labelRes()
 
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -378,16 +365,7 @@ private fun TvSyncPlayActiveContent(
             contentPadding = PaddingValues(vertical = 4.dp),
         ) {
             item(key = "tv_active_header") {
-                val connectionTextRes =
-                    when (state.connectionStatus) {
-                        SyncPlayConnectionStatus.CONNECTED ->
-                            PlayerR.string.syncplay_status_connected
-                        SyncPlayConnectionStatus.CONNECTING,
-                        SyncPlayConnectionStatus.RECONNECTING ->
-                            PlayerR.string.syncplay_status_connecting
-                        SyncPlayConnectionStatus.DISCONNECTED ->
-                            PlayerR.string.syncplay_status_disconnected
-                    }
+                val connectionTextRes = state.connectionStatus.labelRes()
                 val connectionColor =
                     when (state.connectionStatus) {
                         SyncPlayConnectionStatus.CONNECTED -> Color.White.copy(alpha = 0.65f)
@@ -475,16 +453,7 @@ private fun TvSyncPlayActiveContent(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             participants.forEach { participant ->
-                                val label =
-                                    if (participant.sessionCount > 1) {
-                                        stringResource(
-                                            PlayerR.string.syncplay_participant_multi_device,
-                                            participant.username,
-                                            participant.sessionCount,
-                                        )
-                                    } else {
-                                        participant.username
-                                    }
+                                val label = participant.formattedLabel()
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -568,25 +537,7 @@ private fun TvSyncPlayNowPlayingCard(
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primaryTitle =
-        media.seriesName?.takeIf { it.isNotBlank() }
-            ?: media.itemTitle?.takeIf { it.isNotBlank() }
-            ?: stringResource(PlayerR.string.syncplay_active_stream_fallback)
-    val seasonNum = media.seasonNumber
-    val episodeNum = media.episodeNumber
-    val year = media.year
-    val secondaryLine =
-        when {
-            seasonNum != null && episodeNum != null ->
-                stringResource(
-                    PlayerR.string.syncplay_episode_subtitle_format,
-                    seasonNum,
-                    episodeNum,
-                    media.itemTitle.orEmpty(),
-                )
-            year != null -> year.toString()
-            else -> null
-        }
+    val (primaryTitle, secondaryLine) = media.displayText()
 
     Column(
         modifier =
