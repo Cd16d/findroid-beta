@@ -63,6 +63,7 @@ class SyncPlayPlaybackBridge(
 
     private var currentAnchor: SyncPlayPlaybackAnchor? = null
     private var lastCommandEmittedAtMs: Long = 0L
+    private var lastQueueUpdateServerUtcMs: Long = 0L
     private var currentCorrectionMode: SyncPlayCorrectionMode = SyncPlayCorrectionMode.NONE
     private var lastSkipToSyncElapsedMs: Long = 0L
     private var lastSyncActionElapsedMs: Long = 0L
@@ -129,6 +130,8 @@ class SyncPlayPlaybackBridge(
         currentAnchor = null
         isLocalStreamReloadPreparing = false
         isLocalStreamSwapPendingReady = false
+        lastCommandEmittedAtMs = 0L
+        lastQueueUpdateServerUtcMs = 0L
         transcodeGraceExpiryElapsedMs = 0L
         pipBufferingGraceExpiryElapsedMs = 0L
         lastObservedWaitingSeq = 0L
@@ -559,6 +562,7 @@ class SyncPlayPlaybackBridge(
         if (justEntered) {
             wasSyncPlayActive = true
             lastCommandEmittedAtMs = 0L
+            lastQueueUpdateServerUtcMs = 0L
             currentAnchor = null
             hasReportedBuffering = false
             isSkipToSyncSeekInFlight = false
@@ -639,6 +643,7 @@ class SyncPlayPlaybackBridge(
             cancelPlaybackTaskJobs()
             currentAnchor = null
             lastCommandEmittedAtMs = 0L
+            lastQueueUpdateServerUtcMs = 0L
             currentCorrectionMode = SyncPlayCorrectionMode.NONE
             isLocalStreamReloadPreparing = false
             isLocalStreamSwapPendingReady = false
@@ -697,7 +702,6 @@ class SyncPlayPlaybackBridge(
         readyBufferWaitJob?.cancel()
         readyBufferWaitJob = null
         pendingDebouncedSeekTargetMs = null
-        lastCommandEmittedAtMs = 0L
         isSkipToSyncSeekInFlight = false
 
         val activeEntry = update.playlist.getOrNull(update.playingItemIndex)
@@ -710,6 +714,7 @@ class SyncPlayPlaybackBridge(
 
         val startPosMs = (update.startPositionTicks / TICKS_PER_MS).coerceAtLeast(0L)
         val updateServerUtcMs = update.lastUpdate.toEpochMilliSystemDefault()
+        lastQueueUpdateServerUtcMs = maxOf(lastQueueUpdateServerUtcMs, updateServerUtcMs)
         val elapsedMs =
             if (update.isPlaying) {
                 (timeSync.nowPlaybackServerUtcMs() - updateServerUtcMs).coerceAtLeast(0L)
@@ -775,17 +780,22 @@ class SyncPlayPlaybackBridge(
         val activeGroupId = state.activeGroup?.groupId ?: return
         if (command.groupId != activeGroupId) return
 
+        val emittedAtMs = command.emittedAt.toEpochMilliSystemDefault()
         val activePlaylistItemId = state.activePlaylistItemId
         if (
             command.command != SendCommandType.STOP &&
                 activePlaylistItemId != null &&
-                command.playlistItemId != activePlaylistItemId &&
-                state.queue.none { it.playlistItemId == command.playlistItemId }
+                command.playlistItemId != activePlaylistItemId
         ) {
-            return
+            val isInQueue = state.queue.any { it.playlistItemId == command.playlistItemId }
+            val isOlderThanActiveQueue =
+                lastQueueUpdateServerUtcMs > 0L &&
+                    emittedAtMs < lastQueueUpdateServerUtcMs - STALE_COMMAND_TOLERANCE_MS
+            if (!isInQueue || isOlderThanActiveQueue) {
+                return
+            }
         }
 
-        val emittedAtMs = command.emittedAt.toEpochMilliSystemDefault()
         if (emittedAtMs < lastCommandEmittedAtMs - STALE_COMMAND_TOLERANCE_MS) {
             Timber.d(
                 "Ignoring stale SyncPlay command %s (%d < %d)",
@@ -795,7 +805,7 @@ class SyncPlayPlaybackBridge(
             )
             return
         }
-        lastCommandEmittedAtMs = emittedAtMs
+        lastCommandEmittedAtMs = maxOf(lastCommandEmittedAtMs, emittedAtMs)
 
         val whenServerMs = command.`when`.toEpochMilliSystemDefault()
         val delayMs = whenServerMs - timeSync.nowPlaybackServerUtcMs()
