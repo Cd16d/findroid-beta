@@ -2787,6 +2787,7 @@ constructor(
                     currentSource = null
                     currentSourceItemId = null
                     selectedAudioStreamIndex = null
+                    currentPlayMethod = PlayMethod.DIRECT_PLAY
                 }
                 val parentIndexNumber = item.parentIndexNumber
                 val indexNumber = item.indexNumber

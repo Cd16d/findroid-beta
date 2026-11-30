@@ -65,6 +65,7 @@ class SyncPlayPlaybackBridge(
     private var lastCommandEmittedAtMs: Long = 0L
     private var lastQueueUpdateServerUtcMs: Long = 0L
     private var currentCorrectionMode: SyncPlayCorrectionMode = SyncPlayCorrectionMode.NONE
+    private var lastAppliedSyncSpeed: Float? = null
     private var lastSkipToSyncElapsedMs: Long = 0L
     private var lastSyncActionElapsedMs: Long = 0L
     private var lastSyncActionGraceMs: Long = POST_SEEK_GRACE_MS
@@ -135,6 +136,7 @@ class SyncPlayPlaybackBridge(
         transcodeGraceExpiryElapsedMs = 0L
         pipBufferingGraceExpiryElapsedMs = 0L
         lastObservedWaitingSeq = 0L
+        lastAppliedSyncSpeed = null
         isSyncSpeedOverrideActive = false
         wasSyncPlayActive = false
     }
@@ -573,6 +575,7 @@ class SyncPlayPlaybackBridge(
             isUserScrubbing = false
             pendingDebouncedSeekTargetMs = null
             currentCorrectionMode = SyncPlayCorrectionMode.NONE
+            lastAppliedSyncSpeed = null
             skipSeekTimeoutJob?.cancel()
             awaitingInitialReadyForItem = state.activePlaylistItemId
             hasReportedReadyForCurrentWaiting = false
@@ -645,6 +648,7 @@ class SyncPlayPlaybackBridge(
             lastCommandEmittedAtMs = 0L
             lastQueueUpdateServerUtcMs = 0L
             currentCorrectionMode = SyncPlayCorrectionMode.NONE
+            lastAppliedSyncSpeed = null
             isLocalStreamReloadPreparing = false
             isLocalStreamSwapPendingReady = false
             transcodeGraceExpiryElapsedMs = 0L
@@ -658,6 +662,7 @@ class SyncPlayPlaybackBridge(
             pausedForBackgroundInSyncPlay = false
             pausedForAudioFocusLossInSyncPlay = false
             pendingDebouncedSeekTargetMs = null
+            lastAppliedSyncSpeed = null
             isSyncSpeedOverrideActive = false
             callbacks.onSyncPlaySessionExited()
             return
@@ -1039,6 +1044,14 @@ class SyncPlayPlaybackBridge(
             if (isSyncSpeedOverrideActive && !isUserScrubbing) {
                 resetInternalSpeedToNormal()
             }
+            if (currentCorrectionMode != SyncPlayCorrectionMode.NONE) {
+                currentCorrectionMode = SyncPlayCorrectionMode.NONE
+                syncPlayManager.updateDriftTelemetry(
+                    driftMs = 0.0,
+                    mode = SyncPlayCorrectionMode.NONE,
+                    playbackSpeed = 1.0f,
+                )
+            }
             return
         }
 
@@ -1375,16 +1388,22 @@ class SyncPlayPlaybackBridge(
 
     private fun applyInternalSyncSpeed(speed: Float) {
         isSyncSpeedOverrideActive = true
-        if (abs(player.playbackParameters.speed - speed) > SPEED_EPSILON) {
+        val currentTarget = lastAppliedSyncSpeed ?: player.playbackParameters.speed
+        if (abs(currentTarget - speed) > SPEED_EPSILON) {
+            lastAppliedSyncSpeed = speed
             player.setPlaybackSpeed(speed)
         }
     }
 
     private fun resetInternalSpeedToNormal() {
+        val currentTarget = lastAppliedSyncSpeed ?: player.playbackParameters.speed
         if (
-            isSyncSpeedOverrideActive || abs(player.playbackParameters.speed - 1f) > SPEED_EPSILON
+            isSyncSpeedOverrideActive ||
+                abs(currentTarget - 1f) > SPEED_EPSILON ||
+                abs(player.playbackParameters.speed - 1f) > SPEED_EPSILON
         ) {
             isSyncSpeedOverrideActive = true
+            lastAppliedSyncSpeed = 1f
             player.setPlaybackSpeed(1f)
         }
         isSyncSpeedOverrideActive = false
