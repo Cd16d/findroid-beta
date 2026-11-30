@@ -1,0 +1,169 @@
+package dev.jdtech.jellyfin.player.core.syncplay
+
+import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.repository.JellyfinRepository
+import io.mockk.every
+import io.mockk.mockk
+import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runTest
+import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.PlayQueueUpdate
+import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
+import org.jellyfin.sdk.model.api.SendCommand
+import org.jellyfin.sdk.model.api.SendCommandType
+import org.jellyfin.sdk.model.api.SyncPlayQueueItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SyncPlayQueueManagerTest {
+    private fun createQueueManager(scope: kotlinx.coroutines.CoroutineScope): SyncPlayQueueManager {
+        val jellyfinApi = mockk<JellyfinApi>(relaxed = true)
+        val repository = mockk<JellyfinRepository>(relaxed = true)
+        return SyncPlayQueueManager(
+            jellyfinApi = jellyfinApi,
+            repository = repository,
+            appScope = scope,
+        )
+    }
+
+    @Test
+    fun `toActiveQueueAnchor and parsePlayQueueUpdate extract queue entries and start ticks`() =
+        runTest {
+            val queueManager = createQueueManager(backgroundScope)
+            val itemId1 = UUID.randomUUID()
+            val playlistId1 = UUID.randomUUID()
+            val itemId2 = UUID.randomUUID()
+            val playlistId2 = UUID.randomUUID()
+            val lastUpdateEpochMs = 1_700_000_000_000L
+
+            val update =
+                mockk<PlayQueueUpdate>(relaxed = true) {
+                    every { playlist } returns
+                        listOf(
+                            SyncPlayQueueItem(itemId = itemId1, playlistItemId = playlistId1),
+                            SyncPlayQueueItem(itemId = itemId2, playlistItemId = playlistId2),
+                        )
+                    every { playingItemIndex } returns 1
+                    every { startPositionTicks } returns 42_500L * 10_000L
+                    every { lastUpdate } returns lastUpdateEpochMs.toSdkDateTime()
+                    every { isPlaying } returns true
+                    every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+                }
+
+            val anchor = update.toActiveQueueAnchor()
+            assertNotNull(anchor)
+            assertEquals(itemId2, anchor!!.itemId)
+            assertEquals(playlistId2, anchor.playlistItemId)
+            assertEquals(42_500L, anchor.startPositionMs)
+            assertEquals(lastUpdateEpochMs, anchor.serverUtcMs)
+            assertTrue(anchor.isPlaying)
+
+            val parsed = queueManager.parsePlayQueueUpdate(update, existingMedia = null)
+            assertEquals(2, parsed.entries.size)
+            assertEquals(itemId2, parsed.activeMedia?.itemId)
+            assertEquals(42_500L, parsed.activeMedia?.groupPositionMs)
+            assertTrue(parsed.activeMedia?.isGroupPlaying == true)
+        }
+
+    @Test
+    fun `applyCommandToActiveMedia updates playback state and clears on STOP`() = runTest {
+        val queueManager = createQueueManager(backgroundScope)
+        val itemId = UUID.randomUUID()
+        val playlistId = UUID.randomUUID()
+        val nowMs = 1_700_000_100_000L
+        val initialMedia =
+            SyncPlayActiveGroupMedia(
+                itemId = itemId,
+                playlistItemId = playlistId,
+                isGroupPlaying = false,
+                groupPositionMs = 10_000L,
+                anchorServerUtcMs = nowMs - 5_000L,
+            )
+
+        val unpauseCmd =
+            mockk<SendCommand>(relaxed = true) {
+                every { command } returns SendCommandType.UNPAUSE
+                every { playlistItemId } returns playlistId
+                every { `when` } returns nowMs.toSdkDateTime()
+                every { positionTicks } returns 25_000L * 10_000L
+            }
+        val playing =
+            queueManager.applyCommandToActiveMedia(
+                command = unpauseCmd,
+                currentMedia = initialMedia,
+                nowServerMs = nowMs,
+            )
+        assertNotNull(playing)
+        assertTrue(playing!!.isGroupPlaying)
+        assertEquals(25_000L, playing.groupPositionMs)
+
+        val stopCmd =
+            mockk<SendCommand>(relaxed = true) {
+                every { command } returns SendCommandType.STOP
+                every { playlistItemId } returns playlistId
+                every { `when` } returns (nowMs + 1_000L).toSdkDateTime()
+            }
+        val stopped =
+            queueManager.applyCommandToActiveMedia(
+                command = stopCmd,
+                currentMedia = playing,
+                nowServerMs = nowMs + 1_000L,
+            )
+        assertNull(stopped)
+    }
+
+    @Test
+    fun `applyGroupStateToActiveMedia keeps group playing only when state is PLAYING`() = runTest {
+        val queueManager = createQueueManager(backgroundScope)
+        val media =
+            SyncPlayActiveGroupMedia(
+                itemId = UUID.randomUUID(),
+                playlistItemId = UUID.randomUUID(),
+                isGroupPlaying = true,
+            )
+
+        val waiting =
+            queueManager.applyGroupStateToActiveMedia(
+                groupState = GroupStateType.PAUSED,
+                currentMedia = media,
+                nowServerMs = 1_000L,
+            )
+        assertFalse(waiting!!.isGroupPlaying)
+
+        val playing =
+            queueManager.applyGroupStateToActiveMedia(
+                groupState = GroupStateType.PLAYING,
+                currentMedia = waiting,
+                nowServerMs = 2_000L,
+            )
+        assertTrue(playing!!.isGroupPlaying)
+    }
+
+    @Test
+    fun `groupSyncPlayParticipants deduplicates case-insensitively and counts devices`() {
+        val grouped =
+            groupSyncPlayParticipants(
+                rawParticipants = listOf("Alice", "alice", "David", "Bob"),
+                currentUsername = "david",
+                avatarUrlProvider = { name -> "https://example.invalid/$name" },
+            )
+
+        assertEquals(3, grouped.size)
+        assertEquals("Alice", grouped[0].username)
+        assertEquals(2, grouped[0].sessionCount)
+        assertFalse(grouped[0].isCurrentUser)
+        assertEquals("https://example.invalid/Alice", grouped[0].avatarUrl)
+
+        assertEquals("David", grouped[1].username)
+        assertTrue(grouped[1].isCurrentUser)
+        assertEquals(1, grouped[1].sessionCount)
+
+        assertEquals("Bob", grouped[2].username)
+    }
+}

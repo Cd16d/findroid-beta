@@ -1,0 +1,384 @@
+package dev.jdtech.jellyfin.player.core.syncplay
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.SystemClock
+import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.api.JellyfinWebSocket
+import dev.jdtech.jellyfin.api.JellyfinWebSocketState
+import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.network.ServerConnectionState
+import dev.jdtech.jellyfin.repository.JellyfinRepository
+import dev.jdtech.jellyfin.settings.domain.AppPreferences
+import dev.jdtech.jellyfin.utils.NetworkConnectivity
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.operations.SyncPlayApi
+import org.jellyfin.sdk.api.operations.UserApi
+import org.jellyfin.sdk.model.DateTime
+import org.jellyfin.sdk.model.api.GroupInfoDto
+import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.IgnoreWaitRequestDto
+import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
+import org.jellyfin.sdk.model.api.PlayQueueUpdate
+import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
+import org.jellyfin.sdk.model.api.SyncPlayGroupJoinedUpdate
+import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
+import org.jellyfin.sdk.model.api.SyncPlayNotInGroupUpdate
+import org.jellyfin.sdk.model.api.SyncPlayPlayQueueUpdate
+import org.jellyfin.sdk.model.api.SyncPlayQueueItem
+import org.jellyfin.sdk.model.api.UserDto
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SyncPlayManagerTest {
+    private var monoClockMs = 10_000L
+
+    private lateinit var wsMessages: MutableSharedFlow<OutboundWebSocketMessage>
+    private lateinit var wsState: MutableStateFlow<JellyfinWebSocketState>
+    private lateinit var sessionChanges: MutableSharedFlow<Unit>
+    private lateinit var connectionState: MutableStateFlow<ServerConnectionState>
+    private lateinit var timeTelemetry: MutableStateFlow<SyncPlayTimeTelemetry>
+    private lateinit var beforeSwitchHooks: MutableList<suspend () -> Unit>
+
+    private lateinit var jellyfinApi: JellyfinApi
+    private lateinit var webSocket: JellyfinWebSocket
+    private lateinit var syncPlayApi: SyncPlayApi
+    private lateinit var userApi: UserApi
+    private lateinit var repository: JellyfinRepository
+    private lateinit var serverConnectionManager: ServerConnectionManager
+    private lateinit var networkConnectivity: NetworkConnectivity
+    private lateinit var timeSync: SyncPlayTimeSync
+    private lateinit var queueManager: SyncPlayQueueManager
+
+    @Before
+    fun setUp() {
+        mockkStatic(SystemClock::class)
+        every { SystemClock.elapsedRealtime() } answers { monoClockMs }
+
+        wsMessages = MutableSharedFlow(extraBufferCapacity = 32)
+        wsState = MutableStateFlow(JellyfinWebSocketState.Connected)
+        sessionChanges = MutableSharedFlow(extraBufferCapacity = 8)
+        connectionState = MutableStateFlow(ServerConnectionState(activeServerId = "server-1"))
+        timeTelemetry = MutableStateFlow(SyncPlayTimeTelemetry())
+        beforeSwitchHooks = mutableListOf()
+
+        syncPlayApi = mockk(relaxed = true)
+        userApi = mockk(relaxed = true)
+        webSocket =
+            mockk(relaxed = true) {
+                every { messages } returns wsMessages
+                every { state } returns wsState
+                coEvery { awaitConnected(any()) } returns true
+            }
+        val sdkApiClient =
+            mockk<ApiClient>(relaxed = true) {
+                every { baseUrl } returns "https://example.invalid"
+                every { accessToken } returns "token-123"
+            }
+        jellyfinApi =
+            mockk(relaxed = true) {
+                every { userId } returns UUID.randomUUID()
+                every { api } returns sdkApiClient
+                every { this@mockk.webSocket } returns this@SyncPlayManagerTest.webSocket
+                every { this@mockk.syncPlayApi } returns this@SyncPlayManagerTest.syncPlayApi
+                every { this@mockk.userApi } returns this@SyncPlayManagerTest.userApi
+                every { sessionChanges } returns this@SyncPlayManagerTest.sessionChanges
+                every { addBeforeSessionSwitchHook(any()) } answers
+                    {
+                        val hook = firstArg<suspend () -> Unit>()
+                        beforeSwitchHooks.add(hook)
+                    }
+            }
+        repository = mockk(relaxed = true)
+        serverConnectionManager = mockk(relaxed = true) { every { state } returns connectionState }
+        networkConnectivity =
+            mockk(relaxed = true) { every { observeNetworkChanges() } returns emptyFlow() }
+        timeSync =
+            mockk(relaxed = true) {
+                every { telemetry } returns timeTelemetry
+                every { nowServerUtcMs() } answers { 1_700_000_000_000L + monoClockMs }
+            }
+        queueManager =
+            mockk(relaxed = true) {
+                every { parsePlayQueueUpdate(any(), any()) } answers
+                    {
+                        val update = firstArg<PlayQueueUpdate>()
+                        val anchor = update.toActiveQueueAnchor()
+                        SyncPlayQueueManager.ParsedQueueUpdate(
+                            entries =
+                                update.playlist.map {
+                                    SyncPlayQueueEntry(it.itemId, it.playlistItemId)
+                                },
+                            activeMedia =
+                                anchor?.let {
+                                    SyncPlayActiveGroupMedia(
+                                        itemId = it.itemId,
+                                        playlistItemId = it.playlistItemId,
+                                        isGroupPlaying = it.isPlaying,
+                                        groupPositionMs = it.startPositionMs,
+                                        anchorServerUtcMs = it.serverUtcMs,
+                                    )
+                                },
+                        )
+                    }
+            }
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+    }
+
+    private fun createManager(testScope: kotlinx.coroutines.test.TestScope): SyncPlayManager {
+        val prefs = AppPreferences(mockk<SharedPreferences>(relaxed = true))
+        return SyncPlayManager(
+                context = mockk<Context>(relaxed = true),
+                jellyfinApi = jellyfinApi,
+                repository = repository,
+                serverConnectionManager = serverConnectionManager,
+                networkConnectivity = networkConnectivity,
+                timeSync = timeSync,
+                queueManager = queueManager,
+                appPreferences = prefs,
+                appScope = testScope.backgroundScope,
+            )
+            .also { testScope.runCurrent() }
+    }
+
+    @Test
+    fun `joining active playing group while detached shows now playing without auto-launching player`() =
+        runTest {
+            val manager = createManager(this)
+            val navEvents = mutableListOf<SyncPlayNavigationEvent>()
+            backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
+
+            val groupId = UUID.randomUUID()
+            val itemId = UUID.randomUUID()
+            val playlistItemId = UUID.randomUUID()
+
+            val joinedMessage =
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.PLAYING,
+                                    participants = listOf("Alice", "David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                )
+            val queueUpdate =
+                mockk<PlayQueueUpdate>(relaxed = true) {
+                    every { playlist } returns
+                        listOf(
+                            SyncPlayQueueItem(
+                                itemId = itemId,
+                                playlistItemId = playlistItemId,
+                            ),
+                        )
+                    every { playingItemIndex } returns 0
+                    every { startPositionTicks } returns 10_000L * 10_000L
+                    every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
+                    every { isPlaying } returns true
+                    every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+                }
+            val queueMessage =
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                )
+
+            wsMessages.tryEmit(joinedMessage)
+            wsMessages.tryEmit(queueMessage)
+            runCurrent()
+
+            // Option A: must NOT auto-launch PlayerActivity when detached on join.
+            assertTrue(navEvents.isEmpty())
+            assertFalse(manager.state.value.isPlayerAttached)
+            assertNotNull(manager.state.value.activeGroupMedia)
+            assertEquals(itemId, manager.state.value.activeMediaItemId)
+            coVerify { syncPlayApi.syncPlaySetIgnoreWait(IgnoreWaitRequestDto(ignoreWait = true)) }
+
+            // Explicit user "Open player" action emits LaunchPlayer.
+            manager.rejoinActiveGroupStream()
+            runCurrent()
+            assertEquals(1, navEvents.size)
+            assertEquals(
+                itemId,
+                (navEvents.single() as SyncPlayNavigationEvent.LaunchPlayer).itemId,
+            )
+        }
+
+    @Test
+    fun `detachPlayer sends IgnoreWait true and leaves active group card open`() = runTest {
+        val manager = createManager(this)
+        val groupId = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = groupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = groupId,
+                                groupName = "Living Room",
+                                state = GroupStateType.PLAYING,
+                                participants = listOf("David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        runCurrent()
+
+        manager.setPlayerAttached(true)
+        runCurrent()
+        assertTrue(manager.state.value.isPlayerAttached)
+        coVerify { syncPlayApi.syncPlaySetIgnoreWait(IgnoreWaitRequestDto(ignoreWait = false)) }
+
+        manager.detachPlayer()
+        runCurrent()
+        assertFalse(manager.state.value.isPlayerAttached)
+        assertNotNull(manager.state.value.activeGroup)
+        coVerify { syncPlayApi.syncPlaySetIgnoreWait(IgnoreWaitRequestDto(ignoreWait = true)) }
+    }
+
+    @Test
+    fun `beforeSessionSwitch hook leaves active group and clears state`() = runTest {
+        val manager = createManager(this)
+        val groupId = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = groupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = groupId,
+                                groupName = "Switch Room",
+                                state = GroupStateType.IDLE,
+                                participants = listOf("David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        runCurrent()
+        assertNotNull(manager.state.value.activeGroup)
+
+        // Simulate user switch hook registered in init.
+        assertEquals(1, beforeSwitchHooks.size)
+        beforeSwitchHooks.single().invoke()
+        runCurrent()
+
+        coVerify { syncPlayApi.syncPlayLeaveGroup() }
+        assertNull(manager.state.value.activeGroup)
+
+        val userDto = mockk<UserDto>(relaxed = true) { every { name } returns "NewUser" }
+        coEvery { userApi.getCurrentUser() } returns mockk { every { content } returns userDto }
+        sessionChanges.tryEmit(Unit)
+        runCurrent()
+
+        assertEquals("NewUser", manager.state.value.currentUsername)
+    }
+
+    @Test
+    fun `NotInGroup schedules backoff retry on transient failure and recovers when foregrounded`() =
+        runTest {
+            val manager = createManager(this)
+            val groupId = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Recover Room",
+                                    state = GroupStateType.PLAYING,
+                                    participants = listOf("David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+
+            // First recovery attempt fails transiently with RuntimeException -> stays active in
+            // RECONNECTING.
+            coEvery { syncPlayApi.syncPlayJoinGroup(any()) } throws RuntimeException("timeout")
+
+            // Advance past initial post-join recovery cooldown window if any.
+            monoClockMs += 10_000L
+            val notInGroup =
+                mockk<SyncPlayNotInGroupUpdate>(relaxed = true) {
+                    every { this@mockk.groupId } returns groupId
+                }
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = notInGroup,
+                ),
+            )
+            runCurrent()
+
+            assertNotNull(manager.state.value.activeGroup)
+            assertEquals(
+                SyncPlayConnectionStatus.RECONNECTING,
+                manager.state.value.connectionStatus,
+            )
+
+            // Next foreground / retry succeeds cleanly.
+            val recoveredGroup =
+                GroupInfoDto(
+                    groupId = groupId,
+                    groupName = "Recover Room",
+                    state = GroupStateType.PLAYING,
+                    participants = listOf("David"),
+                    lastUpdatedAt = DateTime.now(),
+                )
+            coEvery { syncPlayApi.syncPlayJoinGroup(any()) } returns mockk(relaxed = true)
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+                mockk { every { content } returns recoveredGroup }
+
+            advanceTimeBy(2_000L)
+            runCurrent()
+
+            assertEquals(SyncPlayConnectionStatus.CONNECTED, manager.state.value.connectionStatus)
+            coVerify(atLeast = 2) { syncPlayApi.syncPlayJoinGroup(any()) }
+        }
+}

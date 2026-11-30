@@ -368,7 +368,7 @@ class SyncPlayPlaybackBridge(
         val anchor = currentAnchor ?: return null
         val isPlayingNow = anchor.isPlaying && state.activeGroup?.state == GroupStateType.PLAYING
         val elapsedMs =
-            if (isPlayingNow) {
+            if (isPlayingNow && anchor.serverUtcMs > 0L) {
                 (timeSync.nowPlaybackServerUtcMsDouble() - anchor.serverUtcMs.toDouble())
                     .coerceAtLeast(0.0)
             } else {
