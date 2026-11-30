@@ -21,6 +21,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 
@@ -32,6 +33,9 @@ fun AccountMenuItemsList(
     onNavigateToGithub: () -> Unit,
     onNavigateToKofi: () -> Unit,
     modifier: Modifier = Modifier,
+    showSyncPlay: Boolean = false,
+    syncPlaySummary: String? = null,
+    onOpenSyncPlay: () -> Unit = {},
 ) {
     val topShape = CentralShapes.GroupTop
     val bottomShape = CentralShapes.GroupBottom
@@ -69,6 +73,60 @@ fun AccountMenuItemsList(
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
+        }
+
+        if (showSyncPlay) {
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Surface(
+                onClick = onOpenSyncPlay,
+                enabled = !isOffline,
+                shape = singleShape,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            text = stringResource(PlayerR.string.syncplay_title),
+                            color =
+                                if (isOffline) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                } else {
+                                    Color.Unspecified
+                                },
+                        )
+                    },
+                    supportingContent =
+                        syncPlaySummary?.let { summary ->
+                            {
+                                Text(
+                                    text = summary,
+                                    color =
+                                        if (isOffline) {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                )
+                            }
+                        },
+                    leadingContent = {
+                        Icon(
+                            ImageVector.vectorResource(CoreR.drawable.ic_syncplay),
+                            contentDescription = null,
+                            tint =
+                                when {
+                                    isOffline ->
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    syncPlaySummary != null -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))

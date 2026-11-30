@@ -91,6 +91,52 @@ fun PlaybackInfoView(
             }
         }
 
+        // 1.5. SyncPlay Info (when active)
+        if (infoData.isSyncPlayActive) {
+            item {
+                PlaybackInfoSectionCard(
+                    title = stringResource(id = PlayerR.string.playback_info_syncplay_section),
+                ) {
+                    infoData.syncPlaySyncedWith?.let {
+                        PlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_synced_with,
+                                ),
+                            value = it,
+                        )
+                    }
+                    infoData.syncPlayTimeOffset?.let {
+                        PlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_time_offset,
+                                ),
+                            value = it,
+                        )
+                    }
+                    infoData.syncPlayTimeDiff?.let {
+                        PlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_time_diff,
+                                ),
+                            value = it,
+                        )
+                    }
+                    infoData.syncPlaySyncMethod?.let {
+                        PlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_sync_method,
+                                ),
+                            value = it,
+                        )
+                    }
+                }
+            }
+        }
+
         // 2. Transcode Info (if transcoding)
         if (infoData.isTranscoding) {
             item {
@@ -560,6 +606,11 @@ private fun PlaybackInfoViewPreview() {
                             playerBackend = "ExoPlayer (Transcode)",
                             streamType = "HLS (https)",
                             playerResolution = "1920x106",
+                            isSyncPlayActive = true,
+                            syncPlaySyncedWith = "Server",
+                            syncPlayTimeOffset = "791.50 ms",
+                            syncPlayTimeDiff = "24.36 ms",
+                            syncPlaySyncMethod = "SpeedToSync (×1.02)",
                             droppedFrames = "1 / 0",
                             isTranscoding = true,
                             transcodeVideoCodec = "H264",

@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.components.SelectableTrackItem
+import dev.jdtech.jellyfin.presentation.syncplay.SyncPlayPanelContent
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 
@@ -64,6 +66,8 @@ import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
  * @param onLock Callback to lock the player controls.
  * @param modifier Optional [Modifier] applied to the side panel container.
  * @param openedDirectly Whether the panel was opened directly to a sub-page.
+ * @param isAmbientModeEnabled Whether ambient lighting mode is currently active.
+ * @param onAmbientModeToggle Callback to toggle ambient lighting mode.
  */
 @Composable
 fun PlayerSidePanel(
@@ -80,7 +84,19 @@ fun PlayerSidePanel(
     onAmbientModeToggle: (Boolean) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val syncPlayState by viewModel.syncPlayState.collectAsState()
+    val currentOnClose by rememberUpdatedState(onClose)
     var tracks by remember { mutableStateOf(viewModel.player.currentTracks) }
+
+    LaunchedEffect(panelType, syncPlayState.isActive) {
+        if (panelType == PlayerSidePanelType.SYNC_PLAY) {
+            if (!syncPlayState.isActive) {
+                currentOnClose()
+            } else {
+                viewModel.refreshSyncPlayGroup()
+            }
+        }
+    }
     var isPlaying by remember { mutableStateOf(viewModel.player.isPlaying) }
     val isSeries = uiState.seriesId != null
     var selectedNavTab by rememberSaveable { mutableStateOf(PlayerNavTab.CHAPTERS) }
@@ -117,11 +133,10 @@ fun PlayerSidePanel(
             SidePanelHeader(
                 panelType = panelType,
                 openedDirectly = openedDirectly,
+                onBack = { onPanelTypeChange(PlayerSidePanelType.SETTINGS) },
                 isSeries = isSeries,
-                hasChapters = uiState.currentChapters.isNotEmpty(),
                 selectedNavTab = selectedNavTab,
                 onTabSelected = { selectedNavTab = it },
-                onBack = { onPanelTypeChange(PlayerSidePanelType.SETTINGS) },
             )
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -198,6 +213,20 @@ fun PlayerSidePanel(
                     )
                 }
 
+                PlayerSidePanelType.SYNC_PLAY -> {
+                    SyncPlayPanelContent(
+                        state = syncPlayState,
+                        defaultGroupName = stringResource(PlayerR.string.syncplay_title),
+                        isInPlayer = true,
+                        onLeaveGroup = {
+                            viewModel.leaveSyncPlayGroup()
+                            onClose()
+                        },
+                        onReconnect = { viewModel.reconnectSyncPlay() },
+                        onExtraTimeOffsetChange = { viewModel.updateSyncPlayExtraTimeOffsetMs(it) },
+                    )
+                }
+
                 PlayerSidePanelType.NONE -> Unit
             }
         }
@@ -208,12 +237,11 @@ fun PlayerSidePanel(
 private fun SidePanelHeader(
     panelType: PlayerSidePanelType,
     openedDirectly: Boolean,
-    isSeries: Boolean = false,
-    hasChapters: Boolean = false,
-    selectedNavTab: PlayerNavTab = PlayerNavTab.CHAPTERS,
-    onTabSelected: (PlayerNavTab) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    isSeries: Boolean = false,
+    selectedNavTab: PlayerNavTab = PlayerNavTab.CHAPTERS,
+    onTabSelected: (PlayerNavTab) -> Unit = {},
 ) {
     val showBackButton = panelType != PlayerSidePanelType.SETTINGS && !openedDirectly
     val isHeaderSelector = panelType == PlayerSidePanelType.CHAPTERS
@@ -284,6 +312,7 @@ private fun SidePanelHeader(
                                 PlayerSidePanelType.SLEEP_TIMER -> PlayerR.string.sleep_timer
                                 PlayerSidePanelType.QUALITY -> PlayerR.string.video_quality
                                 PlayerSidePanelType.PLAYBACK_INFO -> PlayerR.string.playback_info
+                                PlayerSidePanelType.SYNC_PLAY -> PlayerR.string.syncplay_title
                                 PlayerSidePanelType.SETTINGS,
                                 PlayerSidePanelType.NONE -> CoreR.string.title_settings
                             },

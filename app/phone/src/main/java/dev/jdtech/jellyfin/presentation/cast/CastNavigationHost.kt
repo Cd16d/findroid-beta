@@ -53,6 +53,7 @@ import dev.jdtech.jellyfin.SeasonRoute
 import dev.jdtech.jellyfin.ShowRoute
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.presentation.cast.components.CastPlayerContainer
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
@@ -156,6 +157,7 @@ fun CastNavigationHost(
     val viewModelStoreOwner = context as ViewModelStoreOwner
     val mainViewModel: MainViewModel = hiltViewModel(viewModelStoreOwner)
     val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
 
     var showCastSheet by remember { mutableStateOf(false) }
     var showCastExpandedPlayer by remember { mutableStateOf(false) }
@@ -173,7 +175,9 @@ fun CastNavigationHost(
     LaunchedEffect(connectedDevice?.id) { showCastExpandedPlayer = false }
 
     LaunchedEffect(connectionState) {
-        if (connectionState != CastConnectionState.CONNECTED) {
+        if (connectionState == CastConnectionState.CONNECTED) {
+            syncPlayViewModel.onBeforeCastConnected()
+        } else {
             showCastExpandedPlayer = false
         }
     }

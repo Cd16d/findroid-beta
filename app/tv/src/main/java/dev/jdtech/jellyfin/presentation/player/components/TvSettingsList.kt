@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -97,6 +98,7 @@ internal fun PanelHeader(panelType: PlayerSidePanelType) {
             PlayerSidePanelType.SLEEP_TIMER -> PlayerR.string.sleep_timer
             PlayerSidePanelType.QUALITY -> PlayerR.string.video_quality
             PlayerSidePanelType.PLAYBACK_INFO -> PlayerR.string.playback_info
+            PlayerSidePanelType.SYNC_PLAY -> PlayerR.string.syncplay_title
             PlayerSidePanelType.NONE -> error("Unreachable")
         }
 
@@ -147,6 +149,7 @@ internal fun SettingsList(
     val currentLocale = LocalConfiguration.current.locales[0]
     val displayExtraInfo = viewModel.displayExtraInfo
     val uiState by viewModel.uiState.collectAsState()
+    val syncPlayState by viewModel.syncPlayState.collectAsState()
     val isMovie = uiState.seriesId == null
     val sleepTimerStatus = uiState.sleepTimerStatus
 
@@ -252,10 +255,14 @@ internal fun SettingsList(
 
         // Playback Speed
         item {
+            val isSpeedLocked = syncPlayState.isActive
             NavigationItem(
                 title = stringResource(id = PlayerR.string.playback_speed),
-                subtitle = speedLabel,
+                subtitle =
+                    if (isSpeedLocked) stringResource(id = PlayerR.string.syncplay_speed_locked)
+                    else speedLabel,
                 iconRes = PlayerR.drawable.ic_playback_speed,
+                enabled = !isSpeedLocked,
                 onClick = { onNavigate(PlayerSidePanelType.SPEED) },
                 modifier = Modifier.focusRequester(speedFocusRequester),
             )
@@ -326,6 +333,7 @@ internal fun NavigationItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    enabled: Boolean = true,
     shape: ClickableSurfaceShape = ClickableSurfaceDefaults.shape(shape = PanelItemShape),
     colors: ClickableSurfaceColors =
         ClickableSurfaceDefaults.colors(
@@ -340,10 +348,14 @@ internal fun NavigationItem(
 
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = shape,
         colors = colors,
         scale = ClickableSurfaceScale.None,
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier =
+            modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer {
+                alpha = if (enabled) 1f else 0.38f
+            },
     ) {
         Row(
             modifier =

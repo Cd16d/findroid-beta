@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +52,7 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.PaletteGreen
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
+import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -72,6 +73,7 @@ fun QuickConnectBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         dragHandle = {},
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         QuickConnectCodeInput(
             code = code,
@@ -138,9 +140,18 @@ fun QuickConnectCodeInput(
         }
     }
 
+    val safePadding = rememberBottomSheetSafePadding(handleImeInsets = true)
+
     Column(
         modifier =
-            modifier.fillMaxWidth().padding(all = MaterialTheme.spacings.default).imePadding(),
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = safePadding.start + MaterialTheme.spacings.default,
+                    top = MaterialTheme.spacings.default,
+                    end = safePadding.end + MaterialTheme.spacings.default,
+                    bottom = safePadding.bottom + MaterialTheme.spacings.default,
+                ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

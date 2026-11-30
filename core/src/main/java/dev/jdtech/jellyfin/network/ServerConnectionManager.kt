@@ -12,6 +12,7 @@ import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.data.ServerAddressResolver
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.di.ApplicationScope
+import dev.jdtech.jellyfin.models.ServerAddress
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
 import dev.jdtech.jellyfin.work.SyncWorker
@@ -19,9 +20,11 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -72,13 +75,13 @@ data class ServerConnectionState(
 class ServerConnectionManager
 @Inject
 constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient,
     private val jellyfinApi: JellyfinApi,
     private val database: ServerDatabaseDao,
     private val appPreferences: AppPreferences,
     private val networkConnectivity: NetworkConnectivity,
-    @ApplicationScope private val appScope: CoroutineScope,
+    @param:ApplicationScope private val appScope: CoroutineScope,
 ) {
     private val _state =
         MutableStateFlow(ServerConnectionState(isOffline = !networkConnectivity.isOnline()))
@@ -91,7 +94,7 @@ constructor(
     private var offlineGraceJob: Job? = null
     private var pendingOfflineServerId: String? = null
 
-    @Volatile private var lastFailureProbeElapsedMs: Long = 0L
+    private val lastFailureProbeElapsedMs = AtomicLong(0L)
 
     private val probeClient: OkHttpClient by lazy {
         okHttpClient
@@ -99,6 +102,16 @@ constructor(
             .connectTimeout(PROBE_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(PROBE_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .callTimeout(PROBE_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
+    private val cellularProbeClient: OkHttpClient by lazy {
+        okHttpClient
+            .newBuilder()
+            .connectTimeout(CELLULAR_PROBE_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(CELLULAR_PROBE_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .callTimeout(CELLULAR_PROBE_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(false)
             .build()
     }
@@ -157,13 +170,18 @@ constructor(
     fun onNetworkRequestFailure() {
         if (_state.value.isOffline) return
         val now = SystemClock.elapsedRealtime()
-        if (now - lastFailureProbeElapsedMs < FAILURE_PROBE_COOLDOWN_MS) return
-        lastFailureProbeElapsedMs = now
+        val prev = lastFailureProbeElapsedMs.get()
+        if (now - prev < FAILURE_PROBE_COOLDOWN_MS) return
+        if (!lastFailureProbeElapsedMs.compareAndSet(prev, now)) return
         appScope.launch { runProbe(showChecking = false, allowOfflineGrace = true) }
     }
 
     /** Probes [url] via `GET /System/Info/Public` and verifies [expectedServerId] when provided. */
-    suspend fun probeEndpoint(url: String, expectedServerId: String?): Boolean {
+    suspend fun probeEndpoint(
+        url: String,
+        expectedServerId: String?,
+        useCellularTimeouts: Boolean = !networkConnectivity.canReachLocalNetwork(),
+    ): Boolean {
         val normalized = url.trim().trimEnd('/')
         if (normalized.isBlank()) return false
         val httpUrl = normalized.toHttpUrlOrNull() ?: return false
@@ -177,7 +195,11 @@ constructor(
                 .fragment(null)
                 .build()
 
-        return withTimeoutOrNull(PROBE_CALL_TIMEOUT_MS + 300L) {
+        val client = if (useCellularTimeouts) cellularProbeClient else probeClient
+        val callTimeoutMs =
+            if (useCellularTimeouts) CELLULAR_PROBE_CALL_TIMEOUT_MS else PROBE_CALL_TIMEOUT_MS
+
+        return withTimeoutOrNull(callTimeoutMs + 300L) {
             suspendCancellableCoroutine { continuation ->
                 val request =
                     Request.Builder()
@@ -185,7 +207,7 @@ constructor(
                         .header("Accept", "application/json")
                         .get()
                         .build()
-                val call = probeClient.newCall(request)
+                val call = client.newCall(request)
                 continuation.invokeOnCancellation { call.cancel() }
                 call.enqueue(
                     object : Callback {
@@ -203,8 +225,8 @@ constructor(
                                 } else if (expectedServerId == null) {
                                     true
                                 } else {
-                                    val body = res.body.string()
                                     val reportedId = runCatching {
+                                        val body = res.body.string()
                                         JSONObject(body).optString("Id", "")
                                     }
                                         .getOrDefault("")
@@ -236,10 +258,14 @@ constructor(
                 return
             }
 
-            val serverWithAddresses = runCatching {
-                database.getServerWithAddresses(serverId)
-            }
-                .getOrNull()
+            val serverWithAddresses =
+                try {
+                    database.getServerWithAddresses(serverId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             if (serverWithAddresses == null) {
                 cancelOfflineGrace()
                 _state.value =
@@ -297,8 +323,21 @@ constructor(
             }
             offlineGraceJob?.cancel()
             pendingOfflineServerId = serverId
+            val graceMs =
+                if (networkConnectivity.canReachLocalNetwork()) {
+                    OFFLINE_GRACE_PERIOD_MS
+                } else {
+                    OFFLINE_GRACE_PERIOD_CELLULAR_MS
+                }
             offlineGraceJob = appScope.launch {
-                delay(OFFLINE_GRACE_PERIOD_MS)
+                delay(graceMs)
+                val launchedJob = this.coroutineContext[Job]
+                synchronized(graceLock) {
+                    if (offlineGraceJob === launchedJob) {
+                        offlineGraceJob = null
+                        pendingOfflineServerId = null
+                    }
+                }
                 runProbe(showChecking = false, allowOfflineGrace = false)
             }
         }
@@ -315,7 +354,7 @@ constructor(
     private suspend fun transitionToOnline(
         serverId: String,
         previousAddressId: UUID?,
-        winner: dev.jdtech.jellyfin.models.ServerAddress,
+        winner: ServerAddress,
     ) {
         cancelOfflineGrace()
         val wasOffline = _state.value.isOffline
@@ -326,9 +365,14 @@ constructor(
                 winner.isLocal,
             )
             jellyfinApi.api.update(baseUrl = winner.address)
+            jellyfinApi.webSocket.reconnectIfDesired("address_switched")
         }
         if (previousAddressId != winner.id) {
-            runCatching { database.updateServerCurrentAddress(serverId, winner.id) }
+            try {
+                database.updateServerCurrentAddress(serverId, winner.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {}
         }
         _state.value =
             ServerConnectionState(
@@ -376,8 +420,12 @@ constructor(
         private const val PROBE_CONNECT_TIMEOUT_MS = 2_000L
         private const val PROBE_READ_TIMEOUT_MS = 2_500L
         private const val PROBE_CALL_TIMEOUT_MS = 3_000L
+        private const val CELLULAR_PROBE_CONNECT_TIMEOUT_MS = 4_500L
+        private const val CELLULAR_PROBE_READ_TIMEOUT_MS = 5_000L
+        private const val CELLULAR_PROBE_CALL_TIMEOUT_MS = 6_000L
         private const val PROBE_DEBOUNCE_MS = 300L
         private const val FAILURE_PROBE_COOLDOWN_MS = 5_000L
-        private const val OFFLINE_GRACE_PERIOD_MS = 3_000L
+        private const val OFFLINE_GRACE_PERIOD_MS = 4_000L
+        private const val OFFLINE_GRACE_PERIOD_CELLULAR_MS = 6_000L
     }
 }

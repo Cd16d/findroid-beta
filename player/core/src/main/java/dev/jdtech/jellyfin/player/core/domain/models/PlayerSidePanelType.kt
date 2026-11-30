@@ -31,4 +31,7 @@ enum class PlayerSidePanelType {
 
     /** Playback info / nerd stats panel. */
     PLAYBACK_INFO,
+
+    /** SyncPlay active group session panel. */
+    SYNC_PLAY,
 }

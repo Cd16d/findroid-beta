@@ -38,7 +38,12 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerMode
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerStatus
 import dev.jdtech.jellyfin.player.core.presentation.formatDuration
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import java.util.UUID
+import org.jellyfin.sdk.model.api.GroupStateType
 
 private val GlassPillShape = CircleShape
 private val GlassBackgroundColor = PlayerOverlayBackground.copy(alpha = 0.6f)
@@ -62,6 +67,8 @@ private val GlassBorderStroke = BorderStroke(1.dp, Color.White.copy(alpha = 0.15
  * @param isCompactWidth Whether the layout width is compact (< 600dp).
  * @param sleepTimerStatus Current status of the sleep timer.
  * @param onOpenSleepTimer Callback to open the sleep timer sheet/panel.
+ * @param syncPlayState Current [SyncPlayState] for displaying the top bar SyncPlay pill.
+ * @param onOpenSyncPlay Callback to open the SyncPlay sheet/panel.
  * @param isPlaying Whether media is currently playing.
  * @param isBuffering Whether media is currently buffering.
  */
@@ -81,6 +88,8 @@ fun PlayerTopBar(
     isCompactWidth: Boolean = false,
     sleepTimerStatus: SleepTimerStatus = SleepTimerStatus(),
     onOpenSleepTimer: (() -> Unit)? = null,
+    syncPlayState: SyncPlayState = SyncPlayState(),
+    onOpenSyncPlay: (() -> Unit)? = null,
     isPlaying: Boolean = true,
     isBuffering: Boolean = false,
 ) {
@@ -144,11 +153,27 @@ fun PlayerTopBar(
                 }
             }
 
-            // Right Section: Standalone Sleep Timer Pill (when active) + Unified Actions Glass Pill
+            // Right Section: SyncPlay Pill + Sleep Timer Pill (when active) + Actions Glass Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (syncPlayState.isActive && onOpenSyncPlay != null) {
+                    val activeGroup = syncPlayState.activeGroup
+                    val participantCount =
+                        syncPlayState.participants.size.takeIf { it > 0 }
+                            ?: (activeGroup?.participants?.size ?: 0)
+                    SyncPlayTopBarPill(
+                        participantCount = participantCount,
+                        isWaiting =
+                            activeGroup?.state == GroupStateType.WAITING ||
+                                syncPlayState.isCommandPending,
+                        isReconnecting =
+                            syncPlayState.connectionStatus != SyncPlayConnectionStatus.CONNECTED,
+                        onClick = onOpenSyncPlay,
+                    )
+                }
+
                 // Sleep Timer Standalone Pill
                 if (sleepTimerStatus.isActive) {
                     val isTimerPaused =
@@ -448,6 +473,36 @@ private fun PlayerTopBarWithSleepTimerPausedPreview() {
                     mode = SleepTimerMode.EndOfMedia,
                     remainingSeconds = 1432L,
                 ),
+            isCompactWidth = false,
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun PlayerTopBarWithSyncPlayPreview() {
+    FindroidTheme(darkTheme = true) {
+        PlayerTopBar(
+            title = "S01E01 - Pilot",
+            subtitle = "Breaking Bad",
+            onBack = {},
+            onOpenSubtitles = {},
+            onOpenAudio = {},
+            onEnterPip = {},
+            onOpenSettings = {},
+            onToggleOrientation = {},
+            syncPlayState =
+                SyncPlayState(
+                    connectionStatus = SyncPlayConnectionStatus.CONNECTED,
+                    activeGroup =
+                        SyncPlayGroup(
+                            groupId = UUID.randomUUID(),
+                            groupName = "Movie Night",
+                            state = GroupStateType.PLAYING,
+                            participants = listOf("Alice", "Bob", "David"),
+                        ),
+                ),
+            onOpenSyncPlay = {},
             isCompactWidth = false,
         )
     }

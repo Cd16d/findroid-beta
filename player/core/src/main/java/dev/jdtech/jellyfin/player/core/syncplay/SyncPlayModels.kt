@@ -1,0 +1,166 @@
+package dev.jdtech.jellyfin.player.core.syncplay
+
+import dev.jdtech.jellyfin.settings.domain.Constants
+import java.util.UUID
+import org.jellyfin.sdk.model.api.GroupInfoDto
+import org.jellyfin.sdk.model.api.GroupRepeatMode
+import org.jellyfin.sdk.model.api.GroupShuffleMode
+import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.SendCommand
+import org.jellyfin.sdk.model.api.SendCommandType
+import org.jellyfin.sdk.model.api.SyncPlayUserAccessType
+
+enum class SyncPlayCorrectionMode {
+    NONE,
+    SPEED_TO_SYNC,
+    SKIP_TO_SYNC,
+}
+
+enum class SyncPlayConnectionStatus {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    RECONNECTING,
+}
+
+data class SyncPlayQueueEntry(
+    val itemId: UUID,
+    val playlistItemId: UUID,
+)
+
+data class SyncPlayPlaybackAnchor(
+    val playlistItemId: UUID,
+    val positionMs: Long,
+    val serverUtcMs: Long,
+    val isPlaying: Boolean,
+)
+
+data class SyncPlayTimingConfig(
+    val enableSyncCorrection: Boolean = Constants.SYNCPLAY_DEFAULT_ENABLE_SYNC_CORRECTION,
+    val enableSpeedToSync: Boolean = Constants.SYNCPLAY_DEFAULT_ENABLE_SPEED_TO_SYNC,
+    val enableSkipToSync: Boolean = Constants.SYNCPLAY_DEFAULT_ENABLE_SKIP_TO_SYNC,
+    val minDelaySpeedToSyncMs: Long = Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SPEED_TO_SYNC_MS,
+    val maxDelaySpeedToSyncMs: Long = Constants.SYNCPLAY_DEFAULT_MAX_DELAY_SPEED_TO_SYNC_MS,
+    val minDelaySkipToSyncMs: Long = Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SKIP_TO_SYNC_MS,
+    val speedToSyncDurationMs: Long = Constants.SYNCPLAY_DEFAULT_SPEED_TO_SYNC_DURATION_MS,
+    val maxSpeedAdjustment: Float = Constants.SYNCPLAY_DEFAULT_MAX_SPEED_ADJUSTMENT,
+    val extraTimeOffsetMs: Long = Constants.SYNCPLAY_DEFAULT_EXTRA_TIME_OFFSET_MS,
+)
+
+data class SyncPlayActiveGroupMedia(
+    val itemId: UUID,
+    val playlistItemId: UUID,
+    val itemTitle: String? = null,
+    val seriesName: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+    val year: Int? = null,
+    val imageUrl: String? = null,
+    val isGroupPlaying: Boolean = false,
+    val groupPositionMs: Long = 0L,
+    val anchorServerUtcMs: Long = 0L,
+) {
+    /** Computes the live offset-compensated group playback position at [nowServerUtcMs]. */
+    fun computeLivePositionMs(nowServerUtcMs: Long): Long {
+        val elapsedMs =
+            if (isGroupPlaying && anchorServerUtcMs > 0L) {
+                (nowServerUtcMs - anchorServerUtcMs).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+        return (groupPositionMs + elapsedMs).coerceAtLeast(0L)
+    }
+}
+
+data class SyncPlayParticipant(
+    val username: String,
+    val isCurrentUser: Boolean = false,
+    val sessionCount: Int = 1,
+    val avatarUrl: String? = null,
+)
+
+data class SyncPlayCommandEnvelope(
+    val command: SendCommand,
+)
+
+data class SyncPlayTimeTelemetry(
+    val offsetMs: Double = 0.0,
+    val rttMs: Long = 0L,
+    val driftMs: Double = 0.0,
+    val playbackSpeed: Float = 1.0f,
+    val correctionMode: SyncPlayCorrectionMode = SyncPlayCorrectionMode.NONE,
+    val isCalibrated: Boolean = false,
+)
+
+data class SyncPlayGroup(
+    val groupId: UUID,
+    val groupName: String,
+    val state: GroupStateType,
+    val participants: List<String>,
+)
+
+data class SyncPlayState(
+    val isAvailable: Boolean = true,
+    val accessType: SyncPlayUserAccessType = SyncPlayUserAccessType.CREATE_AND_JOIN_GROUPS,
+    val connectionStatus: SyncPlayConnectionStatus = SyncPlayConnectionStatus.DISCONNECTED,
+    val activeGroup: SyncPlayGroup? = null,
+    val availableGroups: List<GroupInfoDto> = emptyList(),
+    val isLoadingGroups: Boolean = false,
+    val isBusy: Boolean = false,
+    val isCommandPending: Boolean = false,
+    val queue: List<SyncPlayQueueEntry> = emptyList(),
+    val playingItemIndex: Int = -1,
+    val shuffleMode: GroupShuffleMode = GroupShuffleMode.SORTED,
+    val repeatMode: GroupRepeatMode = GroupRepeatMode.REPEAT_NONE,
+    val isPlayerAttached: Boolean = false,
+    val waitingStateSeq: Long = 0L,
+    val activeGroupMedia: SyncPlayActiveGroupMedia? = null,
+    val participants: List<SyncPlayParticipant> = emptyList(),
+    val currentUsername: String? = null,
+    val timingConfig: SyncPlayTimingConfig = SyncPlayTimingConfig(),
+    val errorMessage: String? = null,
+) {
+    val isActive: Boolean
+        get() = activeGroup != null
+
+    val activePlaylistItemId: UUID?
+        get() = queue.getOrNull(playingItemIndex)?.playlistItemId
+
+    val activeMediaItemId: UUID?
+        get() = queue.getOrNull(playingItemIndex)?.itemId
+
+    val canCreateGroup: Boolean
+        get() = isAvailable && accessType == SyncPlayUserAccessType.CREATE_AND_JOIN_GROUPS
+
+    val canJoinGroup: Boolean
+        get() = isAvailable && accessType != SyncPlayUserAccessType.NONE
+}
+
+sealed interface SyncPlayNotification {
+    data class UserJoined(val username: String) : SyncPlayNotification
+
+    data class UserLeft(val username: String) : SyncPlayNotification
+
+    data class RemoteCommandReceived(
+        val command: SendCommandType,
+    ) : SyncPlayNotification
+
+    data object Reconnected : SyncPlayNotification
+
+    data object GroupLeft : SyncPlayNotification
+
+    data object GroupDoesNotExist : SyncPlayNotification
+
+    data object LibraryAccessDenied : SyncPlayNotification
+
+    data object SkipToSync : SyncPlayNotification
+
+    data class Error(val message: String) : SyncPlayNotification
+}
+
+sealed interface SyncPlayNavigationEvent {
+    data class LaunchPlayer(
+        val itemId: UUID,
+        val startPositionMs: Long,
+    ) : SyncPlayNavigationEvent
+}

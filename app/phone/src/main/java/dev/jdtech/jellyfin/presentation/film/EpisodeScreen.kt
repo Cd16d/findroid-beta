@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
 import dev.jdtech.jellyfin.PlayerActivity
@@ -54,6 +55,7 @@ import dev.jdtech.jellyfin.film.presentation.episode.EpisodeViewModel
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.presentation.components.SpoilerMask
 import dev.jdtech.jellyfin.presentation.film.components.ActorsRow
 import dev.jdtech.jellyfin.presentation.film.components.ExtraInfoCard
@@ -90,6 +92,8 @@ fun EpisodeScreen(
 
     val castSessionViewModel: CastSessionViewModel = hiltViewModel()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(true) { viewModel.loadEpisode(episodeId = episodeId) }
 
@@ -125,6 +129,15 @@ fun EpisodeScreen(
                             action.startFromBeginning,
                         )
                     } else {
+                        if (syncPlayState.isActive) {
+                            val startPosMs =
+                                if (action.startFromBeginning) 0L
+                                else state.episode?.playbackPositionTicks?.div(10_000L) ?: 0L
+                            syncPlayViewModel.startPlayback(
+                                itemId = episodeId,
+                                startPositionMs = startPosMs,
+                            )
+                        }
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", episodeId.toString())
                         intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)

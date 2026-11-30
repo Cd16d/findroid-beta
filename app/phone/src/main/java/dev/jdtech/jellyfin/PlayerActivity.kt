@@ -46,6 +46,7 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.GroupStateType
 
 var isControlsLocked: Boolean = false
 
@@ -57,8 +58,9 @@ class PlayerActivity : AppCompatActivity() {
 
     val viewModel: PlayerViewModel by viewModels()
 
-    private lateinit var mediaSession: MediaSession
+    private var mediaSession: MediaSession? = null
     private var wasPip: Boolean = false
+    private var wasBackgrounded: Boolean = false
 
     private val volumeKeyEvents = MutableSharedFlow<VolumeKeyEvent>(extraBufferCapacity = 8)
     private var lastVolumeKeyTime = 0L
@@ -87,14 +89,20 @@ class PlayerActivity : AppCompatActivity() {
     private var preferredOrientationLast: Constants.PlayerOrientation =
         Constants.PlayerOrientation.SENSOR
 
+    private fun updateKeepScreenOn(isPlaying: Boolean = viewModel.player.isPlaying) {
+        val isWaitingInSyncPlay =
+            viewModel.syncPlayState.value.activeGroup?.state == GroupStateType.WAITING
+        if (isPlaying || isWaitingInSyncPlay) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     private val playerListener =
         object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
+                updateKeepScreenOn(isPlaying)
                 updatePipParams(isPlaying)
             }
 
@@ -194,6 +202,7 @@ class PlayerActivity : AppCompatActivity() {
         val itemId = UUID.fromString(intent.extras!!.getString("itemId"))
         val itemKind = intent.extras!!.getString("itemKind") ?: ""
         val startFromBeginning = intent.extras!!.getBoolean("startFromBeginning", false)
+        val startPositionMs = intent.extras?.getLong("startPositionMs", -1L)?.takeIf { it >= 0L }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -244,18 +253,13 @@ class PlayerActivity : AppCompatActivity() {
                         updatePipParams()
                     }
                 }
+                launch { viewModel.syncPlayState.collect { updateKeepScreenOn() } }
                 launch {
                     viewModel.eventsChannelFlow.collect { event ->
                         when (event) {
                             is PlayerEvents.NavigateBack -> finishPlayback()
                             is PlayerEvents.IsPlayingChanged -> {
-                                if (event.isPlaying) {
-                                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                } else {
-                                    window.clearFlags(
-                                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
-                                    )
-                                }
+                                updateKeepScreenOn(event.isPlaying)
                                 updatePipParams(event.isPlaying)
                             }
                         }
@@ -270,6 +274,7 @@ class PlayerActivity : AppCompatActivity() {
                     itemId = itemId,
                     itemKind = itemKind,
                     startFromBeginning = startFromBeginning,
+                    initialPositionOverrideMs = startPositionMs,
                     onBack = { finishPlayback() },
                     onEnterPip = { pictureInPicture() },
                     onPlayerViewAvailable = { playerView ->
@@ -295,9 +300,18 @@ class PlayerActivity : AppCompatActivity() {
         hideSystemUI()
     }
 
+    private fun releaseMediaSession() {
+        mediaSession?.release()
+        mediaSession = null
+    }
+
     override fun onStart() {
         super.onStart()
-        mediaSession = MediaSession.Builder(this, viewModel.player).build()
+        releaseMediaSession()
+        mediaSession =
+            MediaSession.Builder(this, viewModel.mediaSessionPlayer)
+                .setId("findroid_player_${UUID.randomUUID()}")
+                .build()
     }
 
     override fun onResume() {
@@ -305,8 +319,9 @@ class PlayerActivity : AppCompatActivity() {
 
         if (wasPip) {
             wasPip = false
-        } else {
-            viewModel.player.playWhenReady = viewModel.playWhenReady
+        } else if (wasBackgrounded) {
+            wasBackgrounded = false
+            viewModel.onActivityForegrounded()
         }
         hideSystemUI()
         updatePipParams()
@@ -317,18 +332,19 @@ class PlayerActivity : AppCompatActivity() {
 
         if (isInPictureInPictureMode) {
             wasPip = true
-        } else {
-            viewModel.playWhenReady = viewModel.player.playWhenReady
-            viewModel.player.playWhenReady = false
-            viewModel.updatePlaybackProgress()
-            updatePipParams(false)
         }
     }
 
     override fun onStop() {
         super.onStop()
 
-        mediaSession.release()
+        releaseMediaSession()
+
+        if (!isInPictureInPictureMode && !isChangingConfigurations) {
+            wasBackgrounded = true
+            viewModel.onActivityBackgrounded()
+            updatePipParams(false)
+        }
 
         if (wasPip) {
             finish()
@@ -336,6 +352,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        releaseMediaSession()
         super.onDestroy()
         viewModel.player.removeListener(playerListener)
         activePlayerView = null
@@ -358,11 +375,13 @@ class PlayerActivity : AppCompatActivity() {
         val itemId = UUID.fromString(intent.extras!!.getString("itemId"))
         val itemKind = intent.extras!!.getString("itemKind")
         val startFromBeginning = intent.extras!!.getBoolean("startFromBeginning", false)
+        val startPositionMs = intent.extras?.getLong("startPositionMs", -1L)?.takeIf { it >= 0L }
 
         viewModel.initializePlayer(
             itemId = itemId,
             itemKind = itemKind ?: "",
             startFromBeginning = startFromBeginning,
+            initialPositionOverrideMs = startPositionMs,
         )
     }
 
@@ -379,7 +398,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun finishPlayback() {
-        viewModel.player.pause()
+        releaseMediaSession()
+        viewModel.onPlaybackFinishing()
         finish()
     }
 
@@ -511,6 +531,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun pictureInPicture() {
         if (!isPipSupported) return
+        viewModel.onPipTransitionStarted()
         try {
             enterPictureInPictureMode(pipParams())
         } catch (_: IllegalArgumentException) {}
@@ -521,6 +542,7 @@ class PlayerActivity : AppCompatActivity() {
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        viewModel.onPipTransitionStarted()
         viewModel.isInPictureInPictureMode = isInPictureInPictureMode
         isInPipMode = isInPictureInPictureMode
 

@@ -98,6 +98,52 @@ internal fun PlaybackInfoList(
             }
         }
 
+        // SyncPlay Info Section (if active)
+        if (infoData.isSyncPlayActive) {
+            item {
+                TvPlaybackInfoCard(
+                    title = stringResource(id = PlayerR.string.playback_info_syncplay_section),
+                ) {
+                    infoData.syncPlaySyncedWith?.let {
+                        TvPlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_synced_with,
+                                ),
+                            value = it,
+                        )
+                    }
+                    infoData.syncPlayTimeOffset?.let {
+                        TvPlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_time_offset,
+                                ),
+                            value = it,
+                        )
+                    }
+                    infoData.syncPlayTimeDiff?.let {
+                        TvPlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_time_diff,
+                                ),
+                            value = it,
+                        )
+                    }
+                    infoData.syncPlaySyncMethod?.let {
+                        TvPlaybackInfoRow(
+                            label =
+                                stringResource(
+                                    id = PlayerR.string.playback_info_syncplay_sync_method,
+                                ),
+                            value = it,
+                        )
+                    }
+                }
+            }
+        }
+
         // Transcode Info Section (if transcoding)
         if (infoData.isTranscoding) {
             item {
@@ -587,11 +633,19 @@ private fun TvPlaybackInfoRow(
 private fun PlaybackInfoListPreview() {
     FindroidTheme {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp)) {
-            TvPlaybackInfoCard(title = "Playback Info") {
-                TvPlaybackInfoRow(label = "Player", value = "ExoPlayer (Transcode)")
-                TvPlaybackInfoRow(label = "Stream Type", value = "HLS (https)")
-                TvPlaybackInfoRow(label = "Player Dimensions", value = "1920x1000 / 1920x816")
-                TvPlaybackInfoRow(label = "Dropped Frames", value = "1 / 0")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TvPlaybackInfoCard(title = "Playback Info") {
+                    TvPlaybackInfoRow(label = "Player", value = "ExoPlayer (Transcode)")
+                    TvPlaybackInfoRow(label = "Stream Type", value = "HLS (https)")
+                    TvPlaybackInfoRow(label = "Player Dimensions", value = "1920x1000 / 1920x816")
+                    TvPlaybackInfoRow(label = "Dropped Frames", value = "1 / 0")
+                }
+                TvPlaybackInfoCard(title = "SyncPlay Info") {
+                    TvPlaybackInfoRow(label = "Time synced with", value = "Server")
+                    TvPlaybackInfoRow(label = "Time offset", value = "791.50 ms")
+                    TvPlaybackInfoRow(label = "Playback time difference", value = "24.36 ms")
+                    TvPlaybackInfoRow(label = "Sync method", value = "SpeedToSync (×1.02)")
+                }
             }
         }
     }

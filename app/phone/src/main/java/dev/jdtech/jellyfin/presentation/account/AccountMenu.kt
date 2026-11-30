@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -64,6 +65,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.R as CoreR
@@ -74,6 +76,9 @@ import dev.jdtech.jellyfin.film.presentation.account.AccountAction
 import dev.jdtech.jellyfin.film.presentation.account.AccountEvent
 import dev.jdtech.jellyfin.film.presentation.account.AccountViewModel
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.account.components.AccountMenuChangeAccountSection
 import dev.jdtech.jellyfin.presentation.account.components.AccountMenuFooter
 import dev.jdtech.jellyfin.presentation.account.components.AccountMenuItemsList
@@ -96,6 +101,7 @@ fun AccountMenuWrapper(
     onManageAccounts: () -> Unit,
     onSwitchUser: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSyncPlay: () -> Unit = {},
     viewModel: AccountViewModel = hiltViewModel(),
     content: @Composable () -> Unit,
 ) {
@@ -106,6 +112,22 @@ fun AccountMenuWrapper(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val configuration = LocalConfiguration.current
+    val syncPlayViewModel: SyncPlayViewModel? =
+        if (LocalInspectionMode.current) {
+            null
+        } else {
+            (context as? ViewModelStoreOwner)?.let { hiltViewModel(it) }
+        }
+    val syncPlayState =
+        syncPlayViewModel?.state?.collectAsStateWithLifecycle()?.value ?: SyncPlayState()
+    val syncPlaySummary =
+        syncPlayState.activeGroup?.let { group ->
+            stringResource(
+                PlayerR.string.syncplay_active_summary,
+                group.groupName,
+                group.participants.size,
+            )
+        }
 
     LaunchedEffect(viewModel.events) {
         viewModel.events.collect { event ->
@@ -118,6 +140,7 @@ fun AccountMenuWrapper(
     LaunchedEffect(isMenuOpen) {
         if (isMenuOpen) {
             viewModel.loadData()
+            syncPlayViewModel?.refreshAccess()
         }
     }
 
@@ -213,7 +236,14 @@ fun AccountMenuWrapper(
                         onAddUser = onAddUser,
                         onManageAccounts = onManageAccounts,
                         onSwitchUser = { user ->
+                            syncPlayViewModel?.onBeforeUserSwitch()
                             viewModel.onAction(AccountAction.SwitchUser(user.id))
+                        },
+                        showSyncPlay = syncPlayState.canJoinGroup,
+                        syncPlaySummary = syncPlaySummary,
+                        onOpenSyncPlay = {
+                            onCloseMenu()
+                            onOpenSyncPlay()
                         },
                         onToggleAccountList = {
                             viewModel.onAction(AccountAction.ToggleAccountList)
@@ -269,6 +299,9 @@ fun AccountMenuContent(
     onNavigateToGithub: () -> Unit,
     onNavigateToKofi: () -> Unit,
     modifier: Modifier = Modifier,
+    showSyncPlay: Boolean = false,
+    syncPlaySummary: String? = null,
+    onOpenSyncPlay: () -> Unit = {},
 ) {
     val topPadding =
         if (!isTablet) WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() else 0.dp
@@ -338,6 +371,9 @@ fun AccountMenuContent(
                         onNavigateToAbout = onNavigateToAbout,
                         onNavigateToGithub = onNavigateToGithub,
                         onNavigateToKofi = onNavigateToKofi,
+                        showSyncPlay = showSyncPlay,
+                        syncPlaySummary = syncPlaySummary,
+                        onOpenSyncPlay = onOpenSyncPlay,
                     )
                     Spacer(modifier = Modifier.height(64.dp))
                 }
@@ -375,6 +411,9 @@ fun AccountMenuContent(
                     onNavigateToAbout = onNavigateToAbout,
                     onNavigateToGithub = onNavigateToGithub,
                     onNavigateToKofi = onNavigateToKofi,
+                    showSyncPlay = showSyncPlay,
+                    syncPlaySummary = syncPlaySummary,
+                    onOpenSyncPlay = onOpenSyncPlay,
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))

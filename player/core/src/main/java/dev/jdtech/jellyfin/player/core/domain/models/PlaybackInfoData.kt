@@ -16,6 +16,13 @@ data class PlaybackInfoData(
     val playerResolution: String = "",
     val videoResolution: String = "",
 
+    // 1.5. SyncPlay Info
+    val isSyncPlayActive: Boolean = false,
+    val syncPlaySyncedWith: String? = null,
+    val syncPlayTimeOffset: String? = null,
+    val syncPlayTimeDiff: String? = null,
+    val syncPlaySyncMethod: String? = null,
+
     // 2. Transcode Info
     val isTranscoding: Boolean = false,
     val transcodeVideoCodec: String? = null,

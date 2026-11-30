@@ -21,6 +21,7 @@ import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.showApi
 import org.jellyfin.sdk.api.client.extensions.studioApi
 import org.jellyfin.sdk.api.client.extensions.suggestionApi
+import org.jellyfin.sdk.api.client.extensions.syncPlayApi
 import org.jellyfin.sdk.api.client.extensions.systemApi
 import org.jellyfin.sdk.api.client.extensions.trickPlayApi
 import org.jellyfin.sdk.api.client.extensions.userApi
@@ -36,7 +37,10 @@ import org.jellyfin.sdk.model.ClientInfo
  * Jellyfin API class using org.jellyfin.sdk:jellyfin-platform-android
  *
  * @param androidContext The context
- * @param socketTimeout The socket timeout
+ * @param requestTimeout The HTTP request timeout in milliseconds
+ * @param connectTimeout The HTTP connect timeout in milliseconds
+ * @param socketTimeout The socket timeout in milliseconds
+ * @param okHttpClient Optional shared [OkHttpClient] instance
  * @constructor Creates a new [JellyfinApi] instance
  */
 class JellyfinApi(
@@ -46,6 +50,8 @@ class JellyfinApi(
     socketTimeout: Long = Constants.NETWORK_DEFAULT_SOCKET_TIMEOUT,
     okHttpClient: OkHttpClient? = null,
 ) {
+    private val sharedOkHttpClient: OkHttpClient = okHttpClient ?: OkHttpClient()
+
     val jellyfin = createJellyfin {
         clientInfo =
             ClientInfo(
@@ -56,11 +62,7 @@ class JellyfinApi(
                 version = BuildConfig.VERSION_NAME,
             )
         context = androidContext
-        if (okHttpClient != null) {
-            val factory = OkHttpFactory(okHttpClient)
-            apiClientFactory = factory
-            socketConnectionFactory = factory
-        }
+        apiClientFactory = OkHttpFactory(sharedOkHttpClient)
     }
     val api =
         jellyfin.createApi(
@@ -71,7 +73,12 @@ class JellyfinApi(
                     socketTimeout = socketTimeout.toDuration(DurationUnit.MILLISECONDS),
                 ),
         )
-    var userId: UUID? = null
+    val webSocket: JellyfinWebSocket =
+        JellyfinWebSocket(
+            api = api,
+            baseClient = sharedOkHttpClient,
+        )
+    @Volatile var userId: UUID? = null
 
     val authenticationApi = api.authenticationApi
     val brandingApi = api.brandingApi
@@ -86,6 +93,7 @@ class JellyfinApi(
     val showApi = api.showApi
     val studioApi = api.studioApi
     val suggestionApi = api.suggestionApi
+    val syncPlayApi = api.syncPlayApi
     val systemApi = api.systemApi
     val trickPlayApi = api.trickPlayApi
     val userApi = api.userApi

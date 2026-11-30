@@ -58,6 +58,7 @@ internal fun PlayerSettingsMenu(
     val context = LocalContext.current
     val currentLocale = LocalConfiguration.current.locales[0]
     val uiState by viewModel.uiState.collectAsState()
+    val syncPlayState by viewModel.syncPlayState.collectAsState()
 
     val noneString = stringResource(id = PlayerR.string.none)
     val audioTitle =
@@ -196,10 +197,14 @@ internal fun PlayerSettingsMenu(
             )
         }
         item {
+            val isSpeedLocked = syncPlayState.isActive
             PlayerNavigationItem(
                 title = stringResource(id = PlayerR.string.playback_speed),
-                subtitle = currentSpeedText,
+                subtitle =
+                    if (isSpeedLocked) stringResource(id = PlayerR.string.syncplay_speed_locked)
+                    else currentSpeedText,
                 iconRes = PlayerR.drawable.ic_playback_speed,
+                enabled = !isSpeedLocked,
                 onClick = navigateToSpeed,
             )
         }

@@ -30,9 +30,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +43,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +66,7 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.components.SelectableTrackItem
+import dev.jdtech.jellyfin.presentation.syncplay.SyncPlayPanelContent
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 
@@ -80,6 +83,8 @@ import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
  * @param onLock Callback to lock the player screen.
  * @param modifier Optional [Modifier] applied to the bottom sheet.
  * @param openedDirectly Whether the sheet was launched directly to a specific sub-panel.
+ * @param isAmbientModeEnabled Whether ambient lighting mode is currently active.
+ * @param onAmbientModeToggle Callback to toggle ambient lighting mode.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,9 +103,21 @@ fun PlayerBottomSheet(
 ) {
     if (panelType == PlayerSidePanelType.NONE) return
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val uiState by viewModel.uiState.collectAsState()
+    val syncPlayState by viewModel.syncPlayState.collectAsState()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     var tracks by remember { mutableStateOf(viewModel.player.currentTracks) }
+
+    LaunchedEffect(panelType, syncPlayState.isActive) {
+        if (panelType == PlayerSidePanelType.SYNC_PLAY) {
+            if (!syncPlayState.isActive) {
+                currentOnDismiss()
+            } else {
+                viewModel.refreshSyncPlayGroup()
+            }
+        }
+    }
     var isPlaying by remember { mutableStateOf(viewModel.player.isPlaying) }
 
     val density = LocalDensity.current
@@ -205,8 +222,7 @@ fun PlayerBottomSheet(
         ) {
             // Header with Back navigation & Title
             val showBackButton = (panelType != PlayerSidePanelType.SETTINGS) && !openedDirectly
-            val isSettings =
-                panelType == PlayerSidePanelType.SETTINGS || panelType == PlayerSidePanelType.NONE
+            val isSettings = panelType == PlayerSidePanelType.SETTINGS
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -279,6 +295,8 @@ fun PlayerBottomSheet(
                                         PlayerSidePanelType.QUALITY -> PlayerR.string.video_quality
                                         PlayerSidePanelType.PLAYBACK_INFO ->
                                             PlayerR.string.playback_info
+                                        PlayerSidePanelType.SYNC_PLAY ->
+                                            PlayerR.string.syncplay_title
                                         PlayerSidePanelType.SETTINGS,
                                         PlayerSidePanelType.NONE -> CoreR.string.title_settings
                                     },
@@ -376,6 +394,21 @@ fun PlayerBottomSheet(
                             sleepTimerStatus = uiState.sleepTimerStatus,
                             onSelectMode = { viewModel.setSleepTimer(it) },
                             isMovie = uiState.seriesId == null,
+                        )
+                    }
+                    PlayerSidePanelType.SYNC_PLAY -> {
+                        SyncPlayPanelContent(
+                            state = syncPlayState,
+                            defaultGroupName = stringResource(PlayerR.string.syncplay_title),
+                            isInPlayer = true,
+                            onLeaveGroup = {
+                                viewModel.leaveSyncPlayGroup()
+                                onDismiss()
+                            },
+                            onReconnect = { viewModel.reconnectSyncPlay() },
+                            onExtraTimeOffsetChange = {
+                                viewModel.updateSyncPlayExtraTimeOffsetMs(it)
+                            },
                         )
                     }
                     PlayerSidePanelType.NONE -> Unit

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,6 +79,7 @@ import dev.jdtech.jellyfin.presentation.download.components.presets.AudioTrackBa
 import dev.jdtech.jellyfin.presentation.download.components.presets.CheckboxOptionRow
 import dev.jdtech.jellyfin.presentation.download.components.presets.PresetCard
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -213,6 +215,7 @@ fun DownloadPresetBottomSheet(
         modifier = modifier,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         DownloadPresetBottomSheetLayout(
             presets = filteredPresets,
@@ -320,7 +323,18 @@ fun DownloadPresetBottomSheetLayout(
     val currentLocale = configuration.locales[0]
     var audioExpanded by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+    val safePadding = rememberBottomSheetSafePadding()
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = safePadding.start + 20.dp,
+                    end = safePadding.end + 20.dp,
+                    bottom = safePadding.bottom + 16.dp,
+                ),
+    ) {
         // Header
         Row(
             modifier = Modifier.fillMaxWidth(),

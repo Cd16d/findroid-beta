@@ -100,7 +100,7 @@ internal fun PhoneChaptersList(viewModel: PlayerViewModel) {
                     isCurrent = isCurrent,
                     onClick = {
                         currentPosition = chapter.startPosition
-                        viewModel.player.seekTo(chapter.startPosition)
+                        viewModel.onUserSeekTo(chapter.startPosition)
                     },
                 )
             }

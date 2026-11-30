@@ -51,10 +51,10 @@ import dev.jdtech.jellyfin.film.presentation.search.SearchState
 import dev.jdtech.jellyfin.film.presentation.search.VideoQuality
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
+import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlin.ranges.rangeTo
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.SeriesStatus
@@ -77,6 +77,8 @@ fun FilterBottomSheet(
     val category = state.activeBottomSheetCategory ?: FilterCategory.VIDEO_TYPE
     var filterSearchQuery by remember { mutableStateOf("") }
 
+    val safePadding = rememberBottomSheetSafePadding(handleImeInsets = true)
+
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
@@ -85,8 +87,11 @@ fun FilterBottomSheet(
         Column(
             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = MaterialTheme.spacings.default)
-                    .padding(bottom = MaterialTheme.spacings.large),
+                    .padding(
+                        start = safePadding.start + MaterialTheme.spacings.default,
+                        end = safePadding.end + MaterialTheme.spacings.default,
+                        bottom = safePadding.bottom + MaterialTheme.spacings.large,
+                    ),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(48.dp),

@@ -28,6 +28,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -54,6 +55,8 @@ internal val ChapterThumbShape = CentralShapes.ItemCard
  * @param onResizeModeChange Callback when a resize mode is selected.
  * @param modifier Optional [Modifier] applied to the side panel container.
  * @param onClose Callback to close the side panel.
+ * @param isAmbientModeEnabled Whether ambient lighting mode is currently enabled.
+ * @param onAmbientModeToggle Callback to toggle ambient lighting mode.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -69,6 +72,17 @@ fun PlayerSidePanel(
     onAmbientModeToggle: (Boolean) -> Unit = {},
 ) {
     val initialFocusRequester = remember { FocusRequester() }
+    val syncPlayState by viewModel.syncPlayState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(panelType, syncPlayState.isActive) {
+        if (panelType == PlayerSidePanelType.SYNC_PLAY) {
+            if (!syncPlayState.isActive) {
+                onClose()
+            } else {
+                viewModel.refreshSyncPlayGroup()
+            }
+        }
+    }
 
     // Retain the last active panel type to prevent flickering during exit animation
     var displayedPanelType by remember { mutableStateOf(panelType) }
@@ -229,6 +243,21 @@ fun PlayerSidePanel(
                         viewModel = viewModel,
                         initialFocusRequester = initialFocusRequester,
                         onBack = { onPanelTypeChange(PlayerSidePanelType.SETTINGS) },
+                    )
+                }
+
+                PlayerSidePanelType.SYNC_PLAY -> {
+                    TvSyncPlayPanel(
+                        state = syncPlayState,
+                        defaultGroupName = stringResource(PlayerR.string.syncplay_title),
+                        isInPlayer = true,
+                        initialFocusRequester = initialFocusRequester,
+                        onLeaveGroup = {
+                            viewModel.leaveSyncPlayGroup()
+                            onClose()
+                        },
+                        onReconnect = { viewModel.reconnectSyncPlay() },
+                        onExtraTimeOffsetChange = { viewModel.updateSyncPlayExtraTimeOffsetMs(it) },
                     )
                 }
 

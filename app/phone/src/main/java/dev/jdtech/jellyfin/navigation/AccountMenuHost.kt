@@ -29,6 +29,7 @@ fun AccountMenuHost(
     onCloseMenu: () -> Unit,
     navigator: Navigator,
     modifier: Modifier = Modifier,
+    onOpenSyncPlay: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     AccountMenuWrapper(
@@ -55,6 +56,7 @@ fun AccountMenuHost(
             onCloseMenu()
         },
         modifier = modifier.zIndex(if (isMenuOpen) 10f else 0f),
+        onOpenSyncPlay = onOpenSyncPlay,
         content = content,
     )
 }

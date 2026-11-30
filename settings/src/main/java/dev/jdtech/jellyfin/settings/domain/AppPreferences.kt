@@ -96,6 +96,53 @@ class AppPreferences @Inject constructor(val sharedPreferences: SharedPreference
     val playerSeekForwardInc = Preference("pref_player_seek_forward_inc", 15_000L)
     val playerChapterMarkers = Preference("pref_player_chapter_markers", true)
 
+    // Player - SyncPlay
+    val syncPlayEnableSyncCorrection =
+        Preference(
+            "pref_syncplay_enable_sync_correction",
+            Constants.SYNCPLAY_DEFAULT_ENABLE_SYNC_CORRECTION,
+        )
+    val syncPlayEnableSpeedToSync =
+        Preference(
+            "pref_syncplay_enable_speed_to_sync",
+            Constants.SYNCPLAY_DEFAULT_ENABLE_SPEED_TO_SYNC,
+        )
+    val syncPlayEnableSkipToSync =
+        Preference(
+            "pref_syncplay_enable_skip_to_sync",
+            Constants.SYNCPLAY_DEFAULT_ENABLE_SKIP_TO_SYNC,
+        )
+    val syncPlayMinDelaySpeedToSyncMs =
+        Preference(
+            "pref_syncplay_min_delay_speed_to_sync_ms",
+            Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SPEED_TO_SYNC_MS,
+        )
+    val syncPlayMaxDelaySpeedToSyncMs =
+        Preference(
+            "pref_syncplay_max_delay_speed_to_sync_ms",
+            Constants.SYNCPLAY_DEFAULT_MAX_DELAY_SPEED_TO_SYNC_MS,
+        )
+    val syncPlayMinDelaySkipToSyncMs =
+        Preference(
+            "pref_syncplay_min_delay_skip_to_sync_ms",
+            Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SKIP_TO_SYNC_MS,
+        )
+    val syncPlaySpeedToSyncDurationMs =
+        Preference(
+            "pref_syncplay_speed_to_sync_duration_ms",
+            Constants.SYNCPLAY_DEFAULT_SPEED_TO_SYNC_DURATION_MS,
+        )
+    val syncPlayMaxSpeedAdjustment =
+        Preference(
+            "pref_syncplay_max_speed_adjustment",
+            Constants.SYNCPLAY_DEFAULT_MAX_SPEED_ADJUSTMENT,
+        )
+    val syncPlayExtraTimeOffsetMs =
+        Preference(
+            "pref_syncplay_extra_time_offset_ms",
+            Constants.SYNCPLAY_DEFAULT_EXTRA_TIME_OFFSET_MS,
+        )
+
     // Player - Media Segments
     val prefSegmentColorIntro = Preference("pref_segment_color_intro", 0xFF4CAF50L)
 
