@@ -250,6 +250,7 @@ constructor(
     private val loadedExternalSubtitles = mutableListOf<LoadedExternalSubtitle>()
     private var currentPlayingMediaId: String? = null
     private var suppressSameItemTransitionForMediaId: String? = null
+    private var endedReportedForMediaId: String? = null
     private var hasAttemptedDefaultSubtitleSelection = false
 
     private fun updateItemDuration() {
@@ -639,6 +640,7 @@ constructor(
         currentSourceItemId = null
         currentPlayingMediaId = null
         suppressSameItemTransitionForMediaId = null
+        endedReportedForMediaId = null
         selectedAudioStreamIndex = null
         _uiState.update { it.copy(fileLoaded = false) }
         player.addListener(this)
@@ -2738,6 +2740,7 @@ constructor(
         updateItemDuration()
         if (newMediaId != null && newMediaId != currentPlayingMediaId) {
             currentPlayingMediaId = newMediaId
+            endedReportedForMediaId = null
             val nextItem = items.firstOrNull { it.itemId.toString() == newMediaId }
             lastKnownPositionMs = nextItem?.playbackPosition ?: 0L
             lastKnownDurationMs = 0L
@@ -3060,34 +3063,10 @@ constructor(
                 reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
                 player.playbackState == Player.STATE_READY
         ) {
-            viewModelScope.launch {
-                val mediaId = player.currentMediaItem?.mediaId ?: return@launch
-                val position = player.currentPosition
-                val duration = player.duration
-                playbackManager.reportStop(
-                    itemId = UUID.fromString(mediaId),
-                    positionMs = position,
-                    durationMs = duration,
-                    mediaSourceId = currentMediaSourceId,
-                    playSessionId = playSessionId,
-                )
-                val syncState = syncPlayManager.state.value
-                if (syncState.isActive) {
-                    if (_uiState.value.sleepTimerStatus.mode is SleepTimerMode.EndOfMedia) {
-                        setSleepTimer(SleepTimerMode.Off)
-                        leaveSyncPlayGroup()
-                        player.pause()
-                        eventsChannel.send(PlayerEvents.NavigateBack)
-                    } else if (syncState.playingItemIndex in 0 until (syncState.queue.size - 1)) {
-                        syncPlayManager.requestNextItem()
-                    }
-                } else if (appPreferences.getValue(appPreferences.playerAutoplayNext)) {
-                    skipToNextItem()
-                    player.play()
-                } else {
-                    eventsChannel.send(PlayerEvents.NavigateBack)
-                }
-            }
+            handleMediaItemEnded(
+                navigateBackOnLastItem =
+                    !appPreferences.getValue(appPreferences.playerAutoplayNext),
+            )
         }
     }
 
@@ -3099,28 +3078,62 @@ constructor(
             }
             Player.STATE_BUFFERING -> {}
             Player.STATE_IDLE -> {}
-            Player.STATE_ENDED -> {
-                val isEndOfMediaSleepTimer =
-                    _uiState.value.sleepTimerStatus.mode is SleepTimerMode.EndOfMedia
-                if (isEndOfMediaSleepTimer) {
-                    setSleepTimer(SleepTimerMode.Off)
-                }
-                val syncState = syncPlayManager.state.value
-                if (syncState.isActive) {
-                    if (isEndOfMediaSleepTimer) {
-                        leaveSyncPlayGroup()
-                        player.pause()
-                        eventsChannel.trySend(PlayerEvents.NavigateBack)
-                    } else if (syncState.playingItemIndex in 0 until (syncState.queue.size - 1)) {
-                        viewModelScope.launch { syncPlayManager.requestNextItem() }
-                    }
-                } else {
-                    eventsChannel.trySend(PlayerEvents.NavigateBack)
-                }
-            }
+            Player.STATE_ENDED -> handleMediaItemEnded(navigateBackOnLastItem = true)
         }
         syncPlayBridge.onPlaybackStateChanged(state)
         Timber.d("Changed player state to $state")
+    }
+
+    private fun handleMediaItemEnded(navigateBackOnLastItem: Boolean) {
+        val mediaId = player.currentMediaItem?.mediaId ?: currentPlayingMediaId ?: return
+        if (endedReportedForMediaId == mediaId) return
+        endedReportedForMediaId = mediaId
+
+        val rawPos = player.currentPosition
+        val position = if (rawPos >= 0L && rawPos != C.TIME_UNSET) rawPos else lastKnownPositionMs
+        val rawDur = player.duration
+        val duration = if (rawDur > 0L && rawDur != C.TIME_UNSET) rawDur else lastKnownDurationMs
+        val itemUuid = runCatching { UUID.fromString(mediaId) }.getOrNull()
+
+        viewModelScope.launch {
+            if (itemUuid != null) {
+                playbackManager.reportStop(
+                    itemId = itemUuid,
+                    positionMs = position,
+                    durationMs = duration,
+                    mediaSourceId = currentMediaSourceId,
+                    playSessionId = playSessionId,
+                )
+            }
+            val isEndOfMediaSleepTimer =
+                _uiState.value.sleepTimerStatus.mode is SleepTimerMode.EndOfMedia
+            if (isEndOfMediaSleepTimer) {
+                setSleepTimer(SleepTimerMode.Off)
+            }
+            val syncState = syncPlayManager.state.value
+            if (syncState.isActive) {
+                when {
+                    isEndOfMediaSleepTimer -> {
+                        leaveSyncPlayGroup()
+                        player.pause()
+                        eventsChannel.send(PlayerEvents.NavigateBack)
+                    }
+                    syncState.playingItemIndex in 0 until (syncState.queue.size - 1) -> {
+                        syncPlayManager.requestNextItem()
+                    }
+                    else -> {
+                        syncPlayManager.detachPlayer()
+                        player.pause()
+                        eventsChannel.send(PlayerEvents.NavigateBack)
+                    }
+                }
+            } else if (!navigateBackOnLastItem) {
+                skipToNextItem()
+                player.play()
+            } else {
+                eventsChannel.send(PlayerEvents.NavigateBack)
+            }
+        }
     }
 
     override fun onPositionDiscontinuity(
