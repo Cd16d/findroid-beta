@@ -1,4 +1,4 @@
-package dev.jdtech.jellyfin.presentation.cast.components
+package dev.jdtech.jellyfin.presentation.cast
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,9 +31,10 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.models.Device
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
+import dev.jdtech.jellyfin.presentation.cast.components.CastDeviceItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
+import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +80,7 @@ fun CastBottomSheetLayout(
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val safePadding = rememberSafePadding()
+    val safePadding = rememberBottomSheetSafePadding()
 
     val paddingBottom = safePadding.bottom + MaterialTheme.spacings.default
 

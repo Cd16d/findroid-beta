@@ -1,4 +1,4 @@
-package dev.jdtech.jellyfin.presentation.cast.components
+package dev.jdtech.jellyfin.presentation.cast
 
 import android.content.Context
 import android.content.ContextWrapper
@@ -23,7 +23,6 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import dev.jdtech.jellyfin.core.R as CoreR
-import dev.jdtech.jellyfin.player.cast.models.Device
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
@@ -95,23 +94,6 @@ fun CastButtonContent(
                 bottom = safePadding.bottom + MaterialTheme.spacings.medium,
                 end = safePadding.end + MaterialTheme.spacings.medium,
             ),
-    )
-}
-
-@Composable
-fun CastButtonContent(
-    devices: List<Device>,
-    expanded: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    handleBottomInsets: Boolean = true,
-) {
-    CastButtonContent(
-        deviceCount = devices.size,
-        expanded = expanded,
-        onClick = onClick,
-        modifier = modifier,
-        handleBottomInsets = handleBottomInsets,
     )
 }
 
