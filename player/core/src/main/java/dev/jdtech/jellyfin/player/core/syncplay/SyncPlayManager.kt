@@ -50,7 +50,6 @@ import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.NewGroupRequestDto
 import org.jellyfin.sdk.model.api.NextItemRequestDto
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
-import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
 import org.jellyfin.sdk.model.api.PlayRequestDto
 import org.jellyfin.sdk.model.api.PlaybackRequestType
 import org.jellyfin.sdk.model.api.PreviousItemRequestDto
@@ -174,8 +173,6 @@ constructor(
     @Volatile private var isDetachedFromPlayback: Boolean = false
     @Volatile private var isAppBackgroundedFlag: Boolean = false
     @Volatile private var lastSentServerIgnoreWait: Boolean? = null
-    @Volatile private var lastDetachedPlaylistItemId: UUID? = null
-    @Volatile private var lastDetachedAtElapsedMs: Long = 0L
     @Volatile private var lastLocallyInitiatedQueueItemId: UUID? = null
     @Volatile private var lastLocallyInitiatedQueueAtElapsedMs: Long = 0L
     @Volatile private var lastLocalAction: Pair<SendCommandType, Long>? = null
@@ -400,8 +397,6 @@ constructor(
         isPlayerAttached = attached
         if (attached) {
             isDetachedFromPlayback = false
-            lastDetachedPlaylistItemId = null
-            lastDetachedAtElapsedMs = 0L
         }
         _state.update { it.copy(isPlayerAttached = attached) }
         if (attached && _state.value.isActive) {
@@ -419,8 +414,6 @@ constructor(
         val currentState = _state.value
         if (currentState.isActive) {
             isDetachedFromPlayback = true
-            lastDetachedPlaylistItemId = currentState.activePlaylistItemId
-            lastDetachedAtElapsedMs = SystemClock.elapsedRealtime()
             _state.update {
                 it.copy(
                     isPlayerAttached = false,
@@ -429,8 +422,6 @@ constructor(
             }
             syncEffectiveIgnoreWaitAsync()
         } else {
-            lastDetachedPlaylistItemId = null
-            lastDetachedAtElapsedMs = 0L
             _state.update {
                 it.copy(
                     isPlayerAttached = false,
@@ -454,8 +445,6 @@ constructor(
     fun rejoinActiveGroupStream() {
         val media = _state.value.activeGroupMedia ?: return
         isDetachedFromPlayback = false
-        lastDetachedPlaylistItemId = null
-        lastDetachedAtElapsedMs = 0L
         syncEffectiveIgnoreWaitAsync()
         val livePositionMs = media.computeLivePositionMs(timeSync.nowPlaybackServerUtcMs())
         _navigationEvents.tryEmit(
@@ -1497,6 +1486,13 @@ constructor(
                     update.data.state == GroupStateType.WAITING &&
                         (!isPlayerAttached || isAppBackgroundedFlag)
                 ) {
+                    if (
+                        !isPlayerAttached &&
+                            _state.value.activeMediaItemId?.let { isQueueStartInFlightFor(it) } !=
+                                true
+                    ) {
+                        isDetachedFromPlayback = true
+                    }
                     lastSentServerIgnoreWait = null
                     syncEffectiveIgnoreWaitAsync()
                 }
@@ -1571,32 +1567,13 @@ constructor(
                 } else if (activeMedia == null) {
                     queueManager.cancelTitleResolution()
                 }
-                val nowElapsed = SystemClock.elapsedRealtime()
-                val recentlyDetached =
-                    activeMedia != null &&
-                        (activeMedia.playlistItemId == lastDetachedPlaylistItemId ||
-                            (lastDetachedAtElapsedMs > 0L &&
-                                nowElapsed - lastDetachedAtElapsedMs < DETACH_RELAUNCH_COOLDOWN_MS))
                 if (!isPlayerAttached) {
                     pendingPlayQueueUpdate = queueUpdate
-                    if (
-                        activeMedia != null &&
-                            queueUpdate.reason == PlayQueueUpdateReason.NEW_PLAYLIST &&
-                            !isQueueStartInFlightFor(activeMedia.itemId) &&
-                            !recentlyDetached
-                    ) {
-                        isDetachedFromPlayback = false
-                        lastDetachedPlaylistItemId = null
-                        lastDetachedAtElapsedMs = 0L
+                    val isLocalStartInFlight =
+                        activeMedia != null && isQueueStartInFlightFor(activeMedia.itemId)
+                    if (!isLocalStartInFlight && !isDetachedFromPlayback) {
+                        isDetachedFromPlayback = true
                         syncEffectiveIgnoreWaitAsync()
-                        val livePosMs =
-                            activeMedia.computeLivePositionMs(timeSync.nowPlaybackServerUtcMs())
-                        _navigationEvents.tryEmit(
-                            SyncPlayNavigationEvent.LaunchPlayer(
-                                itemId = activeMedia.itemId,
-                                startPositionMs = livePosMs,
-                            ),
-                        )
                     }
                 }
                 _queueUpdates.tryEmit(queueUpdate)
@@ -1690,8 +1667,6 @@ constructor(
         isDetachedFromPlayback = false
         isAppBackgroundedFlag = false
         lastSentServerIgnoreWait = null
-        lastDetachedPlaylistItemId = null
-        lastDetachedAtElapsedMs = 0L
         lastLocallyInitiatedQueueItemId = null
         lastLocallyInitiatedQueueAtElapsedMs = 0L
         lastLocalAction = null
@@ -1819,7 +1794,6 @@ constructor(
         private const val JOIN_STATE_WAIT_MS = 1_500L
         private const val BEST_EFFORT_LEAVE_TIMEOUT_MS = 1_500L
         private const val LOCAL_QUEUE_LAUNCH_WINDOW_MS = 12_000L
-        private const val DETACH_RELAUNCH_COOLDOWN_MS = 2_000L
         private const val LOCAL_ACTION_HINT_WINDOW_MS = 1_500L
         private const val SEEK_UNPAUSE_SUPPRESS_WINDOW_MS = 6_000L
         private const val WAITING_UNPAUSE_SUPPRESS_WINDOW_MS = 15_000L
