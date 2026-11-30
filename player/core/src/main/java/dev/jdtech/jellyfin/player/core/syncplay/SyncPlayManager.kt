@@ -214,6 +214,20 @@ constructor(
         appPreferences.sharedPreferences.registerOnSharedPreferenceChangeListener(
             preferenceChangeListener,
         )
+        jellyfinApi.addBeforeSessionSwitchHook { onBeforeUserOrServerSwitch() }
+
+        appScope.launch {
+            jellyfinApi.sessionChanges.collect {
+                capabilitiesPostedKey = null
+                isCurrentUserAdmin = false
+                currentUsername = null
+                queueManager.clearCaches()
+                activeUserId = jellyfinApi.userId
+                if (!serverConnectionManager.state.value.isOffline && hasValidCredentials()) {
+                    refreshUserAccess()
+                }
+            }
+        }
 
         appScope.launch {
             for (event in inboundChannel) {

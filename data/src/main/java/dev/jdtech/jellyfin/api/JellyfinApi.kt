@@ -4,8 +4,13 @@ import android.content.Context
 import dev.jdtech.jellyfin.data.BuildConfig
 import dev.jdtech.jellyfin.settings.domain.Constants
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.api.client.HttpClientOptions
 import org.jellyfin.sdk.api.client.extensions.authenticationApi
@@ -32,6 +37,7 @@ import org.jellyfin.sdk.api.client.extensions.yearApi
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
 import org.jellyfin.sdk.createJellyfin
 import org.jellyfin.sdk.model.ClientInfo
+import timber.log.Timber
 
 /**
  * Jellyfin API class using org.jellyfin.sdk:jellyfin-platform-android
@@ -79,6 +85,31 @@ class JellyfinApi(
             baseClient = sharedOkHttpClient,
         )
     @Volatile var userId: UUID? = null
+
+    private val beforeSessionSwitchHooks = CopyOnWriteArrayList<suspend () -> Unit>()
+    private val _sessionChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val sessionChanges: SharedFlow<Unit> = _sessionChanges.asSharedFlow()
+
+    fun addBeforeSessionSwitchHook(hook: suspend () -> Unit) {
+        beforeSessionSwitchHooks.addIfAbsent(hook)
+    }
+
+    suspend fun runBeforeSessionSwitch() {
+        for (hook in beforeSessionSwitchHooks) {
+            try {
+                hook()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed running pre-session-switch hook")
+            }
+        }
+    }
+
+    fun notifySessionChanged() {
+        webSocket.reconnectIfDesired("session_switched")
+        _sessionChanges.tryEmit(Unit)
+    }
 
     val authenticationApi = api.authenticationApi
     val brandingApi = api.brandingApi

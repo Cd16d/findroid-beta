@@ -75,6 +75,13 @@ class SetupRepositoryImpl(
         val serverWithAddressAndUser = database.getServerWithAddressAndUser(serverId) ?: return
         val serverAddress = serverWithAddressAndUser.address ?: return
         val user = serverWithAddressAndUser.user
+        val isSwitchingSession =
+            jellyfinApi.userId != null &&
+                (jellyfinApi.api.baseUrl != serverAddress.address || jellyfinApi.userId != user?.id)
+
+        if (isSwitchingSession) {
+            jellyfinApi.runBeforeSessionSwitch()
+        }
 
         jellyfinApi.apply {
             api.update(baseUrl = serverAddress.address, accessToken = user?.accessToken)
@@ -82,6 +89,10 @@ class SetupRepositoryImpl(
         }
         homeCacheStore.setActiveKey(serverId, user?.id)
         serverConnectionManager.onActiveServerChanged(serverId)
+
+        if (isSwitchingSession) {
+            jellyfinApi.notifySessionChanged()
+        }
     }
 
     override suspend fun addServer(address: String): Server {
@@ -258,6 +269,11 @@ class SetupRepositoryImpl(
                 primaryImageTag = authenticationResult.user?.primaryImageTag,
             )
 
+        val isSwitchingUser = jellyfinApi.userId != null && jellyfinApi.userId != user.id
+        if (isSwitchingUser) {
+            jellyfinApi.runBeforeSessionSwitch()
+        }
+
         database.insertUser(user)
         database.updateServerCurrentUser(authenticationResult.serverId!!, user.id)
 
@@ -266,6 +282,10 @@ class SetupRepositoryImpl(
             userId = authenticationResult.user?.id
         }
         homeCacheStore.setActiveKey(authenticationResult.serverId!!, user.id)
+
+        if (isSwitchingUser) {
+            jellyfinApi.notifySessionChanged()
+        }
 
         runCatching {
             userAvatarStore.ensureUserAvatar(
@@ -311,6 +331,12 @@ class SetupRepositoryImpl(
     override suspend fun setCurrentUser(userId: UUID) {
         val server = getCurrentServer() ?: return
         val user = database.getUser(userId) ?: return
+        val isSwitchingUser = jellyfinApi.userId != null && jellyfinApi.userId != user.id
+
+        if (isSwitchingUser) {
+            jellyfinApi.runBeforeSessionSwitch()
+        }
+
         server.currentUserId = user.id
         database.updateServer(server)
 
@@ -319,6 +345,10 @@ class SetupRepositoryImpl(
             this.userId = user.id
         }
         homeCacheStore.setActiveKey(server.id, user.id)
+
+        if (isSwitchingUser) {
+            jellyfinApi.notifySessionChanged()
+        }
     }
 
     override suspend fun setCurrentAddress(addressId: UUID) {

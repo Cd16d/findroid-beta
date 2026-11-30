@@ -236,7 +236,6 @@ fun AccountMenuWrapper(
                         onAddUser = onAddUser,
                         onManageAccounts = onManageAccounts,
                         onSwitchUser = { user ->
-                            syncPlayViewModel?.onBeforeUserSwitch()
                             viewModel.onAction(AccountAction.SwitchUser(user.id))
                         },
                         showSyncPlay = syncPlayState.canJoinGroup,

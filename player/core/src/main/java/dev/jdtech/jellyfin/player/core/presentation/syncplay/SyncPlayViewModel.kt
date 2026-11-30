@@ -84,10 +84,6 @@ constructor(
         }
     }
 
-    fun onBeforeUserSwitch() {
-        appScope.launch { syncPlayManager.onBeforeUserOrServerSwitch() }
-    }
-
     fun onBeforeCastConnected() {
         appScope.launch { syncPlayManager.onBeforeUserOrServerSwitch() }
     }
