@@ -464,6 +464,12 @@ constructor(
             currentState.activeGroup?.state == GroupStateType.PLAYING
     }
 
+    /** Marks [itemId] as an in-flight local queue launch before async resolution begins. */
+    fun markQueueStartInFlight(itemId: UUID) {
+        lastLocallyInitiatedQueueItemId = itemId
+        lastLocallyInitiatedQueueAtElapsedMs = SystemClock.elapsedRealtime()
+    }
+
     /** Returns true if a local detail screen just initiated a queue launch for [itemId]. */
     fun isQueueStartInFlightFor(itemId: UUID): Boolean =
         lastLocallyInitiatedQueueItemId == itemId &&
@@ -882,8 +888,7 @@ constructor(
         preloadedEpisodeIds: List<UUID>? = null,
     ) {
         if (!_state.value.isActive) return
-        lastLocallyInitiatedQueueItemId = itemId
-        lastLocallyInitiatedQueueAtElapsedMs = SystemClock.elapsedRealtime()
+        markQueueStartInFlight(itemId)
         val (itemIds, index) =
             queueManager.resolvePlaybackQueueForItem(
                 itemId = itemId,

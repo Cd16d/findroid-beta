@@ -32,6 +32,8 @@ import timber.log.Timber
 interface SyncPlayPlayerCallbacks {
     fun loadSyncPlayMediaItem(itemId: UUID, startPositionMs: Long, autoPlay: Boolean)
 
+    fun hasInitializedPlayback(): Boolean
+
     fun isTranscodingStream(): Boolean
 
     fun onSyncPlaySessionEntered()
@@ -579,8 +581,32 @@ class SyncPlayPlaybackBridge(
 
             val pendingUpdate = syncPlayManager.consumePendingPlayQueueUpdate()
             val media = state.activeGroupMedia
+            val playerAlreadyInitialized =
+                player.currentMediaItem != null || callbacks.hasInitializedPlayback()
             if (pendingUpdate != null) {
-                handlePlayQueueUpdate(pendingUpdate)
+                if (playerAlreadyInitialized) {
+                    handlePlayQueueUpdate(pendingUpdate)
+                } else {
+                    // PlayerScreen will invoke initializePlayer() on initial mount; seed anchor
+                    // state without triggering a duplicate pre-mount load.
+                    val activeEntry =
+                        pendingUpdate.playlist.getOrNull(pendingUpdate.playingItemIndex)
+                    if (activeEntry != null) {
+                        currentAnchor =
+                            SyncPlayPlaybackAnchor(
+                                playlistItemId = activeEntry.playlistItemId,
+                                positionMs =
+                                    (pendingUpdate.startPositionTicks / TICKS_PER_MS).coerceAtLeast(
+                                        0L,
+                                    ),
+                                serverUtcMs = pendingUpdate.lastUpdate.toEpochMilliSystemDefault(),
+                                isPlaying = pendingUpdate.isPlaying,
+                            )
+                        awaitingInitialReadyForItem = activeEntry.playlistItemId
+                        lastSyncActionElapsedMs = SystemClock.elapsedRealtime()
+                        lastSyncActionGraceMs = POST_SEEK_GRACE_MS
+                    }
+                }
             } else if (media != null) {
                 currentAnchor =
                     SyncPlayPlaybackAnchor(
@@ -589,7 +615,10 @@ class SyncPlayPlaybackBridge(
                         serverUtcMs = media.anchorServerUtcMs,
                         isPlaying = media.isGroupPlaying,
                     )
-                if (player.currentMediaItem?.mediaId != media.itemId.toString()) {
+                if (
+                    playerAlreadyInitialized &&
+                        player.currentMediaItem?.mediaId != media.itemId.toString()
+                ) {
                     val livePosMs = media.computeLivePositionMs(timeSync.nowPlaybackServerUtcMs())
                     val autoPlay =
                         media.isGroupPlaying &&

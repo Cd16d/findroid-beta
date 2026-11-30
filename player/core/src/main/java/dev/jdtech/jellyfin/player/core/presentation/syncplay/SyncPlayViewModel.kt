@@ -75,6 +75,7 @@ constructor(
         startPositionMs: Long = 0L,
         preloadedEpisodeIds: List<UUID>? = null,
     ) {
+        syncPlayManager.markQueueStartInFlight(itemId)
         appScope.launch {
             syncPlayManager.startPlaybackForItem(
                 itemId = itemId,

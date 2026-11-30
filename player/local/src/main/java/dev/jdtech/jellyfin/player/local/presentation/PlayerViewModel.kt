@@ -272,6 +272,7 @@ constructor(
     private var savedPreSyncPlaySpeed: Float? = null
     private var activeInitializeItemId: UUID? = null
     private var pendingSyncPlayStartOverride: Pair<Long, Boolean>? = null
+    private var hasStartedInitialLoad: Boolean = false
 
     // Segments preferences
     var segmentsSkipButton: Boolean = false
@@ -535,6 +536,8 @@ constructor(
                             )
                         }
 
+                        override fun hasInitializedPlayback(): Boolean = hasStartedInitialLoad
+
                         override fun isTranscodingStream(): Boolean =
                             currentPlayMethod != PlayMethod.DIRECT_PLAY
 
@@ -608,7 +611,28 @@ constructor(
         initialPositionOverrideMs: Long? = null,
         autoPlay: Boolean = true,
     ) {
-        activeInitializeItemId = itemId
+        val syncStateBeforeInit = syncPlayManager.state.value
+        val activeSyncMedia = syncStateBeforeInit.activeGroupMedia
+        val effectiveItemId =
+            if (
+                syncStateBeforeInit.isActive &&
+                    itemKind.isBlank() &&
+                    activeSyncMedia != null &&
+                    activeSyncMedia.itemId != itemId &&
+                    !syncPlayManager.isQueueStartInFlightFor(itemId)
+            ) {
+                activeSyncMedia.itemId
+            } else {
+                itemId
+            }
+        if (activeInitializeItemId == effectiveItemId && initializePlayerJob?.isActive == true) {
+            if (initialPositionOverrideMs != null) {
+                pendingSyncPlayStartOverride = initialPositionOverrideMs to autoPlay
+            }
+            return
+        }
+        hasStartedInitialLoad = true
+        activeInitializeItemId = effectiveItemId
         pendingSyncPlayStartOverride = null
         currentMediaSourceId = null
         currentSource = null
@@ -755,7 +779,7 @@ constructor(
                                     it.name.equals(itemKind, ignoreCase = true) ||
                                         it.serialName.equals(itemKind, ignoreCase = true)
                                 }
-                                ?: repository.getItem(itemId)?.let { item ->
+                                ?: repository.getItem(effectiveItemId)?.let { item ->
                                     when (item) {
                                         is FindroidMovie -> BaseItemKind.MOVIE
                                         is FindroidEpisode -> BaseItemKind.EPISODE
@@ -771,7 +795,7 @@ constructor(
                                 }
 
                         playlistManager.getInitialWindow(
-                            itemId = itemId,
+                            itemId = effectiveItemId,
                             itemKind = resolvedKind,
                             mediaSourceIndex = null,
                             startFromBeginning = startFromBeginning,
@@ -823,7 +847,7 @@ constructor(
                 val sources =
                     try {
                         repository.getMediaSources(
-                            itemId = itemId,
+                            itemId = effectiveItemId,
                             includePath = true,
                             maxStreamingBitrate = effectiveBitrate,
                             audioStreamIndex = selectedAudioStreamIndex,
@@ -838,7 +862,7 @@ constructor(
 
                 val firstSource = sources.firstOrNull()
                 currentSource = firstSource
-                currentSourceItemId = if (firstSource != null) itemId else null
+                currentSourceItemId = if (firstSource != null) effectiveItemId else null
                 playSessionId = firstSource?.playSessionId ?: startItem.playSessionId
                 currentMediaSourceId = firstSource?.id ?: startItem.mediaSourceId
 
@@ -867,7 +891,7 @@ constructor(
                         ) {
                             StreamUtils.buildStreamUrl(
                                 baseUrl = repository.getBaseUrl(),
-                                itemId = itemId,
+                                itemId = effectiveItemId,
                                 mediaSourceId = source.id,
                                 transcodingUrl = source.transcodingUrl,
                                 audioStreamIndex = selectedAudioStreamIndex,
@@ -1011,7 +1035,7 @@ constructor(
                     ensureQueueRunway(updatedStartItem.itemId)
                 }
             } finally {
-                if (activeInitializeItemId == itemId) {
+                if (activeInitializeItemId == effectiveItemId) {
                     activeInitializeItemId = null
                 }
             }
