@@ -187,6 +187,8 @@ constructor(
     @Volatile private var activeUserId: UUID? = jellyfinApi.userId
     @Volatile private var pendingPlayQueueUpdate: PlayQueueUpdate? = null
     @Volatile private var lastNotInGroupRecoveryElapsedMs: Long = 0L
+    @Volatile private var lastRecoverySucceededAtElapsedMs: Long = 0L
+    @Volatile private var isRecoveryInFlight: Boolean = false
 
     private val timingPreferenceKeys =
         setOf(
@@ -1276,22 +1278,23 @@ constructor(
             if (desiredGroupId != groupId || serverConnectionManager.state.value.isOffline) {
                 return@withLock
             }
-
-            _state.update { it.copy(connectionStatus = SyncPlayConnectionStatus.RECONNECTING) }
-            ensureCapabilitiesPosted(force = true)
-
-            val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
-            if (!connected || desiredGroupId != groupId) {
-                return@withLock
-            }
-
+            isRecoveryInFlight = true
             try {
+                _state.update { it.copy(connectionStatus = SyncPlayConnectionStatus.RECONNECTING) }
+                ensureCapabilitiesPosted(force = true)
+
+                val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
+                if (!connected || desiredGroupId != groupId) {
+                    return@withLock
+                }
+
                 // Re-join ensures our newly reconnected WebSocket session is registered in the
                 // server's group participant roster and triggers fresh PlayQueue/State updates.
                 jellyfinApi.syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
                 val refreshed = jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId).content
 
                 val syncedGroup = refreshed.toSyncPlayGroup()
+                lastRecoverySucceededAtElapsedMs = SystemClock.elapsedRealtime()
                 _state.update { current ->
                     if (desiredGroupId != groupId) return@update current
                     current.copy(
@@ -1329,6 +1332,8 @@ constructor(
                 }
             } catch (e: Exception) {
                 Timber.w(e, "Transient error recovering SyncPlay group %s", groupId)
+            } finally {
+                isRecoveryInFlight = false
             }
         }
     }
@@ -1559,16 +1564,26 @@ constructor(
             is SyncPlayNotInGroupUpdate -> {
                 val groupId = desiredGroupId
                 val now = SystemClock.elapsedRealtime()
-                if (
-                    groupId != null &&
-                        !serverConnectionManager.state.value.isOffline &&
-                        now - lastNotInGroupRecoveryElapsedMs > NOT_IN_GROUP_RECOVERY_COOLDOWN_MS
-                ) {
-                    lastNotInGroupRecoveryElapsedMs = now
-                    appScope.launch { recoverActiveSession(groupId, notifyOnSuccess = false) }
-                } else {
-                    desiredGroupId = null
-                    resetLocalSession(notifyLeft = false)
+                when {
+                    groupId == null -> resetLocalSession(notifyLeft = false)
+                    isRecoveryInFlight ||
+                        (lastRecoverySucceededAtElapsedMs > 0L &&
+                            now - lastRecoverySucceededAtElapsedMs <
+                                POST_RECOVERY_NOT_IN_GROUP_GRACE_MS) -> Unit
+                    serverConnectionManager.state.value.isOffline ->
+                        _state.update {
+                            it.copy(connectionStatus = SyncPlayConnectionStatus.RECONNECTING)
+                        }
+                    lastNotInGroupRecoveryElapsedMs == 0L ||
+                        now - lastNotInGroupRecoveryElapsedMs >
+                            NOT_IN_GROUP_RECOVERY_COOLDOWN_MS -> {
+                        lastNotInGroupRecoveryElapsedMs = now
+                        appScope.launch { recoverActiveSession(groupId, notifyOnSuccess = false) }
+                    }
+                    else -> {
+                        desiredGroupId = null
+                        resetLocalSession(notifyLeft = false)
+                    }
                 }
             }
             is SyncPlayGroupDoesNotExistUpdate -> {
@@ -1640,6 +1655,8 @@ constructor(
         lastGroupState = null
         lastStateReason = null
         suppressNextUnpauseNotificationUntilMs = 0L
+        lastNotInGroupRecoveryElapsedMs = 0L
+        lastRecoverySucceededAtElapsedMs = 0L
     }
 
     private fun refreshTimingConfig() {
@@ -1777,6 +1794,7 @@ constructor(
         private const val COMMAND_PENDING_SAFETY_TIMEOUT_MS = 3_500L
         private const val SET_QUEUE_AUTO_UNPAUSE_CHECK_MS = 1_200L
         private const val NOT_IN_GROUP_RECOVERY_COOLDOWN_MS = 10_000L
+        private const val POST_RECOVERY_NOT_IN_GROUP_GRACE_MS = 2_500L
         private const val MAX_REQUEST_ATTEMPTS = 3
         private val REQUEST_RETRY_BACKOFF_MS = longArrayOf(150L, 350L)
     }
