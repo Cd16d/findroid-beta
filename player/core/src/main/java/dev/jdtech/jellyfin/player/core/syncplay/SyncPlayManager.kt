@@ -159,6 +159,7 @@ constructor(
 
     private var activeRefreshJob: Deferred<List<GroupInfoDto>>? = null
     private var commandPendingJob: Job? = null
+    private var recoveryRetryJob: Job? = null
     private var lastObservedServerId: String? = null
     private var wasOfflineState: Boolean = serverConnectionManager.state.value.isOffline
     private var previousSocketState: JellyfinWebSocketState = JellyfinWebSocketState.Disconnected()
@@ -189,6 +190,7 @@ constructor(
     @Volatile private var lastNotInGroupRecoveryElapsedMs: Long = 0L
     @Volatile private var lastRecoverySucceededAtElapsedMs: Long = 0L
     @Volatile private var isRecoveryInFlight: Boolean = false
+    @Volatile private var recoveryRetryAttempt: Int = 0
 
     private val timingPreferenceKeys =
         setOf(
@@ -362,8 +364,19 @@ constructor(
             jellyfinApi.webSocket.reconnectNow("app_foregrounded")
         } else {
             jellyfinApi.webSocket.ensureStarted()
-            if (desiredGroupId != null) {
-                appScope.launch { refreshActiveGroup() }
+            val groupId = desiredGroupId
+            if (groupId != null) {
+                val needsRecovery =
+                    _state.value.connectionStatus != SyncPlayConnectionStatus.CONNECTED ||
+                        _state.value.activeGroup?.groupId != groupId
+                appScope.launch {
+                    if (needsRecovery) {
+                        recoveryRetryAttempt = 0
+                        recoverActiveSession(groupId, notifyOnSuccess = false)
+                    } else {
+                        refreshActiveGroup()
+                    }
+                }
             }
         }
     }
@@ -371,6 +384,7 @@ constructor(
     /** Forces an immediate WebSocket reconnection and room recovery if a group is active. */
     fun reconnectNow() {
         if (serverConnectionManager.state.value.isOffline || !hasValidCredentials()) return
+        recoveryRetryAttempt = 0
         if (desiredGroupId != null) {
             _state.update { it.copy(connectionStatus = SyncPlayConnectionStatus.RECONNECTING) }
         }
@@ -1278,13 +1292,18 @@ constructor(
             if (desiredGroupId != groupId || serverConnectionManager.state.value.isOffline) {
                 return@withLock
             }
+            recoveryRetryJob?.cancel()
+            recoveryRetryJob = null
             isRecoveryInFlight = true
+            var shouldScheduleRetry = false
             try {
                 _state.update { it.copy(connectionStatus = SyncPlayConnectionStatus.RECONNECTING) }
                 ensureCapabilitiesPosted(force = true)
 
                 val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
                 if (!connected || desiredGroupId != groupId) {
+                    shouldScheduleRetry =
+                        desiredGroupId == groupId && !serverConnectionManager.state.value.isOffline
                     return@withLock
                 }
 
@@ -1295,6 +1314,7 @@ constructor(
 
                 val syncedGroup = refreshed.toSyncPlayGroup()
                 lastRecoverySucceededAtElapsedMs = SystemClock.elapsedRealtime()
+                recoveryRetryAttempt = 0
                 _state.update { current ->
                     if (desiredGroupId != groupId) return@update current
                     current.copy(
@@ -1329,11 +1349,31 @@ constructor(
                     _notifications.tryEmit(SyncPlayNotification.GroupDoesNotExist)
                 } else {
                     Timber.w(e, "SyncPlay recovery HTTP %d for group %s", e.status, groupId)
+                    shouldScheduleRetry = e.status == 408 || e.status == 429 || e.status >= 500
                 }
             } catch (e: Exception) {
                 Timber.w(e, "Transient error recovering SyncPlay group %s", groupId)
+                shouldScheduleRetry = true
             } finally {
                 isRecoveryInFlight = false
+            }
+
+            if (
+                shouldScheduleRetry &&
+                    desiredGroupId == groupId &&
+                    !serverConnectionManager.state.value.isOffline &&
+                    recoveryRetryAttempt < RECOVERY_RETRY_BACKOFF_MS.size
+            ) {
+                val delayMs = RECOVERY_RETRY_BACKOFF_MS[recoveryRetryAttempt]
+                recoveryRetryAttempt++
+                recoveryRetryJob = appScope.launch {
+                    delay(delayMs.milliseconds)
+                    if (
+                        desiredGroupId == groupId && !serverConnectionManager.state.value.isOffline
+                    ) {
+                        recoverActiveSession(groupId, notifyOnSuccess = notifyOnSuccess)
+                    }
+                }
             }
         }
     }
@@ -1612,6 +1652,9 @@ constructor(
 
     private fun resetLocalSession(notifyLeft: Boolean) {
         desiredGroupId = null
+        recoveryRetryJob?.cancel()
+        recoveryRetryJob = null
+        recoveryRetryAttempt = 0
         timeSync.stop()
         queueManager.clearSessionJobs()
         clearCommandPending()
@@ -1797,5 +1840,6 @@ constructor(
         private const val POST_RECOVERY_NOT_IN_GROUP_GRACE_MS = 2_500L
         private const val MAX_REQUEST_ATTEMPTS = 3
         private val REQUEST_RETRY_BACKOFF_MS = longArrayOf(150L, 350L)
+        private val RECOVERY_RETRY_BACKOFF_MS = longArrayOf(1_500L, 4_000L, 8_000L)
     }
 }
