@@ -3334,14 +3334,24 @@ constructor(
                                     .build()
                             val currentPos = player.currentPosition
                             val wasPlayWhenReady = player.playWhenReady
-                            val waitingForReloadHandshake =
-                                syncPlayManager.state.value.isActive &&
-                                    syncPlayBridge.isWaitingForReloadReady()
+                            val isSyncPlayActive = syncPlayManager.state.value.isActive
                             suppressSameItemTransitionForMediaId = targetMediaId
-                            syncPlayBridge.onLocalStreamReloadStarted(currentPos)
-                            syncPlayBridge.onLocalStreamSwapDispatched()
+                            if (isSyncPlayActive) {
+                                syncPlayBridge.onLocalStreamReloadStarted(currentPos)
+                            }
+                            val targetResumePosMs =
+                                if (isSyncPlayActive) {
+                                    syncPlayBridge.getReloadTargetPositionMs(currentPos)
+                                } else {
+                                    currentPos
+                                }
+                            val waitingForReloadHandshake =
+                                isSyncPlayActive && syncPlayBridge.isWaitingForReloadReady()
+                            if (isSyncPlayActive) {
+                                syncPlayBridge.onLocalStreamSwapDispatched()
+                            }
                             player.replaceMediaItem(player.currentMediaItemIndex, updatedMediaItem)
-                            player.seekTo(player.currentMediaItemIndex, currentPos)
+                            player.seekTo(player.currentMediaItemIndex, targetResumePosMs)
                             player.prepare()
                             player.playWhenReady =
                                 if (waitingForReloadHandshake) false else wasPlayWhenReady
