@@ -65,6 +65,7 @@ import java.util.UUID
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.SyncPlayUserAccessType
 
 /**
  * Fullscreen TV modal dialog hosting [TvSyncPlayPanel] for creating, browsing, joining, and
@@ -208,6 +209,7 @@ private fun TvSyncPlayLobbyContent(
                     subtitle = stringResource(PlayerR.string.syncplay_refresh),
                     iconRes = CoreR.drawable.ic_rotate_ccw,
                     onClick = onRefresh,
+                    enabled = state.isAvailable && !state.isLoadingGroups && !state.isBusy,
                     modifier = Modifier.focusRequester(initialFocusRequester),
                     trailingContent = {
                         if (state.isLoadingGroups) {
@@ -219,6 +221,32 @@ private fun TvSyncPlayLobbyContent(
                         }
                     },
                 )
+            }
+
+            if (!state.isAvailable && state.accessType != SyncPlayUserAccessType.NONE) {
+                item(key = "tv_offline_notice") {
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(PanelItemShape)
+                                .background(PlayerTvSidePanelContainer)
+                                .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_server_off),
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(PlayerR.string.syncplay_offline_notice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                        )
+                    }
+                }
             }
 
             if (state.errorMessage != null) {
@@ -275,6 +303,7 @@ private fun TvSyncPlayLobbyContent(
                             ),
                         iconRes = CoreR.drawable.ic_syncplay,
                         onClick = { onJoinGroup(group.groupId) },
+                        enabled = state.canJoinGroup && !state.isBusy,
                     )
                 }
             }
@@ -287,6 +316,16 @@ private fun TvSyncPlayLobbyContent(
                 subtitle = defaultGroupName,
                 iconRes = CoreR.drawable.ic_plus,
                 onClick = { onCreateGroup(defaultGroupName) },
+                enabled = !state.isBusy,
+                trailingContent = {
+                    if (state.isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current,
+                        )
+                    }
+                },
             )
         }
     }
@@ -895,6 +934,25 @@ private fun TvSyncPlayPanelReconnectingPreview() {
                     ),
                 defaultGroupName = "David's group",
                 isInPlayer = true,
+                initialFocusRequester = remember { FocusRequester() },
+            )
+        }
+    }
+}
+
+@Preview(device = "id:tv_1080p")
+@Composable
+private fun TvSyncPlayPanelOfflinePreview() {
+    FindroidTheme {
+        Box(modifier = Modifier.background(Color.Black).padding(24.dp).width(360.dp)) {
+            TvSyncPlayPanel(
+                state =
+                    SyncPlayState(
+                        isAvailable = false,
+                        accessType = SyncPlayUserAccessType.CREATE_AND_JOIN_GROUPS,
+                    ),
+                defaultGroupName = "David's group",
+                isInPlayer = false,
                 initialFocusRequester = remember { FocusRequester() },
             )
         }
