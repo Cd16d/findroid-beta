@@ -174,32 +174,37 @@ When creating, filing, or updating GitHub Issues:
 
 ## Building and testing your changes
 
-1. After making changes to the code, check code formatting and verify that there are no compilation errors. Use the following commands from the root directory of the project:
+1. **Token-Optimized Gradle Execution**:
+   - Always pass `--console=plain --warning-mode=none -q` (`--quiet`) to Gradle commands so output is restricted to actual errors/failures rather than ANSI progress bars, deprecation warnings, and `UP-TO-DATE` task logs.
+   - Never run `--info`, `--debug`, or `clean` builds unless actively troubleshooting a failure or stale build state.
+   - During iteration, compile only the affected module or target variant (e.g. `:app:phone:assembleProprietaryDebug` or `:<module>:compileDebugKotlin`), and reserve full `./gradlew assembleDebug` for final verification before wrapping up, opening a PR, or releasing.
+
+2. After making changes to the code, check code formatting and verify that there are no compilation errors. Use the following commands from the root directory of the project:
 
 - Check code style:
 ```bash
-./gradlew ktfmtCheck
+./gradlew ktfmtCheck --console=plain --warning-mode=none -q
 ```
-*(To format code automatically, run `./gradlew ktfmtFormat`)*
+*(To format code automatically, run `./gradlew ktfmtFormat --console=plain --warning-mode=none -q`)*
 
 - Build debug variants:
 ```bash
-# Build all debug targets:
-./gradlew assembleDebug
+# Build all debug targets (final verification):
+./gradlew assembleDebug --console=plain --warning-mode=none -q
 
-# Or build a specific target:
+# Or build a specific target (preferred during iteration):
 # Phone app (proprietary flavor with Google Cast support):
-./gradlew :app:phone:assembleProprietaryDebug
+./gradlew :app:phone:assembleProprietaryDebug --console=plain --warning-mode=none -q
 
 # Phone app (libre / F-Droid flavor):
-./gradlew :app:phone:assembleLibreDebug
+./gradlew :app:phone:assembleLibreDebug --console=plain --warning-mode=none -q
 
 # Android TV app:
-./gradlew :app:tv:assembleLibreDebug
+./gradlew :app:tv:assembleLibreDebug --console=plain --warning-mode=none -q
 ```
 
-2. If the build is not successful, review the error messages, fix the issues in your code, and try building again.
-3. Once the build is successful, you can test your changes on an emulator or a physical device. Generated APKs are located under:
+3. If the build is not successful, review the error messages, fix the issues in your code, and try building again.
+4. Once the build is successful, you can test your changes on an emulator or a physical device. Generated APKs are located under:
    - Phone (Proprietary Debug): `app/phone/build/outputs/apk/proprietary/debug/phone-proprietary-arm64-v8a-debug.apk` (and architecture variants `armeabi-v7a`, `x86_64`, `x86`)
    - Phone (Libre Debug): `app/phone/build/outputs/apk/libre/debug/phone-libre-arm64-v8a-debug.apk` (and architecture variants)
    - TV (Libre Debug): `app/tv/build/outputs/apk/libre/debug/tv-libre-arm64-v8a-debug.apk` (and architecture variants)
