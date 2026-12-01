@@ -34,6 +34,7 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.ListenerSet
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.Util
+import dev.jdtech.jellyfin.player.core.R as CoreR
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvAo
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvHwdec
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvVo
@@ -2084,7 +2085,7 @@ class MPVPlayer(
                         "sub-add",
                         uri,
                         if (select) "select" else "auto",
-                        title ?: "External",
+                        title ?: context.getString(CoreR.string.external),
                         language ?: "und",
                     ),
                 )

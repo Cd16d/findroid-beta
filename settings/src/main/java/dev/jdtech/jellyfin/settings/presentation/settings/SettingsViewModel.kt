@@ -1159,7 +1159,8 @@ constructor(
                                                         maxValue = 100,
                                                         step = 5,
                                                         zeroLabelRes = R.string.downloads_unlimited,
-                                                        suffix = " GB",
+                                                        suffix =
+                                                            " ${context.getString(R.string.gb)}",
                                                     ),
                                                     PreferenceSwitch(
                                                         nameStringResource =

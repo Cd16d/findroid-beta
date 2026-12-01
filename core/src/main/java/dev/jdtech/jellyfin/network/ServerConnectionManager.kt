@@ -220,24 +220,22 @@ constructor(
 
                         override fun onResponse(call: Call, response: Response) {
                             val matched = response.use { res ->
-                                if (!res.isSuccessful) {
-                                    false
-                                } else if (expectedServerId == null) {
-                                    true
-                                } else {
-                                    val reportedId = runCatching {
-                                        val body = res.body.string()
-                                        JSONObject(body).optString("Id", "")
-                                    }
-                                        .getOrDefault("")
-                                    reportedId.isNotBlank() &&
-                                        reportedId
-                                            .replace("-", "")
-                                            .equals(
-                                                expectedServerId.replace("-", ""),
-                                                ignoreCase = true,
-                                            )
-                                }
+                                res.isSuccessful &&
+                                    (expectedServerId == null ||
+                                        run {
+                                            val reportedId = runCatching {
+                                                val body = res.body.string()
+                                                JSONObject(body).optString("Id", "")
+                                            }
+                                                .getOrDefault("")
+                                            reportedId.isNotBlank() &&
+                                                reportedId
+                                                    .replace("-", "")
+                                                    .equals(
+                                                        expectedServerId.replace("-", ""),
+                                                        ignoreCase = true,
+                                                    )
+                                        })
                             }
                             if (continuation.isActive) {
                                 continuation.resume(matched)

@@ -84,7 +84,6 @@ import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
 import dev.jdtech.jellyfin.utils.getTranslatablePartName
 import java.io.File
 import java.io.IOException
-import java.util.ArrayList
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -156,7 +155,9 @@ constructor(
                 showChapterMarkers = appPreferences.getValue(appPreferences.playerChapterMarkers),
                 maxTranscodeBitrateBps =
                     (appPreferences.getValue(appPreferences.castMaxBitrateKbps) * 1_000L)
-                        .coerceAtMost(Int.MAX_VALUE.toLong())
+                        .coerceAtMost(
+                            Int.MAX_VALUE.toLong(),
+                        )
                         .toInt(),
             ),
         )
@@ -255,7 +256,7 @@ constructor(
 
     private fun updateItemDuration() {
         val durationMs = player.duration
-        if (durationMs > 0L && durationMs != C.TIME_UNSET) {
+        if (durationMs > 0L) {
             lastKnownDurationMs = durationMs
         }
         itemDurationUs.set(if (durationMs == C.TIME_UNSET) C.TIME_UNSET else durationMs * 1000)
@@ -418,10 +419,10 @@ constructor(
                                     context: Context,
                                     enableFloatOutput: Boolean,
                                     enableAudioTrackPlaybackParams: Boolean,
-                                ): AudioSink? {
+                                ): AudioSink {
                                     return DefaultAudioSink.Builder(context)
                                         .setEnableFloatOutput(enableFloatOutput)
-                                        .setEnableAudioTrackPlaybackParams(
+                                        .setEnableAudioOutputPlaybackParameters(
                                             enableAudioTrackPlaybackParams,
                                         )
                                         .setAudioProcessors(arrayOf(dialogueAudioProcessor))
@@ -479,6 +480,7 @@ constructor(
                         .setPauseAtEndOfMediaItems(true)
                         .build()
                 }
+
                 PlayerBackend.MPV -> {
                     val audioOutput = appPreferences.getPlayerMpvAo().value
                     val safeAudioOutput =
@@ -618,7 +620,9 @@ constructor(
                     itemKind.isBlank() &&
                     activeSyncMedia != null &&
                     activeSyncMedia.itemId != itemId &&
-                    !syncPlayManager.isQueueStartInFlightFor(itemId)
+                    !syncPlayManager.isQueueStartInFlightFor(
+                        itemId,
+                    )
             ) {
                 activeSyncMedia.itemId
             } else {
@@ -673,6 +677,7 @@ constructor(
                         val bps = parts.getOrNull(1)?.toIntOrNull() ?: 15_000_000
                         VideoQualityOption.createFixedOption(resName, bps)
                     }
+
                     else -> {
                         val tier =
                             VideoQualityOption.RESOLUTION_TIERS.firstOrNull { (name) ->
@@ -773,7 +778,10 @@ constructor(
                             BaseItemKind.fromNameOrNull(itemKind)
                                 ?: BaseItemKind.entries.firstOrNull {
                                     it.name.equals(itemKind, ignoreCase = true) ||
-                                        it.serialName.equals(itemKind, ignoreCase = true)
+                                        it.serialName.equals(
+                                            itemKind,
+                                            ignoreCase = true,
+                                        )
                                 }
                                 ?: repository.getItem(effectiveItemId)?.let { item ->
                                     when (item) {
@@ -821,7 +829,9 @@ constructor(
                     if (postCalibrationState.isActive) {
                         val isGroupItem =
                             postCalibrationState.activeGroupMedia?.itemId == startItem.itemId ||
-                                syncPlayManager.isQueueStartInFlightFor(startItem.itemId)
+                                syncPlayManager.isQueueStartInFlightFor(
+                                    startItem.itemId,
+                                )
                         if (!isGroupItem) {
                             val localStartPos =
                                 initialPositionOverrideMs
@@ -913,10 +923,13 @@ constructor(
                                         when (mediaStream.codec.lowercase()) {
                                             "subrip",
                                             "srt" -> MimeTypes.APPLICATION_SUBRIP
+
                                             "webvtt",
                                             "vtt" -> MimeTypes.TEXT_VTT
+
                                             "ass",
                                             "ssa" -> MimeTypes.TEXT_SSA
+
                                             else -> MimeTypes.TEXT_VTT
                                         },
                                     isForced = mediaStream.isForced ?: false,
@@ -974,7 +987,9 @@ constructor(
                 val isGroupItem =
                     isSyncPlayActive &&
                         (currentSyncState.activeGroupMedia?.itemId == updatedStartItem.itemId ||
-                            syncPlayManager.isQueueStartInFlightFor(updatedStartItem.itemId))
+                            syncPlayManager.isQueueStartInFlightFor(
+                                updatedStartItem.itemId,
+                            ))
                 if (isGroupItem) {
                     syncPlayBridge.prepareForGroupItemAttach(updatedStartItem.itemId)
                 }
@@ -1194,6 +1209,7 @@ constructor(
                             is FindroidEpisode -> {
                                 item.people.ifEmpty { show?.people ?: emptyList() }
                             }
+
                             else -> emptyList()
                         }
                     val streams = activeSource?.mediaStreams ?: emptyList()
@@ -1402,7 +1418,10 @@ constructor(
                 val isSelected = streamIdx == currentActiveIndex
                 val isDefault =
                     stream.isDefault == true ||
-                        stream.title.contains("default", ignoreCase = true) ||
+                        stream.title.contains(
+                            "default",
+                            ignoreCase = true,
+                        ) ||
                         stream.displayTitle?.contains("default", ignoreCase = true) == true
                 Track(
                     id = streamIdx,
@@ -1504,7 +1523,7 @@ constructor(
         val playerPos = player.currentPosition
         val currentPositionMs =
             when {
-                playerPos > 0L && playerPos != C.TIME_UNSET -> playerPos
+                playerPos > 0L -> playerPos
                 lastKnownPositionMs > 0L -> lastKnownPositionMs
                 else -> playerPos.coerceAtLeast(0L)
             }
@@ -1513,11 +1532,11 @@ constructor(
         val playerDuration = player.duration
         val durationMs =
             when {
-                playerDuration > 0L && playerDuration != C.TIME_UNSET -> playerDuration
+                playerDuration > 0L -> playerDuration
                 lastKnownDurationMs > 0L -> lastKnownDurationMs
                 else -> playerDuration
             }
-        if (durationMs > 0L && durationMs != C.TIME_UNSET) {
+        if (durationMs > 0L) {
             lastKnownDurationMs = durationMs
         }
 
@@ -1542,6 +1561,7 @@ constructor(
                             selectedOption.isAuto -> "auto"
                             selectedOption.isFixed ->
                                 "${selectedOption.resolutionName}_${selectedOption.bitrateBps}"
+
                             else -> "original"
                         }
                     appPreferences.setValue(appPreferences.playerDefaultQuality, prefKey)
@@ -1681,10 +1701,13 @@ constructor(
                                         when (mediaStream.codec.lowercase()) {
                                             "subrip",
                                             "srt" -> MimeTypes.APPLICATION_SUBRIP
+
                                             "webvtt",
                                             "vtt" -> MimeTypes.TEXT_VTT
+
                                             "ass",
                                             "ssa" -> MimeTypes.TEXT_SSA
+
                                             else -> MimeTypes.TEXT_VTT
                                         },
                                     isForced = mediaStream.isForced ?: false,
@@ -1920,7 +1943,7 @@ constructor(
                     .toList()
             normalizedQuery(uriA) != normalizedQuery(uriB)
         } catch (_: Exception) {
-            urlA != urlB
+            true
         }
     }
 
@@ -1929,7 +1952,8 @@ constructor(
         effectiveSpeedBps: Int,
         isDirectPlay: Boolean,
     ): String {
-        if (isDirectPlay) return "Original • Direct Play"
+        if (isDirectPlay)
+            return application.getString(CoreR.string.quality_auto_original_direct_play)
         val videoStream =
             source?.mediaStreams?.firstOrNull {
                 it.type == org.jellyfin.sdk.model.api.MediaStreamType.VIDEO
@@ -1947,7 +1971,11 @@ constructor(
             chosenTier.bitratesBps.asSequence().filter { it <= effectiveSpeedBps }.maxOrNull()
                 ?: chosenTier.bitratesBps.minOrNull()
                 ?: chosenTier.defaultBitrateBps
-        return "${chosenTier.name} • ${VideoQualityOption.formatBitrate(chosenBitrate)}"
+        return application.getString(
+            CoreR.string.quality_auto_tier_format,
+            chosenTier.name,
+            VideoQualityOption.formatBitrate(chosenBitrate),
+        )
     }
 
     private fun buildPlaybackInfoData(
@@ -1966,17 +1994,12 @@ constructor(
 
         val playMethodStr =
             when (currentPlayMethod) {
-                PlayMethod.DIRECT_PLAY -> "Direct Play"
-                PlayMethod.DIRECT_STREAM -> "Direct Stream"
-                PlayMethod.TRANSCODE -> "Transcode"
+                PlayMethod.DIRECT_PLAY -> application.getString(CoreR.string.quality_direct_play)
+                PlayMethod.DIRECT_STREAM ->
+                    application.getString(CoreR.string.play_method_direct_stream)
+                PlayMethod.TRANSCODE -> application.getString(CoreR.string.play_method_transcode)
             }
         val isTranscoding = currentPlayMethod == PlayMethod.TRANSCODE
-        val streamType =
-            when (currentPlayMethod) {
-                PlayMethod.DIRECT_PLAY -> "Direct (http)"
-                PlayMethod.DIRECT_STREAM -> "Direct Stream (remux)"
-                PlayMethod.TRANSCODE -> "HLS (https)"
-            }
 
         val containerExt =
             source.container?.uppercase() ?: source.name.substringAfterLast('.', "MKV").uppercase()
@@ -1996,7 +2019,10 @@ constructor(
                 "${videoStream.width}x${videoStream.height}"
             } else ""
 
-        val frameRateText = videoStream?.frameRate?.let { String.format(Locale.US, "%.2f fps", it) }
+        val frameRateText =
+            videoStream?.frameRate?.let {
+                application.getString(CoreR.string.playback_info_framerate_format, it)
+            }
 
         val rangeType = videoStream?.videoRangeType
         val dynamicRange =
@@ -2009,16 +2035,29 @@ constructor(
         val audioChannels =
             when {
                 !audioStream?.channelLayout.isNullOrBlank() -> audioStream.channelLayout
-                audioStream?.channels != null -> "${audioStream.channels} Ch"
+                audioStream?.channels != null ->
+                    application.getString(
+                        CoreR.string.playback_info_channels_format,
+                        audioStream.channels,
+                    )
+
                 else -> null
             }
 
-        val audioSampleRateText = audioStream?.sampleRate?.let { "$it Hz" }
+        val audioSampleRateText =
+            audioStream?.sampleRate?.let {
+                application.getString(CoreR.string.playback_info_sample_rate_format, it)
+            }
 
         val videoProfile =
             listOfNotNull(
                     videoStream?.profile,
-                    videoStream?.level?.let { "Lv $it" },
+                    videoStream?.level?.let {
+                        application.getString(
+                            CoreR.string.playback_info_level_format,
+                            it.toString(),
+                        )
+                    },
                 )
                 .asSequence()
                 .filter { it.isNotBlank() }
@@ -2034,7 +2073,9 @@ constructor(
         val transcodeVideoCodec =
             when (currentPlayMethod) {
                 PlayMethod.TRANSCODE -> uri?.getQueryParameter("VideoCodec")?.uppercase() ?: "H264"
-                PlayMethod.DIRECT_STREAM -> "Copy"
+                PlayMethod.DIRECT_STREAM ->
+                    application.getString(CoreR.string.playback_info_codec_copy)
+
                 PlayMethod.DIRECT_PLAY -> null
             }
 
@@ -2043,14 +2084,26 @@ constructor(
                 PlayMethod.TRANSCODE -> {
                     val aCodec = uri?.getQueryParameter("AudioCodec")?.uppercase() ?: "AAC"
                     val aChannels = uri?.getQueryParameter("AudioChannels")
-                    if (aChannels != null) "$aCodec ($aChannels Ch)" else aCodec
+                    if (aChannels != null) {
+                        application.getString(
+                            CoreR.string.playback_info_audio_codec_channels_format,
+                            aCodec,
+                            aChannels,
+                        )
+                    } else {
+                        aCodec
+                    }
                 }
+
                 PlayMethod.DIRECT_STREAM -> {
                     val aCodec = uri?.getQueryParameter("AudioCodec")
                     if (aCodec != null && !aCodec.equals("copy", ignoreCase = true)) {
                         aCodec.uppercase()
-                    } else "Copy"
+                    } else {
+                        application.getString(CoreR.string.playback_info_codec_copy)
+                    }
                 }
+
                 PlayMethod.DIRECT_PLAY -> null
             }
 
@@ -2084,9 +2137,14 @@ constructor(
 
         return applySyncPlayInfo(
             PlaybackInfoData(
-                playerBackend = "$backendName ($playMethodStr)",
+                playerBackend =
+                    application.getString(
+                        CoreR.string.playback_info_player_backend_format,
+                        backendName,
+                        playMethodStr,
+                    ),
                 playMethod = playMethodStr,
-                streamType = streamType,
+                streamType = playMethodStr,
                 playerResolution = videoRes,
                 videoResolution = videoRes,
                 isTranscoding = isTranscoding || currentPlayMethod == PlayMethod.DIRECT_STREAM,
@@ -2104,7 +2162,11 @@ constructor(
                 videoCodec = videoStream?.codec?.uppercase(),
                 videoProfile = videoProfile,
                 videoFrameRate = frameRateText,
-                videoBitDepth = "${videoStream?.bitDepth ?: 8} Bit",
+                videoBitDepth =
+                    application.getString(
+                        CoreR.string.playback_info_bit_depth_format,
+                        videoStream?.bitDepth ?: 8,
+                    ),
                 dynamicRange = dynamicRange,
                 audioCodec = audioStream?.codec?.uppercase(),
                 audioChannels = audioChannels,
@@ -2132,45 +2194,65 @@ constructor(
                     "ContainerNotSupported" -> CoreR.string.transcode_reason_container_not_supported
                     "VideoCodecNotSupported" ->
                         CoreR.string.transcode_reason_video_codec_not_supported
+
                     "AudioCodecNotSupported" ->
                         CoreR.string.transcode_reason_audio_codec_not_supported
+
                     "SubtitleCodecNotSupported" ->
                         CoreR.string.transcode_reason_subtitle_codec_not_supported
+
                     "AudioProfileNotSupported" ->
                         CoreR.string.transcode_reason_audio_profile_not_supported
+
                     "AudioChannelsNotSupported" ->
                         CoreR.string.transcode_reason_audio_channels_not_supported
+
                     "AudioBitrateExceedsLimit" ->
                         CoreR.string.transcode_reason_audio_bitrate_exceeds_limit
+
                     "AudioSampleRateNotSupported" ->
                         CoreR.string.transcode_reason_audio_sample_rate_not_supported
+
                     "AudioBitDepthNotSupported" ->
                         CoreR.string.transcode_reason_audio_bit_depth_not_supported
+
                     "VideoProfileNotSupported" ->
                         CoreR.string.transcode_reason_video_profile_not_supported
+
                     "VideoLevelNotSupported" ->
                         CoreR.string.transcode_reason_video_level_not_supported
+
                     "VideoResolutionNotSupported" ->
                         CoreR.string.transcode_reason_video_resolution_not_supported
+
                     "VideoBitrateExceedsLimit" ->
                         CoreR.string.transcode_reason_video_bitrate_exceeds_limit
+
                     "VideoFramerateExceedsLimit" ->
                         CoreR.string.transcode_reason_video_framerate_exceeds_limit
+
                     "RefFramesNotSupported" ->
                         CoreR.string.transcode_reason_ref_frames_not_supported
+
                     "AnamorphicVideoNotSupported" ->
                         CoreR.string.transcode_reason_anamorphic_video_not_supported
+
                     "InterlacedVideoNotSupported" ->
                         CoreR.string.transcode_reason_interlaced_video_not_supported
+
                     "VideoRangeTypeNotSupported" ->
                         CoreR.string.transcode_reason_video_range_type_not_supported
+
                     "ContainerBitrateExceedsLimit" ->
                         CoreR.string.transcode_reason_container_bitrate_exceeds_limit
+
                     "DeviceProfileNotSatisfied" ->
                         CoreR.string.transcode_reason_device_profile_not_satisfied
+
                     "AudioIsExternal" -> CoreR.string.transcode_reason_audio_is_external
                     "SecondaryAudioNotSupported" ->
                         CoreR.string.transcode_reason_secondary_audio_not_supported
+
                     "DirectPlayError" -> CoreR.string.transcode_reason_direct_play_error
                     else -> null
                 }
@@ -2215,11 +2297,14 @@ constructor(
             when (player.playbackState) {
                 Player.STATE_BUFFERING ->
                     application.getString(CoreR.string.playback_status_buffering)
+
                 Player.STATE_READY ->
                     if (currentPlay) application.getString(CoreR.string.playback_status_playing)
                     else application.getString(CoreR.string.playback_status_paused)
+
                 Player.STATE_IDLE,
                 Player.STATE_ENDED -> application.getString(CoreR.string.playback_status_idle)
+
                 else -> application.getString(CoreR.string.playback_status_idle)
             }
 
@@ -2231,7 +2316,11 @@ constructor(
             }
 
         val currentBufferSecs = (player.totalBufferedDuration / 1000f).coerceAtLeast(0f)
-        val bufferHealthText = String.format(Locale.US, "%.1f s", currentBufferSecs)
+        val bufferHealthText =
+            application.getString(
+                CoreR.string.playback_info_buffer_health_format,
+                currentBufferSecs,
+            )
         val audioOutputText =
             if (isMpv) {
                 when (appPreferences.getPlayerMpvAo()) {
@@ -2272,9 +2361,14 @@ constructor(
                 }
                 val playMethodStr =
                     when (currentPlayMethod) {
-                        PlayMethod.DIRECT_PLAY -> "Direct Play"
-                        PlayMethod.DIRECT_STREAM -> "Direct Stream"
-                        PlayMethod.TRANSCODE -> "Transcode"
+                        PlayMethod.DIRECT_PLAY ->
+                            application.getString(CoreR.string.quality_direct_play)
+
+                        PlayMethod.DIRECT_STREAM ->
+                            application.getString(CoreR.string.play_method_direct_stream)
+
+                        PlayMethod.TRANSCODE ->
+                            application.getString(CoreR.string.play_method_transcode)
                     }
                 val backendName = if (isMpv) "MPV" else "ExoPlayer"
 
@@ -2319,19 +2413,25 @@ constructor(
                         if (
                             currentPlayMethod == PlayMethod.DIRECT_STREAM || transInfo.isVideoDirect
                         ) {
-                            "Copy"
+                            application.getString(CoreR.string.playback_info_codec_copy)
                         } else {
                             transInfo.videoCodec?.uppercase() ?: currentInfo.transcodeVideoCodec
                         }
 
                     val aCodec =
                         if (transInfo.isAudioDirect) {
-                            "Copy"
+                            application.getString(CoreR.string.playback_info_codec_copy)
                         } else {
                             transInfo.audioCodec?.uppercase()?.let {
-                                if (transInfo.audioChannels != null)
-                                    "$it (${transInfo.audioChannels} Ch)"
-                                else it
+                                if (transInfo.audioChannels != null) {
+                                    application.getString(
+                                        CoreR.string.playback_info_audio_codec_channels_format,
+                                        it,
+                                        transInfo.audioChannels.toString(),
+                                    )
+                                } else {
+                                    it
+                                }
                             } ?: currentInfo.transcodeAudioCodec
                         }
 
@@ -2348,7 +2448,12 @@ constructor(
                     state.copy(
                         playbackInfoData =
                             currentInfo.copy(
-                                playerBackend = "$backendName ($playMethodStr)",
+                                playerBackend =
+                                    application.getString(
+                                        CoreR.string.playback_info_player_backend_format,
+                                        backendName,
+                                        playMethodStr,
+                                    ),
                                 playMethod = playMethodStr,
                                 isTranscoding = true,
                                 transcodeProgressRatio = progressRatio,
@@ -2392,7 +2497,12 @@ constructor(
         val syncMethod =
             when (telemetry.correctionMode) {
                 SyncPlayCorrectionMode.SPEED_TO_SYNC ->
-                    String.format(Locale.US, "SpeedToSync (×%.2f)", telemetry.playbackSpeed)
+                    String.format(
+                        Locale.US,
+                        "SpeedToSync (×%.2f)",
+                        telemetry.playbackSpeed,
+                    )
+
                 SyncPlayCorrectionMode.SKIP_TO_SYNC -> "SkipToSync"
                 SyncPlayCorrectionMode.NONE -> application.getString(CoreR.string.none)
             }
@@ -2523,7 +2633,9 @@ constructor(
                 .setLabel(
                     externalSubtitle.title.ifBlank {
                         externalSubtitle.displayTitle?.ifBlank { null }
-                            ?: application.getString(CoreR.string.external)
+                            ?: application.getString(
+                                CoreR.string.external,
+                            )
                     },
                 )
                 .setMimeType(externalSubtitle.mimeType)
@@ -2591,12 +2703,12 @@ constructor(
                 delay(1_000L.milliseconds)
                 if (player.isPlaying) {
                     val pos = player.currentPosition
-                    if (pos > 0L && pos != C.TIME_UNSET) {
+                    if (pos > 0L) {
                         lastKnownPositionMs = pos
                         savedStateHandle["position"] = pos
                     }
                     val dur = player.duration
-                    if (dur > 0L && dur != C.TIME_UNSET) {
+                    if (dur > 0L) {
                         lastKnownDurationMs = dur
                     }
                     updateCurrentSegment()
@@ -2620,7 +2732,7 @@ constructor(
 
     fun updatePlaybackProgress() {
         val currentPos = player.currentPosition
-        if (currentPos < 0L || currentPos == C.TIME_UNSET) {
+        if (currentPos < 0L) {
             return
         }
         lastKnownPositionMs = currentPos
@@ -2672,7 +2784,9 @@ constructor(
             val isAutoSkipConfigured =
                 segmentsAutoSkip &&
                     !syncPlayManager.state.value.isActive &&
-                    segmentsAutoSkipTypes.contains(currentSegment.type.toString())
+                    segmentsAutoSkipTypes.contains(
+                        currentSegment.type.toString(),
+                    )
             val isSkipButtonConfigured =
                 segmentsSkipButton &&
                     segmentsSkipButtonTypes.contains(currentSegment.type.toString())
@@ -2755,7 +2869,9 @@ constructor(
         if (
             reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
                 !syncPlayManager.state.value.isActive &&
-                !appPreferences.getValue(appPreferences.playerAutoplayNext)
+                !appPreferences.getValue(
+                    appPreferences.playerAutoplayNext,
+                )
         ) {
             player.pause()
             eventsChannel.trySend(PlayerEvents.NavigateBack)
@@ -2794,7 +2910,12 @@ constructor(
                             } else {
                                 ""
                             }
-                        val epTitle = "$baseStr$partSuffix • ${item.name}"
+                        val epTitle =
+                            application.getString(
+                                CoreR.string.player_episode_title_format,
+                                "$baseStr$partSuffix",
+                                item.name,
+                            )
                         val seriesName = item.seriesName?.takeIf { it.isNotBlank() }
                         if (seriesName != null) {
                             seriesName to epTitle
@@ -2860,7 +2981,14 @@ constructor(
         }
         val activeId =
             currentItemId
-                ?: currentPlayingMediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?: currentPlayingMediaId?.let {
+                    runCatching {
+                        UUID.fromString(
+                            it,
+                        )
+                    }
+                        .getOrNull()
+                }
         val hasPrev =
             player.hasPreviousMediaItem() || playlistManager.hasPreviousInPlaylist(activeId)
         val hasNext = player.hasNextMediaItem() || playlistManager.hasNextInPlaylist(activeId)
@@ -3063,6 +3191,7 @@ constructor(
                 updateItemDuration()
                 _uiState.update { it.copy(fileLoaded = true) }
             }
+
             Player.STATE_BUFFERING -> {}
             Player.STATE_IDLE -> {}
             Player.STATE_ENDED -> handleMediaItemEnded(navigateBackOnLastItem = true)
@@ -3077,9 +3206,9 @@ constructor(
         endedReportedForMediaId = mediaId
 
         val rawPos = player.currentPosition
-        val position = if (rawPos >= 0L && rawPos != C.TIME_UNSET) rawPos else lastKnownPositionMs
+        val position = if (rawPos >= 0L) rawPos else lastKnownPositionMs
         val rawDur = player.duration
-        val duration = if (rawDur > 0L && rawDur != C.TIME_UNSET) rawDur else lastKnownDurationMs
+        val duration = if (rawDur > 0L) rawDur else lastKnownDurationMs
         val itemUuid = runCatching { UUID.fromString(mediaId) }.getOrNull()
 
         viewModelScope.launch {
@@ -3105,9 +3234,11 @@ constructor(
                         player.pause()
                         eventsChannel.send(PlayerEvents.NavigateBack)
                     }
+
                     syncState.playingItemIndex in 0 until (syncState.queue.size - 1) -> {
                         syncPlayManager.requestNextItem()
                     }
+
                     else -> {
                         syncPlayManager.detachPlayer()
                         player.pause()
@@ -3130,7 +3261,7 @@ constructor(
     ) {
         syncPlayBridge.onPositionDiscontinuity(reason)
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-            if (newPosition.positionMs > 0L && newPosition.positionMs != C.TIME_UNSET) {
+            if (newPosition.positionMs > 0L) {
                 lastKnownPositionMs = newPosition.positionMs
                 savedStateHandle["position"] = newPosition.positionMs
             }
@@ -3216,7 +3347,9 @@ constructor(
                             else null
                         }
                     }
-                        .getOrNull() ?: uri.lastPathSegment ?: "External Subtitle"
+                        .getOrNull()
+                        ?: uri.lastPathSegment
+                        ?: application.getString(CoreR.string.external_subtitle_default_name)
 
                 val supportedExtensions = setOf(".srt", ".vtt", ".ass", ".ssa", ".sub")
                 if (supportedExtensions.none { rawFileName.endsWith(it, ignoreCase = true) }) {
@@ -3285,9 +3418,14 @@ constructor(
                     when {
                         rawFileName.endsWith(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
                         rawFileName.endsWith(".ass", ignoreCase = true) ||
-                            rawFileName.endsWith(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
+                            rawFileName.endsWith(
+                                ".ssa",
+                                ignoreCase = true,
+                            ) -> MimeTypes.TEXT_SSA
+
                         rawFileName.endsWith(".sub", ignoreCase = true) ->
                             MimeTypes.APPLICATION_SUBRIP
+
                         else -> MimeTypes.APPLICATION_SUBRIP
                     }
                 val externalId = "external_${cacheFile.name}"
@@ -3353,8 +3491,7 @@ constructor(
                             player.replaceMediaItem(player.currentMediaItemIndex, updatedMediaItem)
                             player.seekTo(player.currentMediaItemIndex, targetResumePosMs)
                             player.prepare()
-                            player.playWhenReady =
-                                if (waitingForReloadHandshake) false else wasPlayWhenReady
+                            player.playWhenReady = !waitingForReloadHandshake && wasPlayWhenReady
                         }
                     }
                     _uiState.update { it.copy(isExternalSubtitleLoaded = true) }
@@ -3384,6 +3521,7 @@ constructor(
                     it.copy(sleepTimerStatus = SleepTimerStatus(SleepTimerMode.Off, 0L))
                 }
             }
+
             is SleepTimerMode.EndOfMedia -> {
                 val initialDuration = if (player.duration > 0) player.duration else 0L
                 val initialPosition = maxOf(0L, player.currentPosition)
@@ -3391,7 +3529,10 @@ constructor(
                 _uiState.update {
                     it.copy(
                         sleepTimerStatus =
-                            SleepTimerStatus(SleepTimerMode.EndOfMedia, initialRemaining),
+                            SleepTimerStatus(
+                                SleepTimerMode.EndOfMedia,
+                                initialRemaining,
+                            ),
                     )
                 }
                 sleepTimerJob = viewModelScope.launch {
@@ -3403,12 +3544,16 @@ constructor(
                         _uiState.update {
                             it.copy(
                                 sleepTimerStatus =
-                                    SleepTimerStatus(SleepTimerMode.EndOfMedia, remaining),
+                                    SleepTimerStatus(
+                                        SleepTimerMode.EndOfMedia,
+                                        remaining,
+                                    ),
                             )
                         }
                     }
                 }
             }
+
             is SleepTimerMode.Duration -> {
                 val totalSeconds = mode.totalMinutes * 60L
                 _uiState.update { it.copy(sleepTimerStatus = SleepTimerStatus(mode, totalSeconds)) }
@@ -3520,6 +3665,7 @@ constructor(
             when {
                 syncState.activeGroup?.state == GroupStateType.WAITING ->
                     syncPlayBridge.onUserPlay()
+
                 player.playWhenReady -> syncPlayBridge.onUserPause()
                 else -> syncPlayBridge.onUserPlay()
             }
@@ -3531,7 +3677,7 @@ constructor(
     fun onUserSeekTo(positionMs: Long) {
         val duration = player.duration
         val clampedMs =
-            if (duration > 0L && duration != C.TIME_UNSET) {
+            if (duration > 0L) {
                 positionMs.coerceIn(0L, duration)
             } else {
                 positionMs.coerceAtLeast(0L)
@@ -3547,10 +3693,10 @@ constructor(
         if (syncPlayManager.state.value.isActive) {
             return onUserSeekRelativeDebounced(deltaMs)
         }
-        val currentPos = player.currentPosition.takeIf { it >= 0L && it != C.TIME_UNSET } ?: 0L
+        val currentPos = player.currentPosition.takeIf { it >= 0L } ?: 0L
         val duration = player.duration
         val targetMs =
-            if (duration > 0L && duration != C.TIME_UNSET) {
+            if (duration > 0L) {
                 (currentPos + deltaMs).coerceIn(0L, duration)
             } else {
                 (currentPos + deltaMs).coerceAtLeast(0L)
@@ -3562,7 +3708,7 @@ constructor(
     fun onUserSeekDebounced(positionMs: Long) {
         val duration = player.duration
         val clampedMs =
-            if (duration > 0L && duration != C.TIME_UNSET) {
+            if (duration > 0L) {
                 positionMs.coerceIn(0L, duration)
             } else {
                 positionMs.coerceAtLeast(0L)
@@ -3579,11 +3725,11 @@ constructor(
             if (syncPlayManager.state.value.isActive) {
                 syncPlayBridge.getEffectiveSeekBasePositionMs()
             } else {
-                player.currentPosition.takeIf { it >= 0L && it != C.TIME_UNSET } ?: 0L
+                player.currentPosition.takeIf { it >= 0L } ?: 0L
             }
         val duration = player.duration
         val targetMs =
-            if (duration > 0L && duration != C.TIME_UNSET) {
+            if (duration > 0L) {
                 (basePos + deltaMs).coerceIn(0L, duration)
             } else {
                 (basePos + deltaMs).coerceAtLeast(0L)

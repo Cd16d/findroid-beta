@@ -54,14 +54,6 @@ fun AccountMenuItemsList(
             modifier = Modifier.fillMaxWidth(),
         ) {
             ListItem(
-                headlineContent = {
-                    Text(
-                        text = stringResource(CoreR.string.quick_connect),
-                        color =
-                            if (isOffline) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            else Color.Unspecified,
-                    )
-                },
                 leadingContent = {
                     Icon(
                         ImageVector.vectorResource(CoreR.drawable.ic_quick_connect_code),
@@ -72,7 +64,14 @@ fun AccountMenuItemsList(
                     )
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
+            ) {
+                Text(
+                    text = stringResource(CoreR.string.quick_connect),
+                    color =
+                        if (isOffline) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        else Color.Unspecified,
+                )
+            }
         }
 
         if (showSyncPlay) {
@@ -86,14 +85,16 @@ fun AccountMenuItemsList(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 ListItem(
-                    headlineContent = {
-                        Text(
-                            text = stringResource(PlayerR.string.syncplay_title),
-                            color =
-                                if (isOffline) {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                } else {
-                                    Color.Unspecified
+                    leadingContent = {
+                        Icon(
+                            ImageVector.vectorResource(CoreR.drawable.ic_syncplay),
+                            contentDescription = null,
+                            tint =
+                                when {
+                                    isOffline ->
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                    syncPlaySummary != null -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                         )
                     },
@@ -111,21 +112,18 @@ fun AccountMenuItemsList(
                                 )
                             }
                         },
-                    leadingContent = {
-                        Icon(
-                            ImageVector.vectorResource(CoreR.drawable.ic_syncplay),
-                            contentDescription = null,
-                            tint =
-                                when {
-                                    isOffline ->
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                    syncPlaySummary != null -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                        )
-                    },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                ) {
+                    Text(
+                        text = stringResource(PlayerR.string.syncplay_title),
+                        color =
+                            if (isOffline) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            } else {
+                                Color.Unspecified
+                            },
+                    )
+                }
             }
         }
 
@@ -139,7 +137,6 @@ fun AccountMenuItemsList(
             modifier = Modifier.fillMaxWidth(),
         ) {
             ListItem(
-                headlineContent = { Text(stringResource(CoreR.string.title_settings)) },
                 leadingContent = {
                     Icon(
                         ImageVector.vectorResource(CoreR.drawable.ic_settings),
@@ -147,7 +144,9 @@ fun AccountMenuItemsList(
                     )
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
+            ) {
+                Text(stringResource(CoreR.string.title_settings))
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -161,7 +160,6 @@ fun AccountMenuItemsList(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 ListItem(
-                    headlineContent = { Text(stringResource(CoreR.string.about)) },
                     leadingContent = {
                         Icon(
                             ImageVector.vectorResource(CoreR.drawable.ic_info),
@@ -169,7 +167,9 @@ fun AccountMenuItemsList(
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                ) {
+                    Text(stringResource(CoreR.string.about))
+                }
             }
             Spacer(Modifier.height(2.dp))
             Surface(
@@ -179,8 +179,6 @@ fun AccountMenuItemsList(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 ListItem(
-                    headlineContent = { Text(stringResource(CoreR.string.github)) },
-                    supportingContent = { Text(stringResource(CoreR.string.view_source_code)) },
                     leadingContent = {
                         Icon(
                             ImageVector.vectorResource(CoreR.drawable.ic_github),
@@ -195,8 +193,11 @@ fun AccountMenuItemsList(
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                         )
                     },
+                    supportingContent = { Text(stringResource(CoreR.string.view_source_code)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                ) {
+                    Text(stringResource(CoreR.string.github))
+                }
             }
             Spacer(Modifier.height(2.dp))
             Surface(
@@ -206,8 +207,6 @@ fun AccountMenuItemsList(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 ListItem(
-                    headlineContent = { Text(stringResource(CoreR.string.kofi)) },
-                    supportingContent = { Text(stringResource(CoreR.string.sponsor_project)) },
                     leadingContent = {
                         Icon(
                             ImageVector.vectorResource(CoreR.drawable.ic_coffee),
@@ -222,8 +221,11 @@ fun AccountMenuItemsList(
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                         )
                     },
+                    supportingContent = { Text(stringResource(CoreR.string.sponsor_project)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                ) {
+                    Text(stringResource(CoreR.string.kofi))
+                }
             }
         }
     }

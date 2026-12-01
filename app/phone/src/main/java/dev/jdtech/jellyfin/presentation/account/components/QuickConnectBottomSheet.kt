@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,9 +35,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -102,6 +108,25 @@ fun QuickConnectCodeInput(
     val isComplete = code.length == 6
     val isError = error != null
 
+    val textFieldState = rememberTextFieldState(initialText = code)
+    val currentCode by rememberUpdatedState(code)
+    val currentOnCodeChange by rememberUpdatedState(onCodeChange)
+
+    LaunchedEffect(code) {
+        if (textFieldState.text.toString() != code) {
+            textFieldState.setTextAndPlaceCursorAtEnd(code)
+        }
+    }
+
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }
+            .collect { newCode ->
+                if (newCode != currentCode) {
+                    currentOnCodeChange(newCode)
+                }
+            }
+    }
+
     val haptic = LocalHapticFeedback.current
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -168,76 +193,83 @@ fun QuickConnectCodeInput(
         Spacer(modifier = Modifier.height(24.dp))
 
         BasicTextField(
-            value = code,
-            onValueChange = { newValue ->
-                if (newValue.length <= 6 && newValue.all { it.isDigit() }) {
-                    onCodeChange(newValue)
-                }
-            },
+            state = textFieldState,
+            inputTransformation =
+                InputTransformation {
+                    if (length > 6 || !asCharSequence().all { it.isDigit() }) {
+                        revertAllChanges()
+                    }
+                },
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done,
                 ),
-            keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+            onKeyboardAction = { onSubmit() },
+            lineLimits = TextFieldLineLimits.SingleLine,
             modifier =
                 Modifier.focusRequester(focusRequester).offset {
                     IntOffset(shake.value.roundToInt(), 0)
                 },
-            decorationBox = {
-                Row(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    repeat(6) { index ->
-                        val char = code.getOrNull(index)
-                        val isFocused = index == code.length
+            decorator = { innerTextField ->
+                Box {
+                    Box(modifier = Modifier.size(0.dp).alpha(0f)) { innerTextField() }
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(6) { index ->
+                            val char = code.getOrNull(index)
+                            val isFocused = index == code.length
 
-                        val targetBackgroundColor =
-                            when {
-                                isSuccess -> PaletteGreen.copy(alpha = 0.2f)
-                                isError -> MaterialTheme.colorScheme.errorContainer
-                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            val targetBackgroundColor =
+                                when {
+                                    isSuccess -> PaletteGreen.copy(alpha = 0.2f)
+                                    isError -> MaterialTheme.colorScheme.errorContainer
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                }
+                            val backgroundColor by
+                                animateColorAsState(targetBackgroundColor, label = "BoxBackground")
+
+                            val targetTextColor =
+                                when {
+                                    isSuccess && char != null -> PaletteGreen
+                                    isError && char != null -> MaterialTheme.colorScheme.error
+                                    char != null -> MaterialTheme.colorScheme.onSurface
+                                    else ->
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = 0.4f,
+                                        )
+                                }
+                            val textColor by animateColorAsState(targetTextColor, label = "BoxText")
+
+                            Box(
+                                modifier =
+                                    Modifier.size(width = 40.dp, height = 56.dp)
+                                        .graphicsLayer {
+                                            translationY = waveOffsets[index].value.dp.toPx()
+                                            scaleX = waveScales[index].value
+                                            scaleY = waveScales[index].value
+                                        }
+                                        .background(backgroundColor, MaterialTheme.shapes.small)
+                                        .border(
+                                            width = 2.dp,
+                                            color =
+                                                when {
+                                                    isFocused -> MaterialTheme.colorScheme.primary
+                                                    else -> Color.Transparent
+                                                },
+                                            shape = MaterialTheme.shapes.small,
+                                        ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = char?.toString() ?: "-",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = textColor,
+                                )
                             }
-                        val backgroundColor by
-                            animateColorAsState(targetBackgroundColor, label = "BoxBackground")
-
-                        val targetTextColor =
-                            when {
-                                isSuccess && char != null -> PaletteGreen
-                                isError && char != null -> MaterialTheme.colorScheme.error
-                                char != null -> MaterialTheme.colorScheme.onSurface
-                                else ->
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                            }
-                        val textColor by animateColorAsState(targetTextColor, label = "BoxText")
-
-                        Box(
-                            modifier =
-                                Modifier.size(width = 40.dp, height = 56.dp)
-                                    .graphicsLayer {
-                                        translationY = waveOffsets[index].value.dp.toPx()
-                                        scaleX = waveScales[index].value
-                                        scaleY = waveScales[index].value
-                                    }
-                                    .background(backgroundColor, MaterialTheme.shapes.small)
-                                    .border(
-                                        width = 2.dp,
-                                        color =
-                                            when {
-                                                isFocused -> MaterialTheme.colorScheme.primary
-                                                else -> Color.Transparent
-                                            },
-                                        shape = MaterialTheme.shapes.small,
-                                    ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = char?.toString() ?: "-",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = textColor,
-                            )
                         }
                     }
                 }

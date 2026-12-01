@@ -146,7 +146,7 @@ fun PlayerBottomSheet(
         }
 
     LaunchedEffect(panelType) {
-        if (panelType != PlayerSidePanelType.SETTINGS && panelType != PlayerSidePanelType.NONE) {
+        if (panelType != PlayerSidePanelType.SETTINGS) {
             runCatching { sheetState.expand() }
         }
     }

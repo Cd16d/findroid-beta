@@ -93,7 +93,6 @@ fun EpisodeScreen(
     val castSessionViewModel: CastSessionViewModel = hiltViewModel()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
     val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
-    val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(true) { viewModel.loadEpisode(episodeId = episodeId) }
 
@@ -216,9 +215,10 @@ private fun EpisodeScreenLayout(
                                 if (episode.indexNumber > 0) {
                                     if (indexEnd != null && indexEnd > episode.indexNumber) {
                                         stringResource(
-                                            CoreR.string.episode_number,
+                                            CoreR.string.episode_number_with_end,
                                             episode.indexNumber,
-                                        ) + "-$indexEnd"
+                                            indexEnd,
+                                        )
                                     } else {
                                         stringResource(
                                             CoreR.string.episode_number,
@@ -230,7 +230,11 @@ private fun EpisodeScreenLayout(
                                 }
                             val headerText =
                                 if (episodeNumberText != null) {
-                                    "$seasonName - $episodeNumberText"
+                                    stringResource(
+                                        CoreR.string.season_episode_header,
+                                        seasonName,
+                                        episodeNumberText,
+                                    )
                                 } else {
                                     seasonName
                                 }

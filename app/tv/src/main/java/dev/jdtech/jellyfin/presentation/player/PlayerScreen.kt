@@ -89,7 +89,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -268,15 +267,15 @@ fun PlayerScreen(
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                     val pos = viewModel.player.currentPosition
-                    if (pos >= 0L && pos != C.TIME_UNSET) currentPosition = pos
+                    if (pos >= 0L) currentPosition = pos
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) bufferedPosition = buf
+                    if (buf >= 0L) bufferedPosition = buf
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     isBuffering = playbackState == Player.STATE_BUFFERING
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) bufferedPosition = buf
+                    if (buf >= 0L) bufferedPosition = buf
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -300,9 +299,9 @@ fun PlayerScreen(
         var tick = 0
         while (true) {
             val pos = viewModel.player.currentPosition
-            if (pos >= 0L && pos != C.TIME_UNSET) currentPosition = pos
+            if (pos >= 0L) currentPosition = pos
             val buf = viewModel.player.bufferedPosition
-            if (buf >= 0L && buf != C.TIME_UNSET) bufferedPosition = buf
+            if (buf >= 0L) bufferedPosition = buf
             if (isPlaying) {
                 if (tick % 3 == 0) viewModel.updateCurrentSegment()
                 if (tick % 16 == 0 && tick > 0) viewModel.updatePlaybackProgress()
@@ -1419,13 +1418,16 @@ private fun EpisodeShelfItemCard(
     val hasBlurHash = image?.blurHash != null
 
     val indexNumberEnd = episode.indexNumberEnd
-    val epNumberStr =
+    val epNumberText =
         if (indexNumberEnd != null && indexNumberEnd > episode.indexNumber) {
-            "${episode.indexNumber}-$indexNumberEnd"
+            stringResource(
+                id = PlayerR.string.episode_short_with_end,
+                episode.indexNumber,
+                indexNumberEnd,
+            )
         } else {
-            "${episode.indexNumber}"
+            stringResource(id = PlayerR.string.episode_short, episode.indexNumber)
         }
-    val epNumberText = "E$epNumberStr"
 
     ShelfCardContainer(
         isShelfTarget = isShelfTarget,
@@ -1433,7 +1435,12 @@ private fun EpisodeShelfItemCard(
         upFocusRequester = upFocusRequester,
         onClick = onClick,
         onFocusChanged = onFocusChanged,
-        label = "$epNumberText • ${episode.name}",
+        label =
+            stringResource(
+                id = PlayerR.string.player_episode_title_format,
+                epNumberText,
+                episode.name,
+            ),
         sublabel = if (isCurrent) stringResource(id = PlayerR.string.now_playing) else " ",
         border =
             ClickableSurfaceDefaults.border(

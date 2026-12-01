@@ -75,6 +75,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -101,6 +101,7 @@ import dev.jdtech.jellyfin.PlayerActivity
 import dev.jdtech.jellyfin.core.presentation.components.AmbientPlayerBackground
 import dev.jdtech.jellyfin.isControlsLocked
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
+import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.presentation.TrickplayScrubber
 import dev.jdtech.jellyfin.player.core.presentation.calculateTrickplayCardWidth
@@ -286,11 +287,10 @@ fun PlayerScreen(
     var bufferedPosition by remember { mutableLongStateOf(0L) }
     var currentDuration by remember {
         mutableLongStateOf(
-            viewModel.player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L,
+            viewModel.player.duration.takeIf { it > 0L } ?: 0L,
         )
     }
-    val playerDuration =
-        viewModel.player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: currentDuration
+    val playerDuration = viewModel.player.duration.takeIf { it > 0L } ?: currentDuration
     var isPlaying by remember { mutableStateOf(viewModel.player.isPlaying) }
     var isBuffering by remember {
         mutableStateOf(viewModel.player.playbackState == Player.STATE_BUFFERING)
@@ -521,11 +521,11 @@ fun PlayerScreen(
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                     val pos = viewModel.player.currentPosition
-                    if (pos >= 0L && pos != C.TIME_UNSET) {
+                    if (pos >= 0L) {
                         currentPosition = pos
                     }
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) {
+                    if (buf >= 0L) {
                         bufferedPosition = buf
                     }
                 }
@@ -533,11 +533,11 @@ fun PlayerScreen(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     isBuffering = playbackState == Player.STATE_BUFFERING
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) {
+                    if (buf >= 0L) {
                         bufferedPosition = buf
                     }
                     val dur = viewModel.player.duration
-                    if (dur > 0L && dur != C.TIME_UNSET) {
+                    if (dur > 0L) {
                         currentDuration = dur
                     }
                 }
@@ -553,11 +553,11 @@ fun PlayerScreen(
                     newPosition: Player.PositionInfo,
                     reason: Int,
                 ) {
-                    if (newPosition.positionMs >= 0L && newPosition.positionMs != C.TIME_UNSET) {
+                    if (newPosition.positionMs >= 0L) {
                         currentPosition = newPosition.positionMs
                     }
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) {
+                    if (buf >= 0L) {
                         bufferedPosition = buf
                     }
                 }
@@ -566,7 +566,7 @@ fun PlayerScreen(
                     hasPreviousItem = viewModel.player.hasPreviousMediaItem()
                     hasNextItem = viewModel.player.hasNextMediaItem()
                     val dur = viewModel.player.duration
-                    if (dur > 0L && dur != C.TIME_UNSET) {
+                    if (dur > 0L) {
                         currentDuration = dur
                     }
                 }
@@ -590,15 +590,15 @@ fun PlayerScreen(
         if (!videoPlayerState.controlsVisible && !shouldShrinkVideo) return@LaunchedEffect
         while (true) {
             val pos = viewModel.player.currentPosition
-            if (pos >= 0L && pos != C.TIME_UNSET) {
+            if (pos >= 0L) {
                 currentPosition = pos
             }
             val buf = viewModel.player.bufferedPosition
-            if (buf >= 0L && buf != C.TIME_UNSET) {
+            if (buf >= 0L) {
                 bufferedPosition = buf
             }
             val dur = viewModel.player.duration
-            if (dur > 0L && dur != C.TIME_UNSET) {
+            if (dur > 0L) {
                 currentDuration = dur
             }
             hasPreviousItem = viewModel.player.hasPreviousMediaItem()
@@ -1763,7 +1763,8 @@ fun PlayerScreen(
                 ) {
                     QuickSpeedOverlay(
                         visible = isQuickSpeedActive,
-                        speed = "2\u00D7",
+                        speed =
+                            stringResource(PlayerR.string.playback_speed_multiplier_format, "2"),
                     )
                 }
 

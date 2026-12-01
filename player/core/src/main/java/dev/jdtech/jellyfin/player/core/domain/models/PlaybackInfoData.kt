@@ -11,8 +11,8 @@ import kotlinx.parcelize.Parcelize
 data class PlaybackInfoData(
     // 1. Playback Info
     val playerBackend: String = "ExoPlayer",
-    val playMethod: String = "Direct Play",
-    val streamType: String = "Direct",
+    val playMethod: String = "",
+    val streamType: String = "",
     val playerResolution: String = "",
     val videoResolution: String = "",
 

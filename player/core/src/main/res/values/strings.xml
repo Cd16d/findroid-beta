@@ -248,4 +248,22 @@
     <string name="syncplay_error_load_groups">Failed to load SyncPlay groups</string>
     <string name="syncplay_error_create_group">Failed to create SyncPlay group</string>
     <string name="syncplay_error_join_group">Failed to join SyncPlay group</string>
+    <string name="syncplay_error_websocket_connect">SyncPlay WebSocket failed to connect</string>
+    <string name="play_method_direct_stream">Direct Stream</string>
+    <string name="play_method_transcode">Transcode</string>
+    <string name="playback_info_framerate_format">%1$.2f fps</string>
+    <string name="playback_info_channels_format">%1$d Ch</string>
+    <string name="playback_info_sample_rate_format">%1$d Hz</string>
+    <string name="playback_info_level_format">Lv %1$s</string>
+    <string name="playback_info_codec_copy">Copy</string>
+    <string name="playback_info_audio_codec_channels_format">%1$s (%2$s Ch)</string>
+    <string name="playback_info_player_backend_format">%1$s (%2$s)</string>
+    <string name="playback_info_bit_depth_format">%1$d Bit</string>
+    <string name="playback_info_buffer_health_format">%1$.1f s</string>
+    <string name="quality_auto_original_direct_play">Original • Direct Play</string>
+    <string name="quality_auto_tier_format">%1$s • %2$s</string>
+    <string name="player_episode_title_format">%1$s • %2$s</string>
+    <string name="external_subtitle_default_name">External Subtitle</string>
+    <string name="playback_speed_multiplier_format">%1$s×</string>
+    <string name="sleep_timer_placeholder">--:--</string>
 </resources>

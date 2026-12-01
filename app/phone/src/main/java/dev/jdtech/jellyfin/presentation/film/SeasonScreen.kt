@@ -274,7 +274,11 @@ private fun SeasonScreenLayout(
             val extraInfo =
                 when {
                     downloadedPart.isNotEmpty() && queuePart.isNotEmpty() ->
-                        "$downloadedPart • $queuePart"
+                        stringResource(
+                            CoreR.string.season_download_progress_format,
+                            downloadedPart,
+                            queuePart,
+                        )
                     downloadedPart.isNotEmpty() -> downloadedPart
                     queuePart.isNotEmpty() -> queuePart
                     else -> null

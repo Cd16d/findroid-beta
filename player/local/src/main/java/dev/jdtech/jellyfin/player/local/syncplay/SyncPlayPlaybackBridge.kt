@@ -2,7 +2,6 @@ package dev.jdtech.jellyfin.player.local.syncplay
 
 import android.os.SystemClock
 import androidx.annotation.OptIn
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -228,30 +227,27 @@ class SyncPlayPlaybackBridge(
                     ) {
                         return@launch
                     }
-                    if (player.playbackState == Player.STATE_BUFFERING) {
-                        hasReportedBuffering = true
-                        hasReportedReadyForCurrentWaiting = false
-                        val latestPlaylistItemId =
-                            latestState.activePlaylistItemId ?: playlistItemId
-                        val isPlayingForReport =
-                            if (awaitingInitialReadyForItem != null) {
-                                currentAnchor?.isPlaying ?: false
-                            } else {
-                                currentAnchor?.isPlaying ?: player.playWhenReady
-                            }
-                        val currentPos = safePlayerPositionMs()
-                        val reportPosMs =
-                            if (currentPos == 0L && (currentAnchor?.positionMs ?: 0L) > 0L) {
-                                getLiveExpectedPositionMs() ?: currentPos
-                            } else {
-                                currentPos
-                            }
-                        syncPlayManager.requestBuffering(
-                            positionMs = reportPosMs,
-                            isPlaying = isPlayingForReport,
-                            playlistItemId = latestPlaylistItemId,
-                        )
-                    }
+                    hasReportedBuffering = true
+                    hasReportedReadyForCurrentWaiting = false
+                    val latestPlaylistItemId = latestState.activePlaylistItemId ?: playlistItemId
+                    val isPlayingForReport =
+                        if (awaitingInitialReadyForItem != null) {
+                            currentAnchor?.isPlaying ?: false
+                        } else {
+                            currentAnchor?.isPlaying ?: player.playWhenReady
+                        }
+                    val currentPos = safePlayerPositionMs()
+                    val reportPosMs =
+                        if (currentPos == 0L && (currentAnchor?.positionMs ?: 0L) > 0L) {
+                            getLiveExpectedPositionMs() ?: currentPos
+                        } else {
+                            currentPos
+                        }
+                    syncPlayManager.requestBuffering(
+                        positionMs = reportPosMs,
+                        isPlaying = isPlayingForReport,
+                        playlistItemId = latestPlaylistItemId,
+                    )
                 }
             }
             Player.STATE_READY -> {
@@ -306,7 +302,9 @@ class SyncPlayPlaybackBridge(
             if (shouldBePlaying() && !player.isPlaying) {
                 player.play()
             }
-        } else if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+        } else if (
+            !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
+        ) {
             pausedForAudioFocusLossInSyncPlay = true
         }
     }
@@ -687,7 +685,6 @@ class SyncPlayPlaybackBridge(
             pausedForAudioFocusLossInSyncPlay = false
             pendingDebouncedSeekTargetMs = null
             pendingAutoUnpauseItemId = null
-            lastAppliedSyncSpeed = null
             isSyncSpeedOverrideActive = false
             callbacks.onSyncPlaySessionExited()
             return
@@ -1112,7 +1109,7 @@ class SyncPlayPlaybackBridge(
         }
 
         val actualPosMs = player.currentPosition
-        if (actualPosMs == C.TIME_UNSET || actualPosMs < 0L) return
+        if (actualPosMs < 0L) return
 
         // Match Jellyfin Web: expectedPos - actualPos (positive = behind server -> speed > 1.0x).
         val expectedPosMsDouble =
@@ -1284,7 +1281,7 @@ class SyncPlayPlaybackBridge(
         val bufferedMs = player.totalBufferedDuration.coerceAtLeast(0L)
         if (bufferedMs >= TRANSCODE_MIN_READY_BUFFER_MS) return true
         val durationMs = player.duration
-        if (durationMs > 0L && durationMs != C.TIME_UNSET) {
+        if (durationMs > 0L) {
             val remainingToEndMs = (durationMs - safePlayerPositionMs()).coerceAtLeast(0L)
             if (
                 remainingToEndMs <= TRANSCODE_MIN_READY_BUFFER_MS + 1_000L && bufferedMs >= 1_000L
@@ -1484,7 +1481,7 @@ class SyncPlayPlaybackBridge(
 
     private fun safePlayerPositionMs(): Long {
         val pos = player.currentPosition
-        return if (pos == C.TIME_UNSET || pos < 0L) 0L else pos
+        return if (pos < 0L) 0L else pos
     }
 
     private fun isLoadedMediaMatchingActiveSyncItem(state: SyncPlayState): Boolean {

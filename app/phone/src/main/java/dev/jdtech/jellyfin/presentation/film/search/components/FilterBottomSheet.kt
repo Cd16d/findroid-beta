@@ -25,10 +25,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.RangeSliderState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +75,11 @@ fun FilterBottomSheet(
     onAction: (SearchAction) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
     val category = state.activeBottomSheetCategory ?: FilterCategory.VIDEO_TYPE
     var filterSearchQuery by remember { mutableStateOf("") }
 
@@ -151,22 +157,31 @@ private fun CommunityRatingRangeView(
     val minRating = 0f
     val maxRating = 10f
 
-    var ratingSliderRange by
+    val initialRange = state.selectedCommunityRatingRange ?: (minRating..maxRating)
+    val sliderState =
         remember(state.selectedCommunityRatingRange) {
-            mutableStateOf(state.selectedCommunityRatingRange ?: (minRating..maxRating))
+            RangeSliderState(
+                startValue = initialRange.start,
+                endValue = initialRange.endInclusive,
+                trackRange = minRating..maxRating,
+            )
         }
 
-    val startRating = (ratingSliderRange.start * 10).roundToInt() / 10f
-    val endRating = (ratingSliderRange.endInclusive * 10).roundToInt() / 10f
+    val startRating = (sliderState.startValue * 10).roundToInt() / 10f
+    val endRating = (sliderState.endValue * 10).roundToInt() / 10f
 
-    val startText = if (startRating == 0f) "Unrated" else "★ %.1f".format(startRating)
-    val endText = "★ %.1f".format(endRating)
+    val unratedText = stringResource(CoreR.string.filter_rating_unrated)
+    val startText =
+        if (startRating == 0f) unratedText
+        else stringResource(CoreR.string.filter_rating_star_format, startRating)
+    val endText = stringResource(CoreR.string.filter_rating_star_format, endRating)
 
     val ratingDisplay =
         if (startRating == endRating) {
-            if (startRating == 0f) "Unrated" else "★ %.1f".format(startRating)
+            if (startRating == 0f) unratedText
+            else stringResource(CoreR.string.filter_rating_star_format, startRating)
         } else {
-            "$startText – $endText"
+            stringResource(CoreR.string.filter_range_format, startText, endText)
         }
 
     Column(
@@ -181,12 +196,15 @@ private fun CommunityRatingRangeView(
             color = MaterialTheme.colorScheme.primary,
         )
         RangeSlider(
-            value = ratingSliderRange,
-            onValueChange = { ratingSliderRange = it },
-            valueRange = minRating..maxRating,
+            state = sliderState,
+            onValueChange = { range ->
+                sliderState.startValue = range.start
+                sliderState.endValue = range.endInclusive
+            },
             onValueChangeFinished = {
-                if (ratingSliderRange != state.selectedCommunityRatingRange) {
-                    onAction(SearchAction.SetCommunityRatingRange(ratingSliderRange))
+                val newRange = sliderState.startValue..sliderState.endValue
+                if (newRange != state.selectedCommunityRatingRange) {
+                    onAction(SearchAction.SetCommunityRatingRange(newRange))
                 }
             },
         )
@@ -213,13 +231,26 @@ private fun YearRangeView(
 
     val initialRange = state.selectedYearRange ?: (minYear..maxYear)
 
-    var yearSliderRange by
-        remember(state.selectedYearRange, minYear, maxYear) { mutableStateOf(initialRange) }
+    val sliderState =
+        remember(state.selectedYearRange, minYear, maxYear) {
+            RangeSliderState(
+                startValue = initialRange.start,
+                endValue = initialRange.endInclusive,
+                trackRange = minYear..maxYear,
+            )
+        }
 
-    val startYear = yearSliderRange.start.roundToInt()
-    val endYear = yearSliderRange.endInclusive.roundToInt()
+    val startYear = sliderState.startValue.roundToInt()
+    val endYear = sliderState.endValue.roundToInt()
 
-    val yearDisplay = if (startYear == endYear) "$startYear" else "$startYear – $endYear"
+    val yearDisplay =
+        if (startYear == endYear) "$startYear"
+        else
+            stringResource(
+                CoreR.string.filter_range_format,
+                startYear.toString(),
+                endYear.toString(),
+            )
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = MaterialTheme.spacings.medium),
@@ -233,9 +264,11 @@ private fun YearRangeView(
             color = MaterialTheme.colorScheme.primary,
         )
         RangeSlider(
-            value = yearSliderRange,
-            onValueChange = { yearSliderRange = it },
-            valueRange = minYear..maxYear,
+            state = sliderState,
+            onValueChange = { range ->
+                sliderState.startValue = range.start
+                sliderState.endValue = range.endInclusive
+            },
             onValueChangeFinished = {
                 val newRange =
                     if (startYear.toFloat() <= minYear && endYear.toFloat() >= maxYear) {

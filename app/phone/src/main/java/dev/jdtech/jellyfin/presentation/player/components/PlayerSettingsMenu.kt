@@ -129,7 +129,8 @@ internal fun PlayerSettingsMenu(
             } else noneString
         }
 
-    val currentSpeedText = "${currentSpeed}×"
+    val currentSpeedText =
+        stringResource(PlayerR.string.playback_speed_multiplier_format, currentSpeed.toString())
     val zoomString = stringResource(id = PlayerR.string.aspect_ratio_zoom)
     val fillString = stringResource(id = PlayerR.string.aspect_ratio_fill)
     val fitString = stringResource(id = PlayerR.string.aspect_ratio_fit)

@@ -720,7 +720,9 @@ constructor(
                     ensureCapabilitiesPosted()
                     val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
                     if (!connected) {
-                        throw IOException("SyncPlay WebSocket failed to connect")
+                        throw IOException(
+                            context.getString(R.string.syncplay_error_websocket_connect),
+                        )
                     }
 
                     val created =
@@ -785,7 +787,9 @@ constructor(
                     ensureCapabilitiesPosted()
                     val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
                     if (!connected) {
-                        throw IOException("SyncPlay WebSocket failed to connect")
+                        throw IOException(
+                            context.getString(R.string.syncplay_error_websocket_connect),
+                        )
                     }
 
                     desiredGroupId = groupId
