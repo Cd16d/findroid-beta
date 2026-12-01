@@ -53,9 +53,11 @@ import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSidePanelContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatExtraTimeOffset
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatSyncPlayParticipantsLabel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formattedLabel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.labelRes
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolvedParticipants
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayActiveGroupMedia
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
@@ -343,12 +345,7 @@ private fun TvSyncPlayActiveContent(
             group.participants,
             state.currentUsername,
         ) {
-            state.participants.ifEmpty {
-                groupSyncPlayParticipants(
-                    rawParticipants = group.participants,
-                    currentUsername = state.currentUsername,
-                )
-            }
+            state.resolvedParticipants()
         }
 
     val focusRejoinModifier =
@@ -500,15 +497,7 @@ private fun TvSyncPlayActiveContent(
             if (isInPlayer) {
                 item(key = "tv_extra_offset") {
                     val offsetMs = state.timingConfig.extraTimeOffsetMs
-                    val offsetText =
-                        if (offsetMs == 0L) {
-                            stringResource(PlayerR.string.syncplay_extra_time_offset_zero)
-                        } else {
-                            stringResource(
-                                PlayerR.string.syncplay_extra_time_offset_format,
-                                offsetMs,
-                            )
-                        }
+                    val offsetText = formatExtraTimeOffset(offsetMs)
                     TvExtraOffsetRow(
                         title = stringResource(PlayerR.string.syncplay_extra_time_offset_title),
                         valueText = offsetText,

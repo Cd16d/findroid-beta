@@ -43,7 +43,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +63,7 @@ import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetBackground
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayPanelAutoRefreshEffect
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.components.SelectableTrackItem
 import dev.jdtech.jellyfin.presentation.syncplay.SyncPlayPanelContent
@@ -106,18 +106,14 @@ fun PlayerBottomSheet(
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val uiState by viewModel.uiState.collectAsState()
     val syncPlayState by viewModel.syncPlayState.collectAsState()
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
     var tracks by remember { mutableStateOf(viewModel.player.currentTracks) }
 
-    LaunchedEffect(panelType, syncPlayState.isActive) {
-        if (panelType == PlayerSidePanelType.SYNC_PLAY) {
-            if (!syncPlayState.isActive) {
-                currentOnDismiss()
-            } else {
-                viewModel.refreshSyncPlayGroup()
-            }
-        }
-    }
+    SyncPlayPanelAutoRefreshEffect(
+        isSyncPlayPanelOpen = panelType == PlayerSidePanelType.SYNC_PLAY,
+        isSyncPlayActive = syncPlayState.isActive,
+        onRefreshGroup = viewModel::refreshSyncPlayGroup,
+        onClosePanel = onDismiss,
+    )
     var isPlaying by remember { mutableStateOf(viewModel.player.isPlaying) }
 
     val density = LocalDensity.current

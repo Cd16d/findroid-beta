@@ -122,6 +122,7 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.presentation.TrickplayScrubber
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isSyncPlayBufferingOrWaiting
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.rememberSyncPlayBannerState
 import dev.jdtech.jellyfin.player.local.mpv.updateMpvResizeMode
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
@@ -197,20 +198,38 @@ fun PlayerScreen(
     DisposableEffect(Unit) { onDispose { viewModel.onPlaybackFinishing() } }
 
     DisposableEffect(lifecycleOwner) {
-        var session: MediaSession? =
-            try {
-                MediaSession.Builder(context, viewModel.mediaSessionPlayer)
-                    .setId("findroid_tv_${UUID.randomUUID()}")
-                    .build()
-            } catch (e: Exception) {
-                Timber.e(e, "Error creating MediaSession")
-                null
-            }
+        var session: MediaSession? = null
+        var wasBackgrounded = false
+
+        fun createMediaSession() {
+            session?.release()
+            session =
+                try {
+                    MediaSession.Builder(context, viewModel.mediaSessionPlayer)
+                        .setId("findroid_tv_${UUID.randomUUID()}")
+                        .build()
+                } catch (e: Exception) {
+                    Timber.e(e, "Error creating MediaSession")
+                    null
+                }
+        }
 
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                session?.release()
-                session = null
+            when (event) {
+                Lifecycle.Event.ON_START -> createMediaSession()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (wasBackgrounded) {
+                        wasBackgrounded = false
+                        viewModel.onActivityForegrounded()
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    session?.release()
+                    session = null
+                    wasBackgrounded = true
+                    viewModel.onActivityBackgrounded()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -218,6 +237,7 @@ fun PlayerScreen(
         onDispose {
             session?.release()
             session = null
+            wasBackgrounded = false
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
@@ -237,9 +257,7 @@ fun PlayerScreen(
     var isBuffering by remember {
         mutableStateOf(viewModel.player.playbackState == Player.STATE_BUFFERING)
     }
-    val isSyncPlayWaiting = syncPlayState.activeGroup?.state == GroupStateType.WAITING
-    val isSyncPlayPending = syncPlayState.isActive && syncPlayState.isCommandPending
-    val effectiveIsBuffering = isBuffering || isSyncPlayWaiting || isSyncPlayPending
+    val effectiveIsBuffering = isBuffering || syncPlayState.isSyncPlayBufferingOrWaiting
     var videoAspectRatio by remember {
         mutableFloatStateOf(viewModel.player.videoSize.toAspectRatio())
     }

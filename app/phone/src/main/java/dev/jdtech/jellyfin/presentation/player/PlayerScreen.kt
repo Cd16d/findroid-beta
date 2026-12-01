@@ -104,6 +104,7 @@ import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.presentation.TrickplayScrubber
 import dev.jdtech.jellyfin.player.core.presentation.calculateTrickplayCardWidth
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isSyncPlayBufferingOrWaiting
 import dev.jdtech.jellyfin.player.local.mpv.updateMpvResizeMode
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -135,7 +136,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.GroupStateType
 
 private fun VideoSize.toAspectRatio(): Float =
     if (height > 0 && width > 0) {
@@ -295,9 +295,7 @@ fun PlayerScreen(
     var isBuffering by remember {
         mutableStateOf(viewModel.player.playbackState == Player.STATE_BUFFERING)
     }
-    val isSyncPlayWaiting = syncPlayState.activeGroup?.state == GroupStateType.WAITING
-    val isSyncPlayPending = syncPlayState.isActive && syncPlayState.isCommandPending
-    val effectiveIsBuffering = isBuffering || isSyncPlayWaiting || isSyncPlayPending
+    val effectiveIsBuffering = isBuffering || syncPlayState.isSyncPlayBufferingOrWaiting
     val isCenterLoading = effectiveIsBuffering || !uiState.fileLoaded
     var videoAspectRatio by remember {
         mutableFloatStateOf(viewModel.player.videoSize.toAspectRatio())

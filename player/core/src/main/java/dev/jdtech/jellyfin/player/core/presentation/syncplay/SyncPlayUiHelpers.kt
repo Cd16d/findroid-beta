@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -17,6 +18,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNotification
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
+import dev.jdtech.jellyfin.player.core.syncplay.groupSyncPlayParticipants
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -90,6 +92,50 @@ val SyncPlayState.isIndicatorPlaying: Boolean
 
 val SyncPlayState.isIndicatorWaiting: Boolean
     get() = isActive && (activeGroup?.state == GroupStateType.WAITING || isIndicatorReconnecting)
+
+val SyncPlayState.isSyncPlayBufferingOrWaiting: Boolean
+    get() = isActive && (activeGroup?.state == GroupStateType.WAITING || isCommandPending)
+
+/** Returns pre-resolved participants or falls back to deduplicating raw group participants. */
+fun SyncPlayState.resolvedParticipants(): List<SyncPlayParticipant> {
+    val rawParticipants = activeGroup?.participants.orEmpty()
+    return participants.ifEmpty {
+        groupSyncPlayParticipants(
+            rawParticipants = rawParticipants,
+            currentUsername = currentUsername,
+        )
+    }
+}
+
+/** Formats the manual extra time offset in milliseconds for SyncPlay UI controls. */
+@Composable
+fun formatExtraTimeOffset(offsetMs: Long): String =
+    if (offsetMs == 0L) {
+        stringResource(PlayerR.string.syncplay_extra_time_offset_zero)
+    } else {
+        stringResource(PlayerR.string.syncplay_extra_time_offset_format, offsetMs)
+    }
+
+/** Refreshes the active SyncPlay group when its player panel opens, or closes it if inactive. */
+@Composable
+fun SyncPlayPanelAutoRefreshEffect(
+    isSyncPlayPanelOpen: Boolean,
+    isSyncPlayActive: Boolean,
+    onRefreshGroup: () -> Unit,
+    onClosePanel: () -> Unit,
+) {
+    val currentOnRefresh by rememberUpdatedState(onRefreshGroup)
+    val currentOnClose by rememberUpdatedState(onClosePanel)
+    LaunchedEffect(isSyncPlayPanelOpen, isSyncPlayActive) {
+        if (isSyncPlayPanelOpen) {
+            if (!isSyncPlayActive) {
+                currentOnClose()
+            } else {
+                currentOnRefresh()
+            }
+        }
+    }
+}
 
 /** Maps [SyncPlayConnectionStatus] to its localized status string resource. */
 @StringRes

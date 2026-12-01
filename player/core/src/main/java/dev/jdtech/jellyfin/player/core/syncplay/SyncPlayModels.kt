@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.player.core.syncplay
 
 import dev.jdtech.jellyfin.settings.domain.Constants
 import java.util.UUID
+import kotlin.math.roundToLong
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupRepeatMode
 import org.jellyfin.sdk.model.api.GroupShuffleMode
@@ -37,7 +38,27 @@ data class SyncPlayQueueAnchor(
     val isPlaying: Boolean,
 )
 
-fun PlayQueueUpdate.toActiveQueueAnchor(ticksPerMs: Long = 10_000L): SyncPlayQueueAnchor? {
+const val SYNCPLAY_TICKS_PER_MS = 10_000L
+
+/** Computes the live offset-compensated playback position in milliseconds. */
+fun computeSyncPlayLivePositionMsDouble(
+    basePositionMs: Long,
+    anchorServerUtcMs: Long,
+    isPlaying: Boolean,
+    nowServerUtcMs: Double,
+): Double {
+    val elapsedMs =
+        if (isPlaying && anchorServerUtcMs > 0L) {
+            (nowServerUtcMs - anchorServerUtcMs.toDouble()).coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+    return (basePositionMs.toDouble() + elapsedMs).coerceAtLeast(0.0)
+}
+
+fun PlayQueueUpdate.toActiveQueueAnchor(
+    ticksPerMs: Long = SYNCPLAY_TICKS_PER_MS,
+): SyncPlayQueueAnchor? {
     val activeItem = playlist.getOrNull(playingItemIndex) ?: return null
     return SyncPlayQueueAnchor(
         itemId = activeItem.itemId,
@@ -53,7 +74,18 @@ data class SyncPlayPlaybackAnchor(
     val positionMs: Long,
     val serverUtcMs: Long,
     val isPlaying: Boolean,
-)
+) {
+    fun computeLivePositionMsDouble(
+        nowServerUtcMs: Double,
+        isGroupStatePlaying: Boolean = true,
+    ): Double =
+        computeSyncPlayLivePositionMsDouble(
+            basePositionMs = positionMs,
+            anchorServerUtcMs = serverUtcMs,
+            isPlaying = isPlaying && isGroupStatePlaying,
+            nowServerUtcMs = nowServerUtcMs,
+        )
+}
 
 data class SyncPlayTimingConfig(
     val enableSyncCorrection: Boolean = Constants.SYNCPLAY_DEFAULT_ENABLE_SYNC_CORRECTION,
@@ -81,15 +113,14 @@ data class SyncPlayActiveGroupMedia(
     val anchorServerUtcMs: Long = 0L,
 ) {
     /** Computes the live offset-compensated group playback position at [nowServerUtcMs]. */
-    fun computeLivePositionMs(nowServerUtcMs: Long): Long {
-        val elapsedMs =
-            if (isGroupPlaying && anchorServerUtcMs > 0L) {
-                (nowServerUtcMs - anchorServerUtcMs).coerceAtLeast(0L)
-            } else {
-                0L
-            }
-        return (groupPositionMs + elapsedMs).coerceAtLeast(0L)
-    }
+    fun computeLivePositionMs(nowServerUtcMs: Long): Long =
+        computeSyncPlayLivePositionMsDouble(
+                basePositionMs = groupPositionMs,
+                anchorServerUtcMs = anchorServerUtcMs,
+                isPlaying = isGroupPlaying,
+                nowServerUtcMs = nowServerUtcMs.toDouble(),
+            )
+            .roundToLong()
 }
 
 data class SyncPlayParticipant(

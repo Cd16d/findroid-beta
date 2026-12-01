@@ -28,7 +28,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +46,7 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetBackground
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayPanelAutoRefreshEffect
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.components.SelectableTrackItem
 import dev.jdtech.jellyfin.presentation.syncplay.SyncPlayPanelContent
@@ -85,18 +85,14 @@ fun PlayerSidePanel(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val syncPlayState by viewModel.syncPlayState.collectAsState()
-    val currentOnClose by rememberUpdatedState(onClose)
     var tracks by remember { mutableStateOf(viewModel.player.currentTracks) }
 
-    LaunchedEffect(panelType, syncPlayState.isActive) {
-        if (panelType == PlayerSidePanelType.SYNC_PLAY) {
-            if (!syncPlayState.isActive) {
-                currentOnClose()
-            } else {
-                viewModel.refreshSyncPlayGroup()
-            }
-        }
-    }
+    SyncPlayPanelAutoRefreshEffect(
+        isSyncPlayPanelOpen = panelType == PlayerSidePanelType.SYNC_PLAY,
+        isSyncPlayActive = syncPlayState.isActive,
+        onRefreshGroup = viewModel::refreshSyncPlayGroup,
+        onClosePanel = onClose,
+    )
     var isPlaying by remember { mutableStateOf(viewModel.player.isPlaying) }
     val isSeries = uiState.seriesId != null
     var selectedNavTab by rememberSaveable { mutableStateOf(PlayerNavTab.CHAPTERS) }

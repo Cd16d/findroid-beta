@@ -7,6 +7,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import dev.jdtech.jellyfin.player.core.syncplay.SYNCPLAY_TICKS_PER_MS
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCommandEnvelope
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
@@ -89,6 +90,7 @@ class SyncPlayPlaybackBridge(
     private var pausedForBackgroundInSyncPlay: Boolean = false
     private var pausedForAudioFocusLossInSyncPlay: Boolean = false
     private var pendingDebouncedSeekTargetMs: Long? = null
+    private var pendingAutoUnpauseItemId: UUID? = null
 
     private var stateCollectJob: Job? = null
     private var commandCollectJob: Job? = null
@@ -140,6 +142,7 @@ class SyncPlayPlaybackBridge(
         lastAppliedSyncSpeed = null
         isSyncSpeedOverrideActive = false
         wasSyncPlayActive = false
+        pendingAutoUnpauseItemId = null
     }
 
     fun onPipTransitionStarted() {
@@ -230,7 +233,12 @@ class SyncPlayPlaybackBridge(
                         hasReportedReadyForCurrentWaiting = false
                         val latestPlaylistItemId =
                             latestState.activePlaylistItemId ?: playlistItemId
-                        val isPlayingForReport = currentAnchor?.isPlaying ?: player.playWhenReady
+                        val isPlayingForReport =
+                            if (awaitingInitialReadyForItem != null) {
+                                currentAnchor?.isPlaying ?: false
+                            } else {
+                                currentAnchor?.isPlaying ?: player.playWhenReady
+                            }
                         val currentPos = safePlayerPositionMs()
                         val reportPosMs =
                             if (currentPos == 0L && (currentAnchor?.positionMs ?: 0L) > 0L) {
@@ -292,7 +300,13 @@ class SyncPlayPlaybackBridge(
             pausedForAudioFocusLossInSyncPlay = false
             return
         }
-        if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+        if (playWhenReady && pausedForAudioFocusLossInSyncPlay) {
+            pausedForAudioFocusLossInSyncPlay = false
+            catchUpToLiveAnchorIfPlaying()
+            if (shouldBePlaying() && !player.isPlaying) {
+                player.play()
+            }
+        } else if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
             pausedForAudioFocusLossInSyncPlay = true
         }
     }
@@ -305,6 +319,9 @@ class SyncPlayPlaybackBridge(
         if (isPlaying && pausedForAudioFocusLossInSyncPlay) {
             pausedForAudioFocusLossInSyncPlay = false
             catchUpToLiveAnchorIfPlaying()
+            if (shouldBePlaying() && !player.isPlaying) {
+                player.play()
+            }
         }
     }
 
@@ -328,7 +345,12 @@ class SyncPlayPlaybackBridge(
         resetInternalSpeedToNormal()
 
         if (!pausedForBackgroundInSyncPlay) {
-            val isPlayingForReport = currentAnchor?.isPlaying ?: player.playWhenReady
+            val isPlayingForReport =
+                if (awaitingInitialReadyForItem != null) {
+                    currentAnchor?.isPlaying ?: false
+                } else {
+                    currentAnchor?.isPlaying ?: player.playWhenReady
+                }
             player.pause()
             val playlistItemId = state.activePlaylistItemId
             if (playlistItemId != null) {
@@ -366,15 +388,13 @@ class SyncPlayPlaybackBridge(
         val state = syncPlayManager.state.value
         if (!state.isActive) return null
         val anchor = currentAnchor ?: return null
-        val isPlayingNow = anchor.isPlaying && state.activeGroup?.state == GroupStateType.PLAYING
-        val elapsedMs =
-            if (isPlayingNow && anchor.serverUtcMs > 0L) {
-                (timeSync.nowPlaybackServerUtcMsDouble() - anchor.serverUtcMs.toDouble())
-                    .coerceAtLeast(0.0)
-            } else {
-                0.0
-            }
-        return (anchor.positionMs.toDouble() + elapsedMs).roundToLong().coerceAtLeast(0L)
+        val isGroupPlaying = state.activeGroup?.state == GroupStateType.PLAYING
+        return anchor
+            .computeLivePositionMsDouble(
+                nowServerUtcMs = timeSync.nowPlaybackServerUtcMsDouble(),
+                isGroupStatePlaying = isGroupPlaying,
+            )
+            .roundToLong()
     }
 
     fun getReloadTargetPositionMs(fallbackPosMs: Long): Long {
@@ -455,6 +475,7 @@ class SyncPlayPlaybackBridge(
             player.pause()
             return
         }
+        pendingAutoUnpauseItemId = null
         scheduledCommandJob?.cancel()
         reloadResumeFallbackJob?.cancel()
         readyBufferWaitJob?.cancel()
@@ -471,6 +492,7 @@ class SyncPlayPlaybackBridge(
 
     /** Server-authoritative seek intent: dispatches `/SyncPlay/Seek` and awaits server command. */
     fun onUserSeekImmediate(positionMs: Long) {
+        pendingAutoUnpauseItemId = null
         seekDebounceJob?.cancel()
         scheduledCommandJob?.cancel()
         readyFallbackJob?.cancel()
@@ -496,6 +518,7 @@ class SyncPlayPlaybackBridge(
             seekPlayerExact(clampedMs)
             return
         }
+        pendingAutoUnpauseItemId = null
         pendingDebouncedSeekTargetMs = clampedMs
         seekDebounceJob?.cancel()
         seekDebounceJob = scope.launch {
@@ -584,6 +607,7 @@ class SyncPlayPlaybackBridge(
             pausedForBackgroundInSyncPlay = false
             pausedForAudioFocusLossInSyncPlay = false
             lastObservedGroupState = null
+            pendingAutoUnpauseItemId = null
             callbacks.onSyncPlaySessionEntered()
             startDriftLoop()
 
@@ -604,9 +628,8 @@ class SyncPlayPlaybackBridge(
                             SyncPlayPlaybackAnchor(
                                 playlistItemId = activeEntry.playlistItemId,
                                 positionMs =
-                                    (pendingUpdate.startPositionTicks / TICKS_PER_MS).coerceAtLeast(
-                                        0L,
-                                    ),
+                                    (pendingUpdate.startPositionTicks / SYNCPLAY_TICKS_PER_MS)
+                                        .coerceAtLeast(0L),
                                 serverUtcMs = pendingUpdate.lastUpdate.toEpochMilliSystemDefault(),
                                 isPlaying = pendingUpdate.isPlaying,
                             )
@@ -663,6 +686,7 @@ class SyncPlayPlaybackBridge(
             pausedForBackgroundInSyncPlay = false
             pausedForAudioFocusLossInSyncPlay = false
             pendingDebouncedSeekTargetMs = null
+            pendingAutoUnpauseItemId = null
             lastAppliedSyncSpeed = null
             isSyncSpeedOverrideActive = false
             callbacks.onSyncPlaySessionExited()
@@ -695,6 +719,21 @@ class SyncPlayPlaybackBridge(
             waitingReadyWatchdogJob?.cancel()
             waitingReadyWatchdogJob = null
         }
+        val autoUnpauseTarget = pendingAutoUnpauseItemId
+        if (autoUnpauseTarget != null) {
+            when {
+                newGroupState == GroupStateType.PAUSED &&
+                    state.activeMediaItemId == autoUnpauseTarget -> {
+                    pendingAutoUnpauseItemId = null
+                    scope.launch { syncPlayManager.requestUnpause() }
+                }
+                newGroupState == GroupStateType.PLAYING ||
+                    newGroupState == GroupStateType.IDLE ||
+                    state.activeMediaItemId != autoUnpauseTarget -> {
+                    pendingAutoUnpauseItemId = null
+                }
+            }
+        }
         lastObservedGroupState = newGroupState
     }
 
@@ -708,6 +747,7 @@ class SyncPlayPlaybackBridge(
         readyBufferWaitJob?.cancel()
         readyBufferWaitJob = null
         pendingDebouncedSeekTargetMs = null
+        pendingAutoUnpauseItemId = null
         isSkipToSyncSeekInFlight = false
 
         val anchor = update.toActiveQueueAnchor()
@@ -814,7 +854,7 @@ class SyncPlayPlaybackBridge(
 
         val whenServerMs = command.`when`.toEpochMilliSystemDefault()
         val delayMs = whenServerMs - timeSync.nowPlaybackServerUtcMs()
-        val basePosMs = command.positionTicks?.div(TICKS_PER_MS)?.coerceAtLeast(0L)
+        val basePosMs = command.positionTicks?.div(SYNCPLAY_TICKS_PER_MS)?.coerceAtLeast(0L)
         val currentPosMs = safePlayerPositionMs()
         val nowElapsed = SystemClock.elapsedRealtime()
 
@@ -950,6 +990,7 @@ class SyncPlayPlaybackBridge(
                     )
                 if (pausedForBackgroundInSyncPlay || isLocalStreamReloading) return
 
+                player.pause()
                 awaitingInitialReadyForItem = command.playlistItemId
                 hasReportedReadyForCurrentWaiting = false
                 lastSyncActionElapsedMs = nowElapsed
@@ -1074,11 +1115,11 @@ class SyncPlayPlaybackBridge(
         if (actualPosMs == C.TIME_UNSET || actualPosMs < 0L) return
 
         // Match Jellyfin Web: expectedPos - actualPos (positive = behind server -> speed > 1.0x).
-        val elapsedServerMs =
-            (timeSync.nowPlaybackServerUtcMsDouble() - anchor.serverUtcMs.toDouble()).coerceAtLeast(
-                0.0,
+        val expectedPosMsDouble =
+            anchor.computeLivePositionMsDouble(
+                nowServerUtcMs = timeSync.nowPlaybackServerUtcMsDouble(),
+                isGroupStatePlaying = true,
             )
-        val expectedPosMsDouble = anchor.positionMs.toDouble() + elapsedServerMs
         val timeDiffMs = expectedPosMsDouble - actualPosMs.toDouble()
         val absDiffMs = abs(timeDiffMs)
 
@@ -1335,13 +1376,19 @@ class SyncPlayPlaybackBridge(
                 (isWaiting && !hasReportedReadyForCurrentWaiting)
         if (!needsReady) return
 
+        val isInitialReady = awaitingInitialReadyForItem == playlistItemId
         hasReportedBuffering = false
-        if (awaitingInitialReadyForItem == playlistItemId) {
+        if (isInitialReady) {
             awaitingInitialReadyForItem = null
         }
         hasReportedReadyForCurrentWaiting = true
 
-        val isPlayingForReport = player.isPlaying
+        val isPlayingForReport =
+            if (isInitialReady) {
+                currentAnchor?.isPlaying ?: false
+            } else {
+                currentAnchor?.isPlaying ?: player.playWhenReady
+            }
         val rawPosMs = safePlayerPositionMs()
         val anchor = currentAnchor
         val posMs =
@@ -1361,6 +1408,17 @@ class SyncPlayPlaybackBridge(
                 isPlaying = isPlayingForReport,
                 playlistItemId = playlistItemId,
             )
+            maybeTriggerInitiatedQueueAutoUnpause(state)
+        }
+    }
+
+    private suspend fun maybeTriggerInitiatedQueueAutoUnpause(state: SyncPlayState) {
+        val activeItemId = state.activeMediaItemId ?: return
+        if (!syncPlayManager.consumeInitiatedQueueAutoUnpause(activeItemId)) return
+        when (state.activeGroup?.state) {
+            GroupStateType.PAUSED -> syncPlayManager.requestUnpause()
+            GroupStateType.WAITING -> pendingAutoUnpauseItemId = activeItemId
+            else -> Unit
         }
     }
 
@@ -1456,7 +1514,6 @@ class SyncPlayPlaybackBridge(
     }
 
     companion object {
-        private const val TICKS_PER_MS = 10_000L
         private const val SCHEDULE_MIN_DELAY_MS = 16L
         private const val SCHEDULE_MAX_UNPAUSE_DELAY_MS = 10_000L
         private const val SCHEDULE_MAX_PAUSE_DELAY_MS = 1_000L

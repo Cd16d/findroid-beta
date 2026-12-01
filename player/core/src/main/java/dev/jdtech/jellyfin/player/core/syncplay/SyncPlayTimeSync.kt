@@ -80,6 +80,8 @@ constructor(
     private var pingReportJob: Job? = null
     private var fastResyncJob: Job? = null
 
+    @Volatile private var isStopped: Boolean = false
+
     /** Applies the user-configured manual latency compensation offset in milliseconds. */
     fun setExtraTimeOffsetMs(offsetMs: Long) {
         extraTimeOffsetMs = offsetMs
@@ -142,6 +144,7 @@ constructor(
     fun start(reportPingToServer: Boolean = true) {
         synchronized(lifecycleLock) {
             stop()
+            isStopped = false
             timeSyncJob = appScope.launch {
                 runGreedyBurst(reportAfterFirstSample = reportPingToServer)
                 if (reportPingToServer && isActive) {
@@ -163,9 +166,17 @@ constructor(
         }
     }
 
-    /** Runs a quick recalibration burst without clearing the existing monotonic anchor. */
+    /**
+     * Runs a quick recalibration burst without clearing the existing monotonic anchor, or restarts
+     * the periodic time-sync and ping loops if they were stopped (e.g. after offline mode).
+     */
     fun triggerFastResync() {
         synchronized(lifecycleLock) {
+            if (timeSyncJob?.isActive != true || pingReportJob?.isActive != true) {
+                start(reportPingToServer = true)
+                return
+            }
+            isStopped = false
             fastResyncJob?.cancel()
             fastResyncJob = appScope.launch {
                 runGreedyBurst(reportAfterFirstSample = true)
@@ -177,6 +188,7 @@ constructor(
     /** Stops all periodic time-sync and ping tasks and clears calibration state synchronously. */
     fun stop() {
         synchronized(lifecycleLock) {
+            isStopped = true
             timeSyncJob?.cancel()
             timeSyncJob = null
             pingReportJob?.cancel()
@@ -194,6 +206,9 @@ constructor(
 
     /** Executes a single `GET /GetUtcTime` NTP probe and updates the filtered monotonic anchor. */
     suspend fun measureOnce(): Boolean {
+        if (isStopped) {
+            return false
+        }
         val probeGeneration = generation.get()
         return try {
             val t0Wall = System.currentTimeMillis().toDouble()
@@ -210,7 +225,7 @@ constructor(
             val offsetMs = ((t1 - t0Wall) + (t2 - t3Wall)) / 2.0
 
             synchronized(sampleLock) {
-                if (probeGeneration != generation.get()) {
+                if (isStopped || probeGeneration != generation.get()) {
                     return false
                 }
                 if (samples.size >= MAX_HISTORY_SIZE) {

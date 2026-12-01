@@ -16,6 +16,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeSync
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeTelemetry
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimingConfig
 import dev.jdtech.jellyfin.player.core.syncplay.toSdkDateTime
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -335,5 +336,77 @@ class SyncPlayPlaybackBridgeTest {
             verify(exactly = 0) { callbacks.loadSyncPlayMediaItem(any(), any(), any()) }
             bridge.onLocalStreamReloadAborted()
             assertFalse(bridge.isWaitingForReloadReady())
+        }
+
+    @Test
+    fun `remote SEEK pauses local player while group waits`() = runTest {
+        playerPlaying = true
+        val bridge =
+            SyncPlayPlaybackBridge(
+                player = player,
+                syncPlayManager = syncPlayManager,
+                timeSync = timeSync,
+                scope = backgroundScope,
+                callbacks = callbacks,
+            )
+        bridge.start()
+        runCurrent()
+
+        val serverNowMs = 1_700_000_000_000L + monoClockMs
+        val seekCmd =
+            mockk<SendCommand>(relaxed = true) {
+                every { groupId } returns this@SyncPlayPlaybackBridgeTest.groupId
+                every { playlistItemId } returns this@SyncPlayPlaybackBridgeTest.playlistItemId
+                every { command } returns SendCommandType.SEEK
+                every { emittedAt } returns serverNowMs.toSdkDateTime()
+                every { `when` } returns serverNowMs.toSdkDateTime()
+                every { positionTicks } returns 10_050L * 10_000L
+            }
+        commandsFlow.tryEmit(SyncPlayCommandEnvelope(seekCmd))
+        runCurrent()
+
+        assertFalse(playerPlaying)
+        verify(atLeast = 1) { player.pause() }
+    }
+
+    @Test
+    fun `initiator auto-unpauses when player reaches READY and group transitions to PAUSED`() =
+        runTest {
+            playbackState = Player.STATE_BUFFERING
+            syncPlayState.value =
+                syncPlayState.value.copy(
+                    activeGroup =
+                        syncPlayState.value.activeGroup!!.copy(state = GroupStateType.WAITING),
+                    activeGroupMedia =
+                        syncPlayState.value.activeGroupMedia!!.copy(isGroupPlaying = false),
+                )
+            every { syncPlayManager.consumeInitiatedQueueAutoUnpause(itemId) } returns true
+
+            val bridge =
+                SyncPlayPlaybackBridge(
+                    player = player,
+                    syncPlayManager = syncPlayManager,
+                    timeSync = timeSync,
+                    scope = backgroundScope,
+                    callbacks = callbacks,
+                )
+            bridge.start()
+            runCurrent()
+
+            playbackState = Player.STATE_READY
+            bridge.onPlaybackStateChanged(Player.STATE_READY)
+            runCurrent()
+
+            // Still WAITING for group -> must not unpause prematurely.
+            coVerify(exactly = 0) { syncPlayManager.requestUnpause() }
+
+            syncPlayState.value =
+                syncPlayState.value.copy(
+                    activeGroup =
+                        syncPlayState.value.activeGroup!!.copy(state = GroupStateType.PAUSED),
+                )
+            runCurrent()
+
+            coVerify(exactly = 1) { syncPlayManager.requestUnpause() }
         }
 }

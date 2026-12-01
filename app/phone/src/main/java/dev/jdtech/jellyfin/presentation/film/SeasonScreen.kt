@@ -120,12 +120,10 @@ fun SeasonScreen(
                                 .ifEmpty { state.episodes }
                         val targetEpisode =
                             playableEpisodes.firstOrNull { !it.played } ?: playableEpisodes.first()
-                        val startPosMs =
-                            if (action.startFromBeginning) 0L
-                            else targetEpisode.playbackPositionTicks / 10_000L
-                        syncPlayViewModel.startPlayback(
+                        syncPlayViewModel.startPlaybackFromTicks(
                             itemId = targetEpisode.id,
-                            startPositionMs = startPosMs,
+                            playbackPositionTicks = targetEpisode.playbackPositionTicks,
+                            startFromBeginning = action.startFromBeginning,
                             preloadedEpisodeIds = playableEpisodes.map { it.id },
                         )
                         val intent = Intent(context, PlayerActivity::class.java)

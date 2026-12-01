@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.di.ApplicationScope
+import dev.jdtech.jellyfin.player.core.syncplay.SYNCPLAY_TICKS_PER_MS
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
@@ -84,6 +85,23 @@ constructor(
                 preloadedEpisodeIds = preloadedEpisodeIds,
             )
         }
+    }
+
+    fun startPlaybackFromTicks(
+        itemId: UUID,
+        playbackPositionTicks: Long = 0L,
+        startFromBeginning: Boolean = false,
+        preloadedEpisodeIds: List<UUID>? = null,
+    ) {
+        if (!state.value.isActive) return
+        val startPosMs =
+            if (startFromBeginning) 0L
+            else (playbackPositionTicks / SYNCPLAY_TICKS_PER_MS).coerceAtLeast(0L)
+        startPlayback(
+            itemId = itemId,
+            startPositionMs = startPosMs,
+            preloadedEpisodeIds = preloadedEpisodeIds,
+        )
     }
 
     fun onBeforeCastConnected() {

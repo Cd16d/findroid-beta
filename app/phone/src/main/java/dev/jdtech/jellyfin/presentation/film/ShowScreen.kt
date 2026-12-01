@@ -106,12 +106,10 @@ fun ShowScreen(
                         )
                     } else if (syncPlayState.isActive && state.nextUp != null) {
                         val nextUp = state.nextUp!!
-                        val startPosMs =
-                            if (action.startFromBeginning) 0L
-                            else nextUp.playbackPositionTicks / 10_000L
-                        syncPlayViewModel.startPlayback(
+                        syncPlayViewModel.startPlaybackFromTicks(
                             itemId = nextUp.id,
-                            startPositionMs = startPosMs,
+                            playbackPositionTicks = nextUp.playbackPositionTicks,
+                            startFromBeginning = action.startFromBeginning,
                         )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", nextUp.id.toString())

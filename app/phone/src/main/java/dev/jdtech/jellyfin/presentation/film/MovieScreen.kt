@@ -120,15 +120,11 @@ fun MovieScreen(
                             action.startFromBeginning,
                         )
                     } else {
-                        if (syncPlayState.isActive) {
-                            val startPosMs =
-                                if (action.startFromBeginning) 0L
-                                else state.movie?.playbackPositionTicks?.div(10_000L) ?: 0L
-                            syncPlayViewModel.startPlayback(
-                                itemId = movieId,
-                                startPositionMs = startPosMs,
-                            )
-                        }
+                        syncPlayViewModel.startPlaybackFromTicks(
+                            itemId = movieId,
+                            playbackPositionTicks = state.movie?.playbackPositionTicks ?: 0L,
+                            startFromBeginning = action.startFromBeginning,
+                        )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", movieId.toString())
                         intent.putExtra("itemKind", BaseItemKind.MOVIE.serialName)

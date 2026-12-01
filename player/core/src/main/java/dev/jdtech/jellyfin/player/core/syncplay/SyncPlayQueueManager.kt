@@ -65,7 +65,7 @@ constructor(
                     playlistItemId = it.playlistItemId,
                 )
             }
-        val anchor = update.toActiveQueueAnchor(TICKS_PER_MS)
+        val anchor = update.toActiveQueueAnchor(SYNCPLAY_TICKS_PER_MS)
         val activeMedia =
             if (anchor != null) {
                 val existingForItem = existingMedia?.takeIf { it.itemId == anchor.itemId }
@@ -96,7 +96,7 @@ constructor(
     ): SyncPlayActiveGroupMedia? {
         if (currentMedia == null) return null
         val whenMs = command.`when`.toEpochMilliSystemDefault()
-        val cmdPosMs = command.positionTicks?.div(TICKS_PER_MS)?.coerceAtLeast(0L)
+        val cmdPosMs = command.positionTicks?.div(SYNCPLAY_TICKS_PER_MS)?.coerceAtLeast(0L)
         return when (command.command) {
             SendCommandType.UNPAUSE ->
                 currentMedia.copy(
@@ -299,9 +299,5 @@ constructor(
         activeMediaCache.clear()
         participantAvatarUrls.clear()
         adminAvatarsLoadedKey = null
-    }
-
-    companion object {
-        private const val TICKS_PER_MS = 10_000L
     }
 }

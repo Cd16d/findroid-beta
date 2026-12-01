@@ -148,6 +148,14 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
                     items = movie.toPlaylist().toMutableList()
                     movie
                 }
+                BaseItemKind.VIDEO -> {
+                    seriesId = null
+                    currentSeasonId = null
+                    currentSeasonIndex = null
+                    val video = repository.getItem(itemId) ?: return null
+                    items = video.toPlaylist().toMutableList()
+                    video
+                }
                 BaseItemKind.SERIES -> {
                     val nextUpEpisode = repository.getNextUp(itemId).firstOrNull()
 

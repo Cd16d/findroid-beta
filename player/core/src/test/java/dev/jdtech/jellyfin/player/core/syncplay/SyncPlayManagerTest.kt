@@ -37,6 +37,7 @@ import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
 import org.jellyfin.sdk.model.api.SyncPlayGroupJoinedUpdate
+import org.jellyfin.sdk.model.api.SyncPlayGroupLeftUpdate
 import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
 import org.jellyfin.sdk.model.api.SyncPlayNotInGroupUpdate
 import org.jellyfin.sdk.model.api.SyncPlayPlayQueueUpdate
@@ -381,4 +382,65 @@ class SyncPlayManagerTest {
             assertEquals(SyncPlayConnectionStatus.CONNECTED, manager.state.value.connectionStatus)
             coVerify(atLeast = 2) { syncPlayApi.syncPlayJoinGroup(any()) }
         }
+
+    @Test
+    fun `GroupLeft for old group is ignored while joining a new group`() = runTest {
+        val manager = createManager(this)
+        val oldGroupId = UUID.randomUUID()
+        val newGroupId = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = oldGroupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = oldGroupId,
+                                groupName = "Old Room",
+                                state = GroupStateType.IDLE,
+                                participants = listOf("David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        runCurrent()
+
+        val newGroupDto =
+            GroupInfoDto(
+                groupId = newGroupId,
+                groupName = "New Room",
+                state = GroupStateType.IDLE,
+                participants = listOf("David"),
+                lastUpdatedAt = DateTime.now(),
+            )
+        coEvery { syncPlayApi.syncPlayJoinGroup(any()) } coAnswers
+            {
+                val oldGroupLeft =
+                    mockk<SyncPlayGroupLeftUpdate>(relaxed = true) {
+                        every { this@mockk.groupId } returns oldGroupId
+                    }
+                wsMessages.tryEmit(
+                    SyncPlayGroupUpdateMessage(
+                        messageId = UUID.randomUUID(),
+                        data = oldGroupLeft,
+                    ),
+                )
+                wsMessages.tryEmit(
+                    SyncPlayGroupUpdateMessage(
+                        messageId = UUID.randomUUID(),
+                        data = SyncPlayGroupJoinedUpdate(groupId = newGroupId, data = newGroupDto),
+                    ),
+                )
+                mockk(relaxed = true)
+            }
+
+        val result = manager.joinGroup(newGroupId)
+        runCurrent()
+
+        assertTrue(result.isSuccess)
+        assertEquals(newGroupId, manager.state.value.activeGroup?.groupId)
+    }
 }

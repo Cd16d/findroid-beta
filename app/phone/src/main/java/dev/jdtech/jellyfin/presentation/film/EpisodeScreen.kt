@@ -129,15 +129,11 @@ fun EpisodeScreen(
                             action.startFromBeginning,
                         )
                     } else {
-                        if (syncPlayState.isActive) {
-                            val startPosMs =
-                                if (action.startFromBeginning) 0L
-                                else state.episode?.playbackPositionTicks?.div(10_000L) ?: 0L
-                            syncPlayViewModel.startPlayback(
-                                itemId = episodeId,
-                                startPositionMs = startPosMs,
-                            )
-                        }
+                        syncPlayViewModel.startPlaybackFromTicks(
+                            itemId = episodeId,
+                            playbackPositionTicks = state.episode?.playbackPositionTicks ?: 0L,
+                            startFromBeginning = action.startFromBeginning,
+                        )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", episodeId.toString())
                         intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)

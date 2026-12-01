@@ -36,6 +36,7 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayPanelAutoRefreshEffect
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
@@ -74,15 +75,12 @@ fun PlayerSidePanel(
     val initialFocusRequester = remember { FocusRequester() }
     val syncPlayState by viewModel.syncPlayState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(panelType, syncPlayState.isActive) {
-        if (panelType == PlayerSidePanelType.SYNC_PLAY) {
-            if (!syncPlayState.isActive) {
-                onClose()
-            } else {
-                viewModel.refreshSyncPlayGroup()
-            }
-        }
-    }
+    SyncPlayPanelAutoRefreshEffect(
+        isSyncPlayPanelOpen = panelType == PlayerSidePanelType.SYNC_PLAY,
+        isSyncPlayActive = syncPlayState.isActive,
+        onRefreshGroup = viewModel::refreshSyncPlayGroup,
+        onClosePanel = onClose,
+    )
 
     // Retain the last active panel type to prevent flickering during exit animation
     var displayedPanelType by remember { mutableStateOf(panelType) }

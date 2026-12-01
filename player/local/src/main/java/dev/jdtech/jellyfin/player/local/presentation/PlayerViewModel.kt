@@ -272,7 +272,6 @@ constructor(
     private var currentMediaItemSegments: List<FindroidSegment> = emptyList()
     private var savedPreSyncPlaySpeed: Float? = null
     private var activeInitializeItemId: UUID? = null
-    private var pendingSyncPlayStartOverride: Pair<Long, Boolean>? = null
     private var hasStartedInitialLoad: Boolean = false
 
     // Segments preferences
@@ -525,7 +524,6 @@ constructor(
                                 activeInitializeItemId == itemId &&
                                     initializePlayerJob?.isActive == true
                             ) {
-                                pendingSyncPlayStartOverride = startPositionMs to autoPlay
                                 return
                             }
                             initializePlayer(
@@ -627,14 +625,10 @@ constructor(
                 itemId
             }
         if (activeInitializeItemId == effectiveItemId && initializePlayerJob?.isActive == true) {
-            if (initialPositionOverrideMs != null) {
-                pendingSyncPlayStartOverride = initialPositionOverrideMs to autoPlay
-            }
             return
         }
         hasStartedInitialLoad = true
         activeInitializeItemId = effectiveItemId
-        pendingSyncPlayStartOverride = null
         currentMediaSourceId = null
         currentSource = null
         currentSourceItemId = null
@@ -977,47 +971,38 @@ constructor(
                 items = initialQueue.toMutableList()
                 currentMediaItemIndex = activeIndex
 
-                val pendingOverride = pendingSyncPlayStartOverride
-                pendingSyncPlayStartOverride = null
+                val isGroupItem =
+                    isSyncPlayActive &&
+                        (currentSyncState.activeGroupMedia?.itemId == updatedStartItem.itemId ||
+                            syncPlayManager.isQueueStartInFlightFor(updatedStartItem.itemId))
+                if (isGroupItem) {
+                    syncPlayBridge.prepareForGroupItemAttach(updatedStartItem.itemId)
+                }
                 val liveSyncPos =
-                    if (isSyncPlayActive) {
-                        syncPlayManager.getLiveActiveGroupPositionMs(updatedStartItem.itemId)
+                    if (isGroupItem) {
+                        syncPlayBridge.getLiveExpectedPositionMs()
+                            ?: syncPlayManager.getLiveActiveGroupPositionMs(updatedStartItem.itemId)
                     } else null
                 val startPosition =
-                    pendingOverride?.first
-                        ?: if (isSyncPlayActive) {
-                            liveSyncPos ?: initialPositionOverrideMs
-                        } else {
-                            initialPositionOverrideMs
-                        }
+                    liveSyncPos
+                        ?: initialPositionOverrideMs
                         ?: if (playbackPosition == 0L) {
                             updatedStartItem.playbackPosition
                         } else {
                             playbackPosition
                         }
-                val isQueueStartInFlight =
-                    isSyncPlayActive &&
-                        syncPlayManager.isQueueStartInFlightFor(updatedStartItem.itemId)
-                val isGroupItem =
-                    isSyncPlayActive &&
-                        currentSyncState.activeGroupMedia?.itemId == updatedStartItem.itemId
                 val effectiveAutoPlay =
-                    pendingOverride?.second
-                        ?: when {
-                            isQueueStartInFlight || (isSyncPlayActive && !isGroupItem) -> false
-                            isSyncPlayActive && isGroupItem ->
-                                syncPlayManager.shouldAutoPlayOnAttach()
-                            else -> autoPlay
-                        }
+                    when {
+                        isSyncPlayActive && isGroupItem -> syncPlayBridge.shouldBePlaying()
+                        isSyncPlayActive -> false
+                        else -> autoPlay
+                    }
                 lastKnownPositionMs = startPosition
 
                 (player as? MPVPlayer)?.setInitialSeekExact(isSyncPlayActive)
                 (player as? ExoPlayer)?.setSeekParameters(
                     if (isSyncPlayActive) SeekParameters.EXACT else SeekParameters.DEFAULT,
                 )
-                if (isGroupItem) {
-                    syncPlayBridge.prepareForGroupItemAttach(updatedStartItem.itemId)
-                }
 
                 player.setMediaItems(
                     initialQueue.map { it.toMediaItem() },
@@ -2570,15 +2555,16 @@ constructor(
 
     private fun releasePlayer() {
         stopPlaybackProgressJob()
-        if (player.currentMediaItem?.mediaId == null) return
-        val position = player.currentPosition
-        val duration = player.duration
+        if (player.currentMediaItem?.mediaId != null) {
+            val position = player.currentPosition
+            val duration = player.duration
 
-        appScope.launch {
-            playbackManager.stopSession(
-                positionMs = position,
-                durationMs = duration,
-            )
+            appScope.launch {
+                playbackManager.stopSession(
+                    positionMs = position,
+                    durationMs = duration,
+                )
+            }
         }
 
         _uiState.value.currentTrickplay?.release()

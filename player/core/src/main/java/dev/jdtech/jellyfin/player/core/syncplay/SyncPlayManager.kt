@@ -481,6 +481,18 @@ constructor(
             (SystemClock.elapsedRealtime() - lastLocallyInitiatedQueueAtElapsedMs) <
                 LOCAL_QUEUE_LAUNCH_WINDOW_MS
 
+    /**
+     * Consumes the locally initiated queue auto-unpause flag for [itemId] if still within the
+     * launch window and not cancelled by an explicit user pause/seek.
+     */
+    fun consumeInitiatedQueueAutoUnpause(itemId: UUID): Boolean {
+        val matches = isQueueStartInFlightFor(itemId)
+        if (matches) {
+            lastLocallyInitiatedQueueItemId = null
+        }
+        return matches
+    }
+
     /** Returns and clears the latest [PlayQueueUpdate] buffered before player attachment. */
     fun consumePendingPlayQueueUpdate(): PlayQueueUpdate? {
         val update = pendingPlayQueueUpdate
@@ -623,16 +635,9 @@ constructor(
                             throw e
                         } catch (e: Exception) {
                             lastError = e
-                            val isRetryable =
-                                when (e) {
-                                    is InvalidStatusException ->
-                                        e.status == 408 || e.status == 429 || e.status >= 500
-                                    is IOException,
-                                    is TimeoutException,
-                                    is ApiClientException -> true
-                                    else -> false
-                                }
-                            if (!isRetryable || attempt == MAX_REQUEST_ATTEMPTS - 1) {
+                            if (
+                                !isRetryableRequestError(e) || attempt == MAX_REQUEST_ATTEMPTS - 1
+                            ) {
                                 break
                             }
                             delay(REQUEST_RETRY_BACKOFF_MS[attempt].milliseconds)
@@ -920,6 +925,7 @@ constructor(
 
     suspend fun requestPause() {
         if (!_state.value.isActive) return
+        lastLocallyInitiatedQueueItemId = null
         recordLocalActionHint(SendCommandType.PAUSE)
         markCommandPending()
         outboundCommandChannel.send(OutboundCommand.Playback(SendCommandType.PAUSE))
@@ -934,6 +940,7 @@ constructor(
 
     suspend fun requestSeek(positionMs: Long) {
         if (!_state.value.isActive) return
+        lastLocallyInitiatedQueueItemId = null
         recordLocalActionHint(SendCommandType.SEEK)
         suppressNextUnpauseNotificationUntilMs =
             SystemClock.elapsedRealtime() + SEEK_UNPAUSE_SUPPRESS_WINDOW_MS
@@ -1042,7 +1049,7 @@ constructor(
                                     SeekRequestDto(
                                         positionTicks =
                                             (command.positionMs ?: 0L).coerceAtLeast(0L) *
-                                                TICKS_PER_MS,
+                                                SYNCPLAY_TICKS_PER_MS,
                                     ),
                                 )
                         }
@@ -1055,7 +1062,6 @@ constructor(
                 ensureCapabilitiesPosted()
                 jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
                 syncEffectiveIgnoreWaitNow()
-                val targetItemId = command.itemIds.getOrNull(command.playingItemPosition)
                 suspend fun sendQueue(): Boolean =
                     executeSyncPlayRequest("setNewQueue") {
                         jellyfinApi.syncPlayApi.syncPlaySetNewQueue(
@@ -1063,31 +1069,22 @@ constructor(
                                 playingQueue = command.itemIds,
                                 playingItemPosition = command.playingItemPosition,
                                 startPositionTicks =
-                                    command.startPositionMs.coerceAtLeast(0L) * TICKS_PER_MS,
+                                    command.startPositionMs.coerceAtLeast(0L) *
+                                        SYNCPLAY_TICKS_PER_MS,
                             ),
                         )
                     }
-                var ok = sendQueue()
+                val ok = sendQueue()
                 if (!ok) {
                     val activeGroupId = desiredGroupId
                     if (activeGroupId != null && !serverConnectionManager.state.value.isOffline) {
                         recoverActiveSession(activeGroupId, notifyOnSuccess = false)
                         syncEffectiveIgnoreWaitNow()
-                        ok = sendQueue()
-                    }
-                }
-                if (ok && targetItemId != null) {
-                    outboundScope.launch {
-                        delay(SET_QUEUE_AUTO_UNPAUSE_CHECK_MS.milliseconds)
-                        val latest = _state.value
-                        if (
-                            latest.isActive &&
-                                latest.activeGroup?.state == GroupStateType.PAUSED &&
-                                latest.activeMediaItemId == targetItemId &&
-                                lastLocallyInitiatedQueueItemId == targetItemId
-                        ) {
-                            requestUnpause()
+                        if (!sendQueue()) {
+                            clearCommandPending()
                         }
+                    } else {
+                        clearCommandPending()
                     }
                 }
             }
@@ -1117,7 +1114,8 @@ constructor(
                     jellyfinApi.syncPlayApi.syncPlayBuffering(
                         BufferRequestDto(
                             `when` = timeSync.nowServerDateTime(),
-                            positionTicks = command.positionMs.coerceAtLeast(0L) * TICKS_PER_MS,
+                            positionTicks =
+                                command.positionMs.coerceAtLeast(0L) * SYNCPLAY_TICKS_PER_MS,
                             isPlaying = command.isPlaying,
                             playlistItemId = command.playlistItemId,
                         ),
@@ -1132,7 +1130,8 @@ constructor(
                     jellyfinApi.syncPlayApi.syncPlayReady(
                         ReadyRequestDto(
                             `when` = timeSync.nowServerDateTime(),
-                            positionTicks = command.positionMs.coerceAtLeast(0L) * TICKS_PER_MS,
+                            positionTicks =
+                                command.positionMs.coerceAtLeast(0L) * SYNCPLAY_TICKS_PER_MS,
                             isPlaying = command.isPlaying,
                             playlistItemId = command.playlistItemId,
                         ),
@@ -1398,8 +1397,12 @@ constructor(
                 triggerAdminAvatarResolutionIfNeeded()
             }
             is SyncPlayGroupLeftUpdate -> {
+                val activeDesiredGroupId = desiredGroupId
                 val currentGroupId = _state.value.activeGroup?.groupId
-                if (update.groupId != currentGroupId && update.groupId != desiredGroupId) {
+                if (activeDesiredGroupId != null && update.groupId != activeDesiredGroupId) {
+                    return
+                }
+                if (update.groupId != currentGroupId && update.groupId != activeDesiredGroupId) {
                     return
                 }
                 desiredGroupId = null
@@ -1744,15 +1747,12 @@ constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: InvalidStatusException) {
-                val isRetryableStatus = e.status == 408 || e.status == 429 || e.status >= 500
-                if (!isRetryableStatus || attempt == MAX_REQUEST_ATTEMPTS - 1) {
+                if (!isRetryableRequestError(e) || attempt == MAX_REQUEST_ATTEMPTS - 1) {
                     Timber.w(e, "SyncPlay %s failed with HTTP %d", operationName, e.status)
                     return false
                 }
             } catch (e: Exception) {
-                val isTransient =
-                    e is IOException || e is TimeoutException || e is ApiClientException
-                if (!isTransient || attempt == MAX_REQUEST_ATTEMPTS - 1) {
+                if (!isRetryableRequestError(e) || attempt == MAX_REQUEST_ATTEMPTS - 1) {
                     Timber.w(e, "SyncPlay %s request failed", operationName)
                     return false
                 }
@@ -1761,6 +1761,15 @@ constructor(
         }
         return false
     }
+
+    private fun isRetryableRequestError(e: Exception): Boolean =
+        when (e) {
+            is InvalidStatusException -> e.status == 408 || e.status == 429 || e.status >= 500
+            is IOException,
+            is TimeoutException,
+            is ApiClientException -> true
+            else -> false
+        }
 
     private fun triggerAdminAvatarResolutionIfNeeded() {
         queueManager.resolveAdminParticipantAvatarsIfNeeded(isAdmin = isCurrentUserAdmin) {
@@ -1786,7 +1795,6 @@ constructor(
         )
 
     companion object {
-        private const val TICKS_PER_MS = 10_000L
         private const val SOCKET_CONNECT_WAIT_MS = 6_000L
         private const val JOIN_STATE_WAIT_MS = 1_500L
         private const val BEST_EFFORT_LEAVE_TIMEOUT_MS = 1_500L
@@ -1806,7 +1814,6 @@ constructor(
                 PlaybackRequestType.READY,
             )
         private const val COMMAND_PENDING_SAFETY_TIMEOUT_MS = 3_500L
-        private const val SET_QUEUE_AUTO_UNPAUSE_CHECK_MS = 1_200L
         private const val NOT_IN_GROUP_RECOVERY_COOLDOWN_MS = 10_000L
         private const val POST_RECOVERY_NOT_IN_GROUP_GRACE_MS = 2_500L
         private const val MAX_REQUEST_ATTEMPTS = 3

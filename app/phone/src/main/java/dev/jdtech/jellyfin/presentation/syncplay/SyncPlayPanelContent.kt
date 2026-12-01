@@ -70,9 +70,11 @@ import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatExtraTimeOffset
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatSyncPlayParticipantsLabel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formattedLabel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.labelRes
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolvedParticipants
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayActiveGroupMedia
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
@@ -384,12 +386,7 @@ private fun SyncPlayActiveGroupContent(
             group.participants,
             state.currentUsername,
         ) {
-            state.participants.ifEmpty {
-                groupSyncPlayParticipants(
-                    rawParticipants = group.participants,
-                    currentUsername = state.currentUsername,
-                )
-            }
+            state.resolvedParticipants()
         }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -632,12 +629,7 @@ private fun SyncPlayExtraTimeOffsetCard(
     val minusInteractionSource = remember { MutableInteractionSource() }
     val plusInteractionSource = remember { MutableInteractionSource() }
 
-    val formattedValue =
-        if (extraTimeOffsetMs == 0L) {
-            stringResource(PlayerR.string.syncplay_extra_time_offset_zero)
-        } else {
-            stringResource(PlayerR.string.syncplay_extra_time_offset_format, extraTimeOffsetMs)
-        }
+    val formattedValue = formatExtraTimeOffset(extraTimeOffsetMs)
 
     Surface(
         shape = CentralShapes.GroupSingle,

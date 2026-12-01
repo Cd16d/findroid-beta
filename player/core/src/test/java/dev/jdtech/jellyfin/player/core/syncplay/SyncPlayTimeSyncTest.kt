@@ -3,13 +3,17 @@ package dev.jdtech.jellyfin.player.core.syncplay
 import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.Response
+import org.jellyfin.sdk.api.operations.SyncPlayApi
 import org.jellyfin.sdk.api.operations.SystemApi
 import org.jellyfin.sdk.model.api.UtcTimeResponse
 import org.junit.After
@@ -140,5 +144,46 @@ class SyncPlayTimeSyncTest {
 
         val mediaPaused = mediaPlaying.copy(isGroupPlaying = false)
         assertEquals(12_000L, mediaPaused.computeLivePositionMs(anchorMs + 3_500L))
+    }
+
+    @Test
+    fun `triggerFastResync restarts periodic time-sync and ping loops after stop`() = runTest {
+        val systemApi = mockk<SystemApi>()
+        val syncPlayApi = mockk<SyncPlayApi>(relaxed = true)
+        val jellyfinApi =
+            mockk<JellyfinApi>(relaxed = true) {
+                every { this@mockk.systemApi } returns systemApi
+                every { this@mockk.syncPlayApi } returns syncPlayApi
+            }
+        val timeSync = SyncPlayTimeSync(jellyfinApi = jellyfinApi, appScope = backgroundScope)
+
+        val dt = System.currentTimeMillis().toSdkDateTime()
+        coEvery { systemApi.getUtcTime() } answers
+            {
+                monoClockMs += 10L
+                mockk {
+                    every { content } returns
+                        UtcTimeResponse(
+                            requestReceptionTime = dt,
+                            responseTransmissionTime = dt,
+                        )
+                }
+            }
+
+        timeSync.start(reportPingToServer = true)
+        runCurrent()
+        timeSync.stop()
+        assertFalse(timeSync.telemetry.value.isCalibrated)
+
+        timeSync.triggerFastResync()
+        runCurrent()
+        assertTrue(timeSync.telemetry.value.isCalibrated)
+
+        // Advance past steady-state ping interval (10s) and verify periodic ping continues.
+        advanceTimeBy(11_000L)
+        runCurrent()
+        coVerify(atLeast = 2) { syncPlayApi.syncPlayPing(any()) }
+
+        timeSync.stop()
     }
 }
