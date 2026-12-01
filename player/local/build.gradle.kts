@@ -22,6 +22,8 @@ android {
         named("release") { isMinifyEnabled = false }
         register("beta") { initWith(getByName("release")) }
     }
+
+    buildFeatures { buildConfig = true }
 }
 
 dependencies {

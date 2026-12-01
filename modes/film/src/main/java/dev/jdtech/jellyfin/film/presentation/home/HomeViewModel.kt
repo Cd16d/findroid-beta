@@ -341,15 +341,32 @@ constructor(
                     }
 
                     coroutineScope {
+                        var firstSectionError: Exception? = null
+                        val onSectionError: (Exception) -> Unit = { e ->
+                            if (firstSectionError == null) {
+                                firstSectionError = e
+                            }
+                        }
+
                         val suggestionsDeferred =
                             if (needsForegroundSuggestionsFetch) {
-                                async { fetchSuggestions(forceRefresh = true) }
+                                async {
+                                    loadSectionOrDefault(null, onSectionError) {
+                                        fetchSuggestions(forceRefresh = true)
+                                    }
+                                }
                             } else {
                                 null
                             }
-                        val resumeDeferred = async { fetchResumeItems() }
-                        val nextUpDeferred = async { fetchNextUpItems() }
-                        val viewsDeferred = async { fetchViews() }
+                        val resumeDeferred = async {
+                            loadSectionOrDefault(null, onSectionError) { fetchResumeItems() }
+                        }
+                        val nextUpDeferred = async {
+                            loadSectionOrDefault(null, onSectionError) { fetchNextUpItems() }
+                        }
+                        val viewsDeferred = async {
+                            loadSectionOrDefault(emptyList(), onSectionError) { fetchViews() }
+                        }
 
                         val fetchedSuggestions = suggestionsDeferred?.await()
                         val resume = resumeDeferred.await()
@@ -390,7 +407,7 @@ constructor(
                                 views = if (current.views == views) current.views else views,
                                 isLoading = false,
                                 isOffline = false,
-                                error = null,
+                                error = firstSectionError,
                             )
                         }
 
@@ -615,6 +632,22 @@ constructor(
             resumeSection != null ||
             nextUpSection != null ||
             views.isNotEmpty()
+
+    private suspend fun <T> loadSectionOrDefault(
+        default: T,
+        onError: (Exception) -> Unit,
+        load: suspend () -> T,
+    ): T {
+        return try {
+            load()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to load home section")
+            onError(e)
+            default
+        }
+    }
 
     private suspend fun fetchSuggestions(forceRefresh: Boolean = false): HomeItem.Suggestions? {
         Timber.i("Fetching suggestions")

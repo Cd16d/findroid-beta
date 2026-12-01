@@ -2169,7 +2169,6 @@ constructor(
                 .build()
         }
 
-        Timber.d("Stream url: $streamUrl")
         val partName = this.partName
         val title =
             if (partName != null) {
@@ -2177,7 +2176,6 @@ constructor(
             } else {
                 name
             }
-
         val mediaItem =
             MediaItem.Builder()
                 .setMediaId(itemId.toString())
