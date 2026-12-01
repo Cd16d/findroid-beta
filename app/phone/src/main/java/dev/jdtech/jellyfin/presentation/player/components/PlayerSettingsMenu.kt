@@ -176,17 +176,9 @@ internal fun PlayerSettingsMenu(
     ) {
         if (syncPlayState.isActive) {
             item {
-                val syncPlaySubtitle =
-                    syncPlayState.activeGroup?.let { group ->
-                        stringResource(
-                            id = PlayerR.string.syncplay_active_summary,
-                            group.groupName,
-                            syncPlayState.totalSessionCount,
-                        )
-                    }
                 PlayerNavigationItem(
                     title = stringResource(id = PlayerR.string.syncplay_title),
-                    subtitle = syncPlaySubtitle,
+                    subtitle = syncPlayState.activeGroup?.groupName?.takeIf { it.isNotBlank() },
                     iconRes = CoreR.drawable.ic_syncplay,
                     onClick = navigateToSyncPlay,
                 )
@@ -346,7 +338,7 @@ private fun TabletSettingsMenuPreview() {
         ) {
             PlayerNavigationItem(
                 title = "SyncPlay",
-                subtitle = "Movie Night • 2 watching",
+                subtitle = "Movie Night",
                 iconRes = CoreR.drawable.ic_syncplay,
                 onClick = {},
             )

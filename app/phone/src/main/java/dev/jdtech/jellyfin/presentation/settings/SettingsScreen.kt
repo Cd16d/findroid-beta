@@ -137,6 +137,9 @@ fun SettingsScreen(
                     viewModel.onAction(action)
                     viewModel.loadPreferences(indexes, DeviceType.PHONE)
                 }
+                is SettingsAction.OnResetSyncPlayDefaults -> {
+                    viewModel.onAction(action)
+                }
             }
         },
     )
@@ -178,6 +181,19 @@ internal fun SettingsScreenLayout(
                             Icon(
                                 painter = painterResource(CoreR.drawable.ic_arrow_left),
                                 contentDescription = null,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (state.isSyncPlaySettings) {
+                        IconButton(
+                            onClick = { onAction(SettingsAction.OnResetSyncPlayDefaults) },
+                        ) {
+                            Icon(
+                                painter = painterResource(CoreR.drawable.ic_rotate_ccw),
+                                contentDescription =
+                                    stringResource(SettingsR.string.pref_syncplay_reset_defaults),
                             )
                         }
                     }
@@ -313,6 +329,35 @@ private fun SettingsScreenDetailRootPreview() {
                 ),
             onAction = {},
             showBack = false,
+        )
+    }
+}
+
+@PreviewScreenSizes
+@Composable
+private fun SettingsScreenSyncPlayPreview() {
+    FindroidTheme(darkTheme = true) {
+        SettingsScreenLayout(
+            title = SettingsR.string.settings_category_syncplay,
+            state =
+                SettingsState(
+                    isSyncPlaySettings = true,
+                    preferenceGroups =
+                        listOf(
+                            PreferenceGroup(
+                                nameStringResource = null,
+                                preferences =
+                                    listOf(
+                                        PreferenceCategory(
+                                            nameStringResource =
+                                                SettingsR.string.pref_syncplay_sync_correction,
+                                        ),
+                                    ),
+                            ),
+                        ),
+                ),
+            onAction = {},
+            showBack = true,
         )
     }
 }

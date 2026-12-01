@@ -1025,6 +1025,10 @@ constructor(
                                                                             descriptionStringRes =
                                                                                 R.string
                                                                                     .pref_syncplay_reset_defaults_summary,
+                                                                            supportedDeviceTypes =
+                                                                                listOf(
+                                                                                    DeviceType.TV,
+                                                                                ),
                                                                             onClick = {
                                                                                 resetSyncPlayDefaults()
                                                                             },
@@ -1379,6 +1383,7 @@ constructor(
             }
 
             val isDownloadSettings = indexes.contains(R.string.title_download)
+            val isSyncPlaySettings = indexes.lastOrNull() == R.string.settings_category_syncplay
             if (!isDownloadSettings) {
                 initialStorageDeviceOrder = null
             }
@@ -1594,6 +1599,7 @@ constructor(
                     isDownloadSettings = isDownloadSettings,
                     isSmartDownloadsActive =
                         appPreferences.getValue(appPreferences.smartDownloadNextEpisode),
+                    isSyncPlaySettings = isSyncPlaySettings,
                 )
             }
         }
@@ -1601,6 +1607,7 @@ constructor(
 
     fun onAction(action: SettingsAction) {
         when (action) {
+            is SettingsAction.OnResetSyncPlayDefaults -> resetSyncPlayDefaults()
             is SettingsAction.OnUpdate -> {
                 when (action.preference) {
                     is PreferenceSwitch ->

@@ -72,6 +72,7 @@
    <string name="external_network_info">Tried in order from top to bottom when the local endpoint is unavailable.</string>
    <string name="add_endpoint">Add endpoint</string>
    <string name="edit_endpoint">Edit endpoint</string>
+   <string name="edit">Edit</string>
    <string name="external_endpoint_hint">https://jellyfin.example.com</string>
    <string name="endpoint_local_badge">Local</string>
    <string name="endpoint_external_badge">External</string>

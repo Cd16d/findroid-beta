@@ -7,4 +7,5 @@ data class SettingsState(
     val preferenceGroups: List<PreferenceGroup> = emptyList(),
     val isDownloadSettings: Boolean = false,
     val isSmartDownloadsActive: Boolean = false,
+    val isSyncPlaySettings: Boolean = false,
 )
