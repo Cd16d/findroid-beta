@@ -188,6 +188,7 @@ constructor(
     @Volatile private var lastRecoverySucceededAtElapsedMs: Long = 0L
     @Volatile private var isRecoveryInFlight: Boolean = false
     @Volatile private var recoveryRetryAttempt: Int = 0
+    @Volatile private var participantEventVersion: Long = 0L
 
     private val timingPreferenceKeys =
         setOf(
@@ -600,6 +601,7 @@ constructor(
                             return@async emptyList()
                         }
                         try {
+                            val versionBeforeRequest = participantEventVersion
                             val groups = jellyfinApi.syncPlayApi.syncPlayGetGroups().content
                             _state.update { current ->
                                 val matchingGroup =
@@ -608,12 +610,24 @@ constructor(
                                     }
                                 if (matchingGroup != null) {
                                     val syncedGroup = matchingGroup.toSyncPlayGroup()
+                                    val existingGroup = current.activeGroup
+                                    val resolvedRawParticipants =
+                                        if (participantEventVersion != versionBeforeRequest) {
+                                            existingGroup.participants
+                                        } else {
+                                            reconcileSyncPlayParticipants(
+                                                currentParticipants = existingGroup.participants,
+                                                snapshotParticipants = syncedGroup.participants,
+                                            )
+                                        }
+                                    val resolvedGroup =
+                                        syncedGroup.copy(participants = resolvedRawParticipants)
                                     current.copy(
                                         availableGroups = groups,
-                                        activeGroup = syncedGroup,
+                                        activeGroup = resolvedGroup,
                                         participants =
                                             queueManager.buildParticipantsList(
-                                                rawParticipants = syncedGroup.participants,
+                                                rawParticipants = resolvedRawParticipants,
                                                 selfName = currentUsername,
                                             ),
                                         isLoadingGroups = false,
@@ -673,6 +687,7 @@ constructor(
         val groupId = _state.value.activeGroup?.groupId ?: return
         if (serverConnectionManager.state.value.isOffline) return
         try {
+            val versionBeforeRequest = participantEventVersion
             val dto =
                 try {
                     jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId).content
@@ -685,12 +700,23 @@ constructor(
                 } ?: return
             val syncedGroup = dto.toSyncPlayGroup()
             _state.update { current ->
-                if (current.activeGroup?.groupId != groupId) return@update current
+                val existingGroup = current.activeGroup ?: return@update current
+                if (existingGroup.groupId != groupId) return@update current
+                val resolvedRawParticipants =
+                    if (participantEventVersion != versionBeforeRequest) {
+                        existingGroup.participants
+                    } else {
+                        reconcileSyncPlayParticipants(
+                            currentParticipants = existingGroup.participants,
+                            snapshotParticipants = syncedGroup.participants,
+                        )
+                    }
+                val resolvedGroup = syncedGroup.copy(participants = resolvedRawParticipants)
                 current.copy(
-                    activeGroup = syncedGroup,
+                    activeGroup = resolvedGroup,
                     participants =
                         queueManager.buildParticipantsList(
-                            rawParticipants = syncedGroup.participants,
+                            rawParticipants = resolvedRawParticipants,
                             selfName = currentUsername,
                         ),
                 )
@@ -1298,6 +1324,7 @@ constructor(
 
                 // Re-join ensures our newly reconnected WebSocket session is registered in the
                 // server's group participant roster and triggers fresh PlayQueue/State updates.
+                val versionBeforeRequest = participantEventVersion
                 jellyfinApi.syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
                 val refreshed = jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId).content
 
@@ -1306,12 +1333,25 @@ constructor(
                 recoveryRetryAttempt = 0
                 _state.update { current ->
                     if (desiredGroupId != groupId) return@update current
+                    val existingGroup = current.activeGroup?.takeIf { it.groupId == groupId }
+                    val resolvedRawParticipants =
+                        when {
+                            existingGroup == null -> syncedGroup.participants
+                            participantEventVersion != versionBeforeRequest ->
+                                existingGroup.participants
+                            else ->
+                                reconcileSyncPlayParticipants(
+                                    currentParticipants = existingGroup.participants,
+                                    snapshotParticipants = syncedGroup.participants,
+                                )
+                        }
+                    val resolvedGroup = syncedGroup.copy(participants = resolvedRawParticipants)
                     current.copy(
-                        activeGroup = syncedGroup,
+                        activeGroup = resolvedGroup,
                         connectionStatus = SyncPlayConnectionStatus.CONNECTED,
                         participants =
                             queueManager.buildParticipantsList(
-                                rawParticipants = syncedGroup.participants,
+                                rawParticipants = resolvedRawParticipants,
                                 selfName = currentUsername,
                             ),
                         errorMessage = null,
@@ -1374,17 +1414,29 @@ constructor(
                 val group = update.data.toSyncPlayGroup()
                 val isSameGroupRecovery = _state.value.activeGroup?.groupId == group.groupId
                 desiredGroupId = group.groupId
+                participantEventVersion++
                 if (!isSameGroupRecovery) {
                     resetTransientFlags()
                 }
                 isDetachedFromPlayback = !isPlayerAttached
                 _state.update { current ->
+                    val existingGroup = current.activeGroup?.takeIf { it.groupId == group.groupId }
+                    val resolvedRawParticipants =
+                        if (existingGroup != null) {
+                            reconcileSyncPlayParticipants(
+                                currentParticipants = existingGroup.participants,
+                                snapshotParticipants = group.participants,
+                            )
+                        } else {
+                            group.participants
+                        }
+                    val resolvedGroup = group.copy(participants = resolvedRawParticipants)
                     current.copy(
-                        activeGroup = group,
+                        activeGroup = resolvedGroup,
                         connectionStatus = SyncPlayConnectionStatus.CONNECTED,
                         participants =
                             queueManager.buildParticipantsList(
-                                rawParticipants = group.participants,
+                                rawParticipants = resolvedRawParticipants,
                                 selfName = currentUsername,
                             ),
                         isBusy = false,
@@ -1418,6 +1470,7 @@ constructor(
             is SyncPlayUserJoinedUpdate -> {
                 val activeGroupId = _state.value.activeGroup?.groupId
                 if (activeGroupId == null || activeGroupId != update.groupId) return
+                participantEventVersion++
                 val updatedState = _state.updateAndGet { current ->
                     val group = current.activeGroup ?: return@updateAndGet current
                     if (group.groupId != update.groupId) return@updateAndGet current
@@ -1441,6 +1494,7 @@ constructor(
             is SyncPlayUserLeftUpdate -> {
                 val activeGroupId = _state.value.activeGroup?.groupId
                 if (activeGroupId == null || activeGroupId != update.groupId) return
+                participantEventVersion++
                 val updatedState = _state.updateAndGet { current ->
                     val group = current.activeGroup ?: return@updateAndGet current
                     if (group.groupId != update.groupId) return@updateAndGet current
@@ -1564,6 +1618,7 @@ constructor(
                                         episodeNumber = details.episodeNumber,
                                         year = details.year,
                                         imageUrl = details.imageUrl,
+                                        imageBlurHash = details.imageBlurHash,
                                     ),
                             )
                         }
@@ -1633,6 +1688,7 @@ constructor(
 
     private fun resetLocalSession(notifyLeft: Boolean) {
         desiredGroupId = null
+        participantEventVersion++
         recoveryRetryJob?.cancel()
         recoveryRetryJob = null
         recoveryRetryAttempt = 0

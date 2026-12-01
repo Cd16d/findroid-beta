@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.presentation.PlaybackInfoFormatter
@@ -402,7 +403,7 @@ private fun PlaybackInfoSectionCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = CentralShapes.GroupSingle,
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
     ) {
         Column(
@@ -592,11 +593,11 @@ private fun SimpleStatGraph(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF141414, widthDp = 400, heightDp = 600)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0E10, widthDp = 400, heightDp = 600)
 @Composable
 private fun PlaybackInfoViewPreview() {
-    FindroidTheme {
-        Surface(color = Color(0xFF141414)) {
+    FindroidTheme(darkTheme = true) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlaybackInfoView(
                     infoData =

@@ -42,6 +42,8 @@ import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
 import org.jellyfin.sdk.model.api.SyncPlayNotInGroupUpdate
 import org.jellyfin.sdk.model.api.SyncPlayPlayQueueUpdate
 import org.jellyfin.sdk.model.api.SyncPlayQueueItem
+import org.jellyfin.sdk.model.api.SyncPlayUserJoinedUpdate
+import org.jellyfin.sdk.model.api.SyncPlayUserLeftUpdate
 import org.jellyfin.sdk.model.api.UserDto
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -123,6 +125,13 @@ class SyncPlayManagerTest {
             }
         queueManager =
             mockk(relaxed = true) {
+                every { buildParticipantsList(any(), any()) } answers
+                    {
+                        groupSyncPlayParticipants(
+                            rawParticipants = firstArg(),
+                            currentUsername = secondArg(),
+                        )
+                    }
                 every { parsePlayQueueUpdate(any(), any()) } answers
                     {
                         val update = firstArg<PlayQueueUpdate>()
@@ -443,4 +452,179 @@ class SyncPlayManagerTest {
         assertTrue(result.isSuccess)
         assertEquals(newGroupId, manager.state.value.activeGroup?.groupId)
     }
+
+    @Test
+    fun `multi-session UserJoined and UserLeft update sessionCount and survive deduplicated refreshActiveGroup`() =
+        runTest {
+            val manager = createManager(this)
+            val groupId = UUID.randomUUID()
+
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+                mockk {
+                    every { content } returns
+                        GroupInfoDto(
+                            groupId = groupId,
+                            groupName = "Movie Night",
+                            state = GroupStateType.PLAYING,
+                            // Simulate server REST returning deduplicated usernames in different
+                            // order
+                            participants = listOf("Alice", "David"),
+                            lastUpdatedAt = DateTime.now(),
+                        )
+                }
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.PLAYING,
+                                    participants = listOf("David", "Alice"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+
+            assertEquals(2, manager.state.value.totalSessionCount)
+            assertEquals(
+                1,
+                manager.state.value.participants.first { it.username == "David" }.sessionCount,
+            )
+
+            // Same user joins from a second device
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayUserJoinedUpdate(groupId = groupId, data = "David"),
+                ),
+            )
+            runCurrent()
+
+            assertEquals(3, manager.state.value.totalSessionCount)
+            assertEquals(
+                2,
+                manager.state.value.participants.first { it.username == "David" }.sessionCount,
+            )
+
+            // Explicit refreshActiveGroup with deduplicated REST snapshot must preserve
+            // sessionCount == 2
+            manager.refreshActiveGroup()
+            runCurrent()
+
+            assertEquals(3, manager.state.value.totalSessionCount)
+            assertEquals(
+                2,
+                manager.state.value.participants.first { it.username == "David" }.sessionCount,
+            )
+
+            // One of David's sessions leaves
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayUserLeftUpdate(groupId = groupId, data = "David"),
+                ),
+            )
+            runCurrent()
+
+            assertEquals(2, manager.state.value.totalSessionCount)
+            assertEquals(
+                1,
+                manager.state.value.participants.first { it.username == "David" }.sessionCount,
+            )
+
+            manager.refreshActiveGroup()
+            runCurrent()
+
+            assertEquals(2, manager.state.value.totalSessionCount)
+            assertEquals(
+                1,
+                manager.state.value.participants.first { it.username == "David" }.sessionCount,
+            )
+        }
+
+    @Test
+    fun `refreshActiveGroup removes departed users and trusts non-deduplicated snapshots`() =
+        runTest {
+            val manager = createManager(this)
+            val groupId = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.PLAYING,
+                                    participants = listOf("David", "David", "Alice"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+            assertEquals(3, manager.state.value.totalSessionCount)
+
+            // Deduplicated snapshot without Alice removes Alice while keeping David's 2 sessions
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+                mockk {
+                    every { content } returns
+                        GroupInfoDto(
+                            groupId = groupId,
+                            groupName = "Movie Night",
+                            state = GroupStateType.PLAYING,
+                            participants = listOf("David", "Bob"),
+                            lastUpdatedAt = DateTime.now(),
+                        )
+                }
+            manager.refreshActiveGroup()
+            runCurrent()
+
+            assertEquals(3, manager.state.value.totalSessionCount)
+            assertEquals(
+                2,
+                manager.state.value.participants.first { it.username == "David" }.sessionCount,
+            )
+            assertEquals(
+                1,
+                manager.state.value.participants.first { it.username == "Bob" }.sessionCount,
+            )
+            assertNull(manager.state.value.participants.firstOrNull { it.username == "Alice" })
+
+            // Non-deduplicated snapshot (contains duplicates) overrides with exact server session
+            // counts
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+                mockk {
+                    every { content } returns
+                        GroupInfoDto(
+                            groupId = groupId,
+                            groupName = "Movie Night",
+                            state = GroupStateType.PLAYING,
+                            participants = listOf("David", "Bob", "Bob"),
+                            lastUpdatedAt = DateTime.now(),
+                        )
+                }
+            manager.refreshActiveGroup()
+            runCurrent()
+
+            assertEquals(3, manager.state.value.totalSessionCount)
+            assertEquals(
+                1,
+                manager.state.value.participants.first { it.username == "David" }.sessionCount,
+            )
+            assertEquals(
+                2,
+                manager.state.value.participants.first { it.username == "Bob" }.sessionCount,
+            )
+        }
 }

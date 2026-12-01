@@ -169,7 +169,7 @@ internal fun AutoQualityCard(
         if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerLowest
         }
     val borderColor =
         if (isSelected) {
@@ -334,7 +334,7 @@ private fun ResolutionQualityCard(
         if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerLowest
         }
     val borderColor =
         if (isSelected) {

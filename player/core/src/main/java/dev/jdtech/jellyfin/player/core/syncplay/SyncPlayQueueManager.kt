@@ -44,6 +44,7 @@ constructor(
         val episodeNumber: Int?,
         val year: Int?,
         val imageUrl: String?,
+        val imageBlurHash: String?,
     )
 
     private val activeMediaCache = ConcurrentHashMap<UUID, ActiveMediaDetails>()
@@ -79,6 +80,7 @@ constructor(
                     episodeNumber = existingForItem?.episodeNumber ?: cachedDetails?.episodeNumber,
                     year = existingForItem?.year ?: cachedDetails?.year,
                     imageUrl = existingForItem?.imageUrl ?: cachedDetails?.imageUrl,
+                    imageBlurHash = existingForItem?.imageBlurHash ?: cachedDetails?.imageBlurHash,
                     isGroupPlaying = anchor.isPlaying,
                     groupPositionMs = anchor.startPositionMs,
                     anchorServerUtcMs = anchor.serverUtcMs,
@@ -161,15 +163,14 @@ constructor(
                     val seasonNumber = episode?.parentIndexNumber
                     val episodeNumber = episode?.indexNumber
                     val year = movie?.productionYear ?: episode?.premiereDate?.year
-                    val imageUrl =
+                    val resolvedImage =
                         if (episode != null) {
-                            (episode.images.primary?.uri
-                                    ?: episode.images.showBackdrop?.uri
-                                    ?: episode.images.backdrop?.uri
-                                    ?: episode.images.showPrimary?.uri)
-                                ?.toString()
+                            episode.images.primary
+                                ?: episode.images.showBackdrop
+                                ?: episode.images.backdrop
+                                ?: episode.images.showPrimary
                         } else {
-                            (item.images.backdrop?.uri ?: item.images.primary?.uri)?.toString()
+                            item.images.backdrop ?: item.images.primary
                         }
                     val details =
                         ActiveMediaDetails(
@@ -179,7 +180,8 @@ constructor(
                             seasonNumber = seasonNumber,
                             episodeNumber = episodeNumber,
                             year = year,
-                            imageUrl = imageUrl,
+                            imageUrl = resolvedImage?.uri?.toString(),
+                            imageBlurHash = resolvedImage?.blurHash,
                         )
                     activeMediaCache[itemId] = details
                     onResolved(details)

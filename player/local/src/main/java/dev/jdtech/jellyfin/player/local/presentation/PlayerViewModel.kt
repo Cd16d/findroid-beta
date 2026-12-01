@@ -3464,7 +3464,7 @@ constructor(
                                 currentItem.localConfiguration?.subtitleConfigurations
                                     ?: emptyList()
                             val updatedConfigs =
-                                currentSubs.filterNot { it.id == externalId } + subConfig
+                                currentSubs.filterNot { it.id == externalId } + subConfig 
                             val updatedMediaItem =
                                 currentItem
                                     .buildUpon()

@@ -108,6 +108,7 @@ data class SyncPlayActiveGroupMedia(
     val episodeNumber: Int? = null,
     val year: Int? = null,
     val imageUrl: String? = null,
+    val imageBlurHash: String? = null,
     val isGroupPlaying: Boolean = false,
     val groupPositionMs: Long = 0L,
     val anchorServerUtcMs: Long = 0L,
@@ -159,6 +160,38 @@ fun groupSyncPlayParticipants(
             avatarUrl = avatarUrlProvider(displayName),
         )
     }
+}
+
+/**
+ * Reconciles a REST group participant snapshot with the locally tracked raw session list.
+ *
+ * Jellyfin's REST endpoints (`syncPlayGetGroup` / `syncPlayGetGroups`) may return deduplicated
+ * usernames whereas WebSocket `UserJoined` / `UserLeft` events report per-session joins/leaves.
+ * When [snapshotParticipants] already contains case-insensitive duplicates, it is treated as
+ * authoritative; otherwise, local multi-session counts are preserved for users still present in
+ * [snapshotParticipants] while additions and departures are applied from the snapshot.
+ */
+fun reconcileSyncPlayParticipants(
+    currentParticipants: List<String>,
+    snapshotParticipants: List<String>,
+): List<String> {
+    if (snapshotParticipants.isEmpty()) return emptyList()
+    val hasDuplicates =
+        snapshotParticipants.size > snapshotParticipants.map { it.lowercase() }.toSet().size
+    if (hasDuplicates) return snapshotParticipants
+
+    val currentCounts = HashMap<String, Int>()
+    for (name in currentParticipants) {
+        val key = name.lowercase()
+        currentCounts[key] = (currentCounts[key] ?: 0) + 1
+    }
+
+    val result = ArrayList<String>(maxOf(currentParticipants.size, snapshotParticipants.size))
+    for (name in snapshotParticipants) {
+        val count = (currentCounts[name.lowercase()] ?: 1).coerceAtLeast(1)
+        repeat(count) { result.add(name) }
+    }
+    return result
 }
 
 data class SyncPlayCommandEnvelope(
@@ -216,6 +249,11 @@ data class SyncPlayState(
 
     val canJoinGroup: Boolean
         get() = isAvailable && accessType != SyncPlayUserAccessType.NONE
+
+    val totalSessionCount: Int
+        get() =
+            participants.sumOf { it.sessionCount }.takeIf { it > 0 }
+                ?: (activeGroup?.participants?.size ?: 0)
 }
 
 sealed interface SyncPlayNotification {

@@ -41,6 +41,7 @@ import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerStatus
 import dev.jdtech.jellyfin.player.core.presentation.formatDuration
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import java.util.UUID
@@ -161,9 +162,7 @@ fun PlayerTopBar(
             ) {
                 if (syncPlayState.isActive && onOpenSyncPlay != null) {
                     val activeGroup = syncPlayState.activeGroup
-                    val participantCount =
-                        syncPlayState.participants.size.takeIf { it > 0 }
-                            ?: (activeGroup?.participants?.size ?: 0)
+                    val participantCount = syncPlayState.totalSessionCount
                     SyncPlayTopBarPill(
                         participantCount = participantCount,
                         isWaiting =
@@ -500,7 +499,17 @@ private fun PlayerTopBarWithSyncPlayPreview() {
                             groupId = UUID.randomUUID(),
                             groupName = "Movie Night",
                             state = GroupStateType.PLAYING,
-                            participants = listOf("Alice", "Bob", "David"),
+                            participants = listOf("Alice", "Bob", "David", "David"),
+                        ),
+                    participants =
+                        listOf(
+                            SyncPlayParticipant(username = "Alice", sessionCount = 1),
+                            SyncPlayParticipant(username = "Bob", sessionCount = 1),
+                            SyncPlayParticipant(
+                                username = "David",
+                                isCurrentUser = true,
+                                sessionCount = 2,
+                            ),
                         ),
                 ),
             onOpenSyncPlay = {},

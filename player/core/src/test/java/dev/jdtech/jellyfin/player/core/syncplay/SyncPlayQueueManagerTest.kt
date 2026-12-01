@@ -166,4 +166,41 @@ class SyncPlayQueueManagerTest {
 
         assertEquals("Bob", grouped[2].username)
     }
+
+    @Test
+    fun `reconcileSyncPlayParticipants preserves multi-session counts for deduplicated snapshots`() {
+        val reconciled =
+            reconcileSyncPlayParticipants(
+                currentParticipants = listOf("David", "David", "Alice"),
+                snapshotParticipants = listOf("Alice", "David", "Charlie"),
+            )
+        assertEquals(listOf("Alice", "David", "David", "Charlie"), reconciled)
+
+        val nonDeduplicated =
+            reconcileSyncPlayParticipants(
+                currentParticipants = listOf("David", "David", "Alice"),
+                snapshotParticipants = listOf("Alice", "Alice", "David"),
+            )
+        assertEquals(listOf("Alice", "Alice", "David"), nonDeduplicated)
+    }
+
+    @Test
+    fun `SyncPlayState totalSessionCount sums sessionCount across participants`() {
+        val state =
+            SyncPlayState(
+                activeGroup =
+                    SyncPlayGroup(
+                        groupId = UUID.randomUUID(),
+                        groupName = "Room",
+                        state = GroupStateType.PLAYING,
+                        participants = listOf("David", "David", "Alice"),
+                    ),
+                participants =
+                    listOf(
+                        SyncPlayParticipant(username = "David", sessionCount = 2),
+                        SyncPlayParticipant(username = "Alice", sessionCount = 1),
+                    ),
+            )
+        assertEquals(3, state.totalSessionCount)
+    }
 }

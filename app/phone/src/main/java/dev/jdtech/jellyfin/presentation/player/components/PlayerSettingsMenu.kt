@@ -167,12 +167,31 @@ internal fun PlayerSettingsMenu(
         remember(onNavigate) { { onNavigate(PlayerSidePanelType.SLEEP_TIMER) } }
     val navigateToPlaybackInfo =
         remember(onNavigate) { { onNavigate(PlayerSidePanelType.PLAYBACK_INFO) } }
+    val navigateToSyncPlay = remember(onNavigate) { { onNavigate(PlayerSidePanelType.SYNC_PLAY) } }
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (syncPlayState.isActive) {
+            item {
+                val syncPlaySubtitle =
+                    syncPlayState.activeGroup?.let { group ->
+                        stringResource(
+                            id = PlayerR.string.syncplay_active_summary,
+                            group.groupName,
+                            syncPlayState.totalSessionCount,
+                        )
+                    }
+                PlayerNavigationItem(
+                    title = stringResource(id = PlayerR.string.syncplay_title),
+                    subtitle = syncPlaySubtitle,
+                    iconRes = CoreR.drawable.ic_syncplay,
+                    onClick = navigateToSyncPlay,
+                )
+            }
+        }
         item {
             PlayerNavigationItem(
                 title = stringResource(id = PlayerR.string.video_quality),
@@ -325,6 +344,12 @@ private fun TabletSettingsMenuPreview() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            PlayerNavigationItem(
+                title = "SyncPlay",
+                subtitle = "Movie Night • 2 watching",
+                iconRes = CoreR.drawable.ic_syncplay,
+                onClick = {},
+            )
             PlayerNavigationItem(
                 title = "Video Quality",
                 subtitle = "Auto (1080p)",

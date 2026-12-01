@@ -2,11 +2,8 @@ package dev.jdtech.jellyfin.presentation.syncplay
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,36 +36,31 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatExtraTimeOffset
@@ -82,17 +75,27 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimingConfig
 import dev.jdtech.jellyfin.player.core.syncplay.groupSyncPlayParticipants
+import dev.jdtech.jellyfin.presentation.player.components.CenteredOffsetSliderSection
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import dev.jdtech.jellyfin.utils.toBlurHashPainter
+import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import java.util.UUID
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.SyncPlayUserAccessType
+
+@Composable
+private fun syncPlayCardColor(isInPlayer: Boolean): Color =
+    MaterialTheme.colorScheme.surfaceContainerLowest
+
+@Composable
+private fun syncPlayControlBackground(isInPlayer: Boolean): Color =
+    MaterialTheme.colorScheme.surfaceContainer
+
+@Composable
+private fun syncPlayCardBorder(): BorderStroke =
+    BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
 /**
  * Shared Material 3 SyncPlay panel content rendered inside both [SyncPlayBottomSheet] and the
@@ -120,6 +123,7 @@ fun SyncPlayPanelContent(
         SyncPlayLobbyContent(
             state = state,
             defaultGroupName = defaultGroupName,
+            isInPlayer = isInPlayer,
             isOffline = isOffline,
             isCastConnected = isCastConnected,
             onRefresh = onRefresh,
@@ -146,6 +150,7 @@ fun SyncPlayPanelContent(
 private fun SyncPlayLobbyContent(
     state: SyncPlayState,
     defaultGroupName: String,
+    isInPlayer: Boolean,
     isOffline: Boolean,
     isCastConnected: Boolean,
     onRefresh: () -> Unit,
@@ -169,7 +174,7 @@ private fun SyncPlayLobbyContent(
     Column(modifier = modifier.fillMaxWidth()) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isInPlayer) 8.dp else 10.dp),
             contentPadding = PaddingValues(bottom = 12.dp),
         ) {
             if (isCastConnected) {
@@ -226,6 +231,7 @@ private fun SyncPlayLobbyContent(
                     Surface(
                         shape = CentralShapes.GroupSingle,
                         color = MaterialTheme.colorScheme.errorContainer,
+                        border = syncPlayCardBorder(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -259,7 +265,8 @@ private fun SyncPlayLobbyContent(
                 item(key = "empty_groups") {
                     Surface(
                         shape = CentralShapes.GroupSingle,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = syncPlayCardColor(isInPlayer),
+                        border = syncPlayCardBorder(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -287,6 +294,7 @@ private fun SyncPlayLobbyContent(
                 ) { group ->
                     SyncPlayAvailableGroupCard(
                         group = group,
+                        isInPlayer = isInPlayer,
                         enabled = isJoinCreateAllowed && state.canJoinGroup && !state.isBusy,
                         onJoin = { onJoinGroup(group.groupId) },
                     )
@@ -389,164 +397,81 @@ private fun SyncPlayActiveGroupContent(
             state.resolvedParticipants()
         }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 12.dp),
-        ) {
-            item(key = "active_header") {
-                val connectionTextRes = state.connectionStatus.labelRes()
-                val connectionColor =
-                    when (state.connectionStatus) {
-                        SyncPlayConnectionStatus.CONNECTED ->
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        SyncPlayConnectionStatus.CONNECTING,
-                        SyncPlayConnectionStatus.RECONNECTING -> MaterialTheme.colorScheme.primary
-                        SyncPlayConnectionStatus.DISCONNECTED -> MaterialTheme.colorScheme.error
-                    }
-                Surface(
-                    shape = CentralShapes.GroupSingle,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border =
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier.size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_syncplay),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = group.groupName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = stringResource(connectionTextRes),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = connectionColor,
-                            )
-                        }
-                        if (state.connectionStatus != SyncPlayConnectionStatus.CONNECTED) {
-                            TextButton(
-                                onClick = onReconnect,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(stringResource(PlayerR.string.syncplay_reconnect))
-                            }
-                        }
-                        SyncPlayStateChip(groupState = group.state)
-                    }
-                }
-            }
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (isInPlayer) 8.dp else 10.dp),
+        contentPadding = PaddingValues(bottom = if (isInPlayer) 24.dp else 8.dp),
+    ) {
+        item(key = "active_room_card") {
+            SyncPlayRoomCard(
+                group = group,
+                connectionStatus = state.connectionStatus,
+                participants = participants,
+                isBusy = state.isBusy,
+                isInPlayer = isInPlayer,
+                onLeaveGroup = onLeaveGroup,
+                onReconnect = onReconnect,
+            )
+        }
 
-            if (!isInPlayer && activeMedia != null) {
-                item(key = "now_playing") {
-                    SyncPlayNowPlayingCard(
-                        media = activeMedia,
-                        onOpenPlayer = onRejoinStream,
-                    )
-                }
-            }
-
-            if (participants.isNotEmpty()) {
-                item(key = "participants") {
-                    Surface(
-                        shape = CentralShapes.GroupSingle,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = stringResource(PlayerR.string.syncplay_participants),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                participants.forEach { participant ->
-                                    SyncPlayParticipantChip(participant = participant)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (isInPlayer) {
-                item(key = "extra_time_offset") {
-                    SyncPlayExtraTimeOffsetCard(
-                        extraTimeOffsetMs = state.timingConfig.extraTimeOffsetMs,
-                        onOffsetChange = onExtraTimeOffsetChange,
-                    )
-                }
+        if (!isInPlayer && activeMedia != null) {
+            item(key = "now_playing") {
+                SyncPlayNowPlayingCard(
+                    media = activeMedia,
+                    isInPlayer = isInPlayer,
+                    onOpenPlayer = onRejoinStream,
+                )
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = onLeaveGroup,
-            enabled = !state.isBusy,
-            shape = MaterialTheme.shapes.extraLarge,
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(PlayerR.string.syncplay_leave_group))
+        if (isInPlayer) {
+            item(key = "extra_time_offset") {
+                SyncPlayExtraTimeOffsetCard(
+                    extraTimeOffsetMs = state.timingConfig.extraTimeOffsetMs,
+                    isInPlayer = isInPlayer,
+                    onOffsetChange = onExtraTimeOffsetChange,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SyncPlayNowPlayingCard(
-    media: SyncPlayActiveGroupMedia,
-    onOpenPlayer: () -> Unit,
+private fun SyncPlayRoomCard(
+    group: SyncPlayGroup,
+    connectionStatus: SyncPlayConnectionStatus,
+    participants: List<SyncPlayParticipant>,
+    isBusy: Boolean,
+    isInPlayer: Boolean,
+    onLeaveGroup: () -> Unit,
+    onReconnect: () -> Unit,
 ) {
-    val (primaryTitle, secondaryLine) = media.displayText()
+    val connectionTextRes = connectionStatus.labelRes()
+    val connectionColor =
+        when (connectionStatus) {
+            SyncPlayConnectionStatus.CONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
+            SyncPlayConnectionStatus.CONNECTING,
+            SyncPlayConnectionStatus.RECONNECTING -> MaterialTheme.colorScheme.primary
+            SyncPlayConnectionStatus.DISCONNECTED -> MaterialTheme.colorScheme.error
+        }
+    val connectionDotColor =
+        when (connectionStatus) {
+            SyncPlayConnectionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
+            SyncPlayConnectionStatus.CONNECTING,
+            SyncPlayConnectionStatus.RECONNECTING -> MaterialTheme.colorScheme.tertiary
+            SyncPlayConnectionStatus.DISCONNECTED -> MaterialTheme.colorScheme.error
+        }
 
     Surface(
         shape = CentralShapes.GroupSingle,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = syncPlayCardColor(isInPlayer),
+        border = syncPlayCardBorder(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(PlayerR.string.syncplay_now_playing),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -554,38 +479,219 @@ private fun SyncPlayNowPlayingCard(
             ) {
                 Box(
                     modifier =
-                        Modifier.width(96.dp)
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        Modifier.size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (media.imageUrl != null) {
-                        AsyncImage(
-                            model = media.imageUrl,
-                            contentDescription = primaryTitle,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
+                    Icon(
+                        painter = painterResource(CoreR.drawable.ic_syncplay),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = group.groupName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier.size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(connectionDotColor),
                         )
-                    } else {
-                        Icon(
-                            painter = painterResource(CoreR.drawable.ic_play),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                        Text(
+                            text = stringResource(connectionTextRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = connectionColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        SyncPlayStateChip(groupState = group.state, isInPlayer = isInPlayer)
+                    }
+                }
+
+                if (connectionStatus != SyncPlayConnectionStatus.CONNECTED) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        border =
+                            BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                            ),
+                        onClick = onReconnect,
+                        enabled = !isBusy,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(CoreR.drawable.ic_rotate_ccw),
+                                contentDescription =
+                                    stringResource(PlayerR.string.syncplay_reconnect),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (participants.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CentralShapes.SmallCard,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
+                    border = syncPlayCardBorder(),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(PlayerR.string.syncplay_participants),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            participants.forEach { participant ->
+                                SyncPlayParticipantChip(
+                                    participant = participant,
+                                    isInPlayer = isInPlayer,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onLeaveGroup,
+                enabled = !isBusy,
+                shape = MaterialTheme.shapes.extraLarge,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    painter = painterResource(CoreR.drawable.ic_x),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(PlayerR.string.syncplay_leave_group),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncPlayNowPlayingCard(
+    media: SyncPlayActiveGroupMedia,
+    isInPlayer: Boolean,
+    onOpenPlayer: () -> Unit,
+) {
+    val (primaryTitle, secondaryLine) = media.displayText()
+    val blurPlaceholder =
+        remember(media.imageBlurHash) {
+            media.imageBlurHash.toBlurHashPainter(width = 64, height = 36, punch = 1.25f)
+        }
+    val optimizedImageUri =
+        media.imageUrl?.toUri().toOptimizedImageUri(widthDp = 240.dp, heightDp = 135.dp)
+
+    Surface(
+        shape = CentralShapes.GroupSingle,
+        color = syncPlayCardColor(isInPlayer),
+        border = syncPlayCardBorder(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier.weight(1.2f)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(syncPlayControlBackground(isInPlayer)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        optimizedImageUri != null -> {
+                            AsyncImage(
+                                model = optimizedImageUri,
+                                contentDescription = primaryTitle,
+                                placeholder = blurPlaceholder,
+                                error = blurPlaceholder,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        blurPlaceholder != null -> {
+                            Image(
+                                painter = blurPlaceholder,
+                                contentDescription = primaryTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        else -> {
+                            Icon(
+                                painter = painterResource(CoreR.drawable.ic_play),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Text(
+                        text = stringResource(PlayerR.string.syncplay_now_playing),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(
                         text = primaryTitle,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!secondaryLine.isNullOrBlank()) {
@@ -593,7 +699,7 @@ private fun SyncPlayNowPlayingCard(
                             text = secondaryLine,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -619,181 +725,46 @@ private fun SyncPlayNowPlayingCard(
 @Composable
 private fun SyncPlayExtraTimeOffsetCard(
     extraTimeOffsetMs: Long,
+    isInPlayer: Boolean,
     onOffsetChange: (Long) -> Unit,
 ) {
-    val latestOffsetMs by rememberUpdatedState(extraTimeOffsetMs)
-    val latestOnOffsetChange by rememberUpdatedState(onOffsetChange)
-    val coroutineScope = rememberCoroutineScope()
-    val decreaseContentDesc = stringResource(PlayerR.string.syncplay_extra_time_offset_decrease)
-    val increaseContentDesc = stringResource(PlayerR.string.syncplay_extra_time_offset_increase)
-    val minusInteractionSource = remember { MutableInteractionSource() }
-    val plusInteractionSource = remember { MutableInteractionSource() }
-
-    val formattedValue = formatExtraTimeOffset(extraTimeOffsetMs)
-
     Surface(
         shape = CentralShapes.GroupSingle,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = syncPlayCardColor(isInPlayer),
+        border = syncPlayCardBorder(),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(PlayerR.string.syncplay_extra_time_offset_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (extraTimeOffsetMs != 0L) {
-                    TextButton(
-                        onClick = { onOffsetChange(0L) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(PlayerR.string.reset),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier =
-                            Modifier.size(44.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .indication(
-                                    minusInteractionSource,
-                                    ripple(bounded = true, radius = 22.dp),
-                                )
-                                .repeatingClickable(
-                                    interactionSource = minusInteractionSource,
-                                    coroutineScope = coroutineScope,
-                                    contentDescription = decreaseContentDesc,
-                                    onClick = { latestOnOffsetChange(latestOffsetMs - 10L) },
-                                ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(id = CoreR.drawable.ic_minus),
-                            contentDescription = decreaseContentDesc,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(PlayerR.string.syncplay_extra_time_offset_step_minus),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                Text(
-                    text = formattedValue,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier =
-                            Modifier.size(44.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .indication(
-                                    plusInteractionSource,
-                                    ripple(bounded = true, radius = 22.dp),
-                                )
-                                .repeatingClickable(
-                                    interactionSource = plusInteractionSource,
-                                    coroutineScope = coroutineScope,
-                                    contentDescription = increaseContentDesc,
-                                    onClick = { latestOnOffsetChange(latestOffsetMs + 10L) },
-                                ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(id = CoreR.drawable.ic_plus),
-                            contentDescription = increaseContentDesc,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(PlayerR.string.syncplay_extra_time_offset_step_plus),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        CenteredOffsetSliderSection(
+            title = stringResource(PlayerR.string.syncplay_extra_time_offset_title),
+            valueMs = extraTimeOffsetMs,
+            formattedValue = formatExtraTimeOffset(extraTimeOffsetMs),
+            minValueMs = -1000L,
+            maxValueMs = 1000L,
+            sliderSnapStepMs = 10L,
+            buttonStepMs = 10L,
+            minusStepLabel = stringResource(PlayerR.string.syncplay_extra_time_offset_step_minus),
+            plusStepLabel = stringResource(PlayerR.string.syncplay_extra_time_offset_step_plus),
+            decreaseContentDescription =
+                stringResource(PlayerR.string.syncplay_extra_time_offset_decrease),
+            increaseContentDescription =
+                stringResource(PlayerR.string.syncplay_extra_time_offset_increase),
+            onValueChange = onOffsetChange,
+            modifier = Modifier.padding(16.dp),
+        )
     }
-}
-
-private fun Modifier.repeatingClickable(
-    interactionSource: MutableInteractionSource,
-    coroutineScope: CoroutineScope,
-    contentDescription: String,
-    initialDelayMs: Long = 400L,
-    repeatDelayMs: Long = 80L,
-    onClick: () -> Unit,
-): Modifier {
-    return this.semantics {
-            role = Role.Button
-            onClick(label = contentDescription) {
-                onClick()
-                true
-            }
-        }
-        .pointerInput(interactionSource, coroutineScope, onClick) {
-            detectTapGestures(
-                onPress = { offset ->
-                    val press = PressInteraction.Press(offset)
-                    interactionSource.emit(press)
-                    onClick()
-                    val job = coroutineScope.launch {
-                        delay(initialDelayMs.milliseconds)
-                        while (isActive) {
-                            onClick()
-                            delay(repeatDelayMs.milliseconds)
-                        }
-                    }
-                    try {
-                        tryAwaitRelease()
-                    } finally {
-                        job.cancel()
-                        interactionSource.emit(PressInteraction.Release(press))
-                    }
-                },
-            )
-        }
 }
 
 @Composable
 private fun SyncPlayAvailableGroupCard(
     group: GroupInfoDto,
+    isInPlayer: Boolean,
     enabled: Boolean,
     onJoin: () -> Unit,
 ) {
     Surface(
         shape = CentralShapes.GroupSingle,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = syncPlayCardColor(isInPlayer),
+        border = syncPlayCardBorder(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -818,7 +789,7 @@ private fun SyncPlayAvailableGroupCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    SyncPlayStateChip(groupState = group.state)
+                    SyncPlayStateChip(groupState = group.state, isInPlayer = isInPlayer)
                 }
                 val groupedParticipants =
                     remember(group.participants) {
@@ -855,6 +826,7 @@ private fun SyncPlayNoticeCard(
     Surface(
         shape = CentralShapes.GroupSingle,
         color = MaterialTheme.colorScheme.secondaryContainer,
+        border = syncPlayCardBorder(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -878,14 +850,17 @@ private fun SyncPlayNoticeCard(
 }
 
 @Composable
-private fun SyncPlayStateChip(groupState: GroupStateType) {
+private fun SyncPlayStateChip(
+    groupState: GroupStateType,
+    isInPlayer: Boolean = false,
+) {
     val labelRes = groupState.labelRes()
     val containerColor =
         when (groupState) {
             GroupStateType.PLAYING -> MaterialTheme.colorScheme.primaryContainer
             GroupStateType.WAITING -> MaterialTheme.colorScheme.tertiaryContainer
             GroupStateType.PAUSED -> MaterialTheme.colorScheme.secondaryContainer
-            GroupStateType.IDLE -> MaterialTheme.colorScheme.surfaceVariant
+            GroupStateType.IDLE -> syncPlayControlBackground(isInPlayer)
         }
     val contentColor =
         when (groupState) {
@@ -898,7 +873,7 @@ private fun SyncPlayStateChip(groupState: GroupStateType) {
         modifier =
             Modifier.clip(CircleShape)
                 .background(containerColor)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
         Text(
             text = stringResource(labelRes),
@@ -910,17 +885,20 @@ private fun SyncPlayStateChip(groupState: GroupStateType) {
 }
 
 @Composable
-private fun SyncPlayParticipantChip(participant: SyncPlayParticipant) {
+private fun SyncPlayParticipantChip(
+    participant: SyncPlayParticipant,
+    isInPlayer: Boolean = false,
+) {
     val label = participant.formattedLabel()
     val containerColor =
         if (participant.isCurrentUser) {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            syncPlayControlBackground(isInPlayer)
         }
     val textColor =
         if (participant.isCurrentUser) {
-            MaterialTheme.colorScheme.onPrimaryContainer
+            MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.onSurface
         }
@@ -928,7 +906,7 @@ private fun SyncPlayParticipantChip(participant: SyncPlayParticipant) {
         if (participant.isCurrentUser) {
             BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
         } else {
-            null
+            syncPlayCardBorder()
         }
 
     Surface(
@@ -1049,6 +1027,7 @@ private fun SyncPlayHomeActiveEpisodePreview() {
                                     seasonNumber = 2,
                                     episodeNumber = 4,
                                     itemTitle = "Woe's Hollow",
+                                    imageBlurHash = "L6PZfSi_.AyE_3t7t7R**0o#DgR4",
                                     isGroupPlaying = true,
                                 ),
                         ),
@@ -1060,12 +1039,12 @@ private fun SyncPlayHomeActiveEpisodePreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF141416)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0E10, widthDp = 380)
 @Composable
 private fun SyncPlayActiveInPlayerPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Box(modifier = Modifier.padding(16.dp).height(520.dp)) {
+        Surface(color = PlayerSheetContainer) {
+            Box(modifier = Modifier.padding(16.dp)) {
                 SyncPlayPanelContent(
                     state =
                         SyncPlayState(
@@ -1085,7 +1064,7 @@ private fun SyncPlayActiveInPlayerPreview() {
                                     SyncPlayParticipant(username = "David", isCurrentUser = true),
                                     SyncPlayParticipant(username = "Bob"),
                                 ),
-                            timingConfig = SyncPlayTimingConfig(extraTimeOffsetMs = 20L),
+                            timingConfig = SyncPlayTimingConfig(extraTimeOffsetMs = 120L),
                         ),
                     defaultGroupName = "David's group",
                     isInPlayer = true,
@@ -1095,23 +1074,76 @@ private fun SyncPlayActiveInPlayerPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF141416)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0E10, widthDp = 432)
+@Composable
+private fun SyncPlayActiveInPlayerMultiSessionPreview() {
+    FindroidTheme(darkTheme = true) {
+        Surface(color = PlayerSheetContainer) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                SyncPlayPanelContent(
+                    state =
+                        SyncPlayState(
+                            connectionStatus = SyncPlayConnectionStatus.CONNECTED,
+                            isPlayerAttached = true,
+                            currentUsername = "David",
+                            activeGroup =
+                                SyncPlayGroup(
+                                    groupId = UUID.randomUUID(),
+                                    groupName = "Sci-Fi Weekend Marathon",
+                                    state = GroupStateType.PAUSED,
+                                    participants =
+                                        listOf(
+                                            "David",
+                                            "David",
+                                            "Alice",
+                                            "Alice",
+                                            "Alice",
+                                            "Bob",
+                                        ),
+                                ),
+                            participants =
+                                listOf(
+                                    SyncPlayParticipant(
+                                        username = "David",
+                                        isCurrentUser = true,
+                                        sessionCount = 2,
+                                    ),
+                                    SyncPlayParticipant(username = "Alice", sessionCount = 3),
+                                    SyncPlayParticipant(username = "Bob", sessionCount = 1),
+                                ),
+                            timingConfig = SyncPlayTimingConfig(extraTimeOffsetMs = 0L),
+                        ),
+                    defaultGroupName = "David's group",
+                    isInPlayer = true,
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0E0E10, widthDp = 380)
 @Composable
 private fun SyncPlayActiveReconnectingPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            Box(modifier = Modifier.padding(16.dp).height(560.dp)) {
+        Surface(color = PlayerSheetContainer) {
+            Box(modifier = Modifier.padding(16.dp)) {
                 SyncPlayPanelContent(
                     state =
                         SyncPlayState(
                             connectionStatus = SyncPlayConnectionStatus.RECONNECTING,
                             isPlayerAttached = true,
+                            currentUsername = "David",
                             activeGroup =
                                 SyncPlayGroup(
                                     groupId = UUID.randomUUID(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.WAITING,
                                     participants = listOf("Alice", "David"),
+                                ),
+                            participants =
+                                listOf(
+                                    SyncPlayParticipant(username = "Alice"),
+                                    SyncPlayParticipant(username = "David", isCurrentUser = true),
                                 ),
                             activeGroupMedia =
                                 SyncPlayActiveGroupMedia(

@@ -218,12 +218,12 @@ fun PlayerBottomSheet(
         ) {
             // Header with Back navigation & Title
             val showBackButton = (panelType != PlayerSidePanelType.SETTINGS) && !openedDirectly
-            val isSettings = panelType == PlayerSidePanelType.SETTINGS
+            val isHeaderSelector = panelType == PlayerSidePanelType.CHAPTERS
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
                         .padding(bottom = 12.dp)
-                        .padding(start = if (isSettings) 12.dp else 0.dp),
+                        .padding(start = if (showBackButton || isHeaderSelector) 0.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {

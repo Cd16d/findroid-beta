@@ -125,7 +125,7 @@ fun AccountMenuWrapper(
             stringResource(
                 PlayerR.string.syncplay_active_summary,
                 group.groupName,
-                group.participants.size,
+                syncPlayState.totalSessionCount,
             )
         }
 
