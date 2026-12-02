@@ -47,17 +47,23 @@ import dev.jdtech.jellyfin.player.core.R as CoreR
 import dev.jdtech.jellyfin.player.core.domain.PlayMethodHelper
 import dev.jdtech.jellyfin.player.core.domain.PlaybackManager
 import dev.jdtech.jellyfin.player.core.domain.PlaylistManager
+import dev.jdtech.jellyfin.player.core.domain.models.AudioStreamInfo
 import dev.jdtech.jellyfin.player.core.domain.models.ExternalSubtitle
+import dev.jdtech.jellyfin.player.core.domain.models.MediaContentInfo
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackSessionInfo
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImages
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerMediaType
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerMode
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerStatus
+import dev.jdtech.jellyfin.player.core.domain.models.SyncPlayPlaybackInfo
 import dev.jdtech.jellyfin.player.core.domain.models.Track
+import dev.jdtech.jellyfin.player.core.domain.models.TranscodePlaybackInfo
 import dev.jdtech.jellyfin.player.core.domain.models.Trickplay
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
+import dev.jdtech.jellyfin.player.core.domain.models.VideoStreamInfo
 import dev.jdtech.jellyfin.player.core.domain.utils.NetworkSpeedUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils.getSegments
@@ -2127,40 +2133,53 @@ constructor(
 
         return applySyncPlayInfo(
             PlaybackInfoData(
-                playerBackend =
-                    application.getString(
-                        CoreR.string.playback_info_player_backend_format,
-                        backendName,
-                        playMethodStr,
+                playback =
+                    PlaybackSessionInfo(
+                        playerBackend = backendName,
+                        streamType = playMethodStr,
+                        playerResolution = videoRes,
+                        videoResolution = videoRes,
                     ),
-                playMethod = playMethodStr,
-                streamType = playMethodStr,
-                playerResolution = videoRes,
-                videoResolution = videoRes,
-                isTranscoding = isTranscoding || currentPlayMethod == PlayMethod.DIRECT_STREAM,
-                transcodeVideoCodec = transcodeVideoCodec,
-                transcodeAudioCodec = transcodeAudioCodec,
-                transcodeResolution = transcodeResolution,
-                transcodeProgressRatio = null,
-                transcodeProgressText = null,
-                transcodeSpeed = null,
-                transcodeBitrate = transcodeBitrate,
-                transcodeReasons = transcodeReasons,
-                container = containerExt,
-                sizeText = sizeText.takeIf { it.isNotBlank() },
-                bitrateText = bitrateText.takeIf { it.isNotBlank() },
-                videoCodec = videoStream?.codec?.uppercase(),
-                videoProfile = videoProfile,
-                videoFrameRate = frameRateText,
-                videoBitDepth =
-                    application.getString(
-                        CoreR.string.playback_info_bit_depth_format,
-                        videoStream?.bitDepth ?: 8,
+                transcode =
+                    if (isTranscoding || currentPlayMethod == PlayMethod.DIRECT_STREAM) {
+                        TranscodePlaybackInfo(
+                            videoCodec = transcodeVideoCodec,
+                            audioCodec = transcodeAudioCodec,
+                            resolution = transcodeResolution,
+                            bitrate = transcodeBitrate,
+                            reasons = transcodeReasons,
+                        )
+                    } else {
+                        null
+                    },
+                media =
+                    MediaContentInfo(
+                        container = containerExt,
+                        sizeText = sizeText.takeIf { it.isNotBlank() },
+                        bitrateText = bitrateText.takeIf { it.isNotBlank() },
+                        video =
+                            videoStream?.let { stream ->
+                                VideoStreamInfo(
+                                    codec = stream.codec.uppercase(),
+                                    profile = videoProfile,
+                                    frameRate = frameRateText,
+                                    bitDepth =
+                                        application.getString(
+                                            CoreR.string.playback_info_bit_depth_format,
+                                            stream.bitDepth ?: 8,
+                                        ),
+                                    dynamicRange = dynamicRange,
+                                )
+                            },
+                        audio =
+                            audioStream?.let { stream ->
+                                AudioStreamInfo(
+                                    codec = stream.codec.uppercase(),
+                                    channels = audioChannels,
+                                    sampleRate = audioSampleRateText,
+                                )
+                            },
                     ),
-                dynamicRange = dynamicRange,
-                audioCodec = audioStream?.codec?.uppercase(),
-                audioChannels = audioChannels,
-                audioSampleRate = audioSampleRateText,
             ),
         )
     }
@@ -2260,11 +2279,12 @@ constructor(
 
     fun resetPlaybackStatsHistory() {
         _uiState.update { state ->
+            val currentInfo = state.playbackInfoData
             state.copy(
                 playbackInfoData =
-                    state.playbackInfoData.copy(
-                        transcodeSpeedHistory = emptyList(),
-                        bufferHealthHistory = emptyList(),
+                    currentInfo.copy(
+                        transcode = currentInfo.transcode?.copy(speedHistory = emptyList()),
+                        nerdStats = currentInfo.nerdStats.copy(bufferHealthHistory = emptyList()),
                     ),
             )
         }
@@ -2324,16 +2344,19 @@ constructor(
 
         _uiState.update { state ->
             val cur = state.playbackInfoData
-            val newBufHistory = (cur.bufferHealthHistory + currentBufferSecs).takeLast(60)
+            val newBufHistory = (cur.nerdStats.bufferHealthHistory + currentBufferSecs).takeLast(60)
             state.copy(
                 playbackInfoData =
                     applySyncPlayInfo(
                         cur.copy(
-                            droppedFrames = droppedCount,
-                            bufferHealth = bufferHealthText,
-                            playbackStatus = statusText,
-                            audioOutput = audioOutputText,
-                            bufferHealthHistory = newBufHistory,
+                            nerdStats =
+                                cur.nerdStats.copy(
+                                    droppedFrames = droppedCount,
+                                    bufferHealth = bufferHealthText,
+                                    playbackStatus = statusText,
+                                    audioOutput = audioOutputText,
+                                    bufferHealthHistory = newBufHistory,
+                                ),
                         ),
                     ),
             )
@@ -2364,6 +2387,7 @@ constructor(
 
                 _uiState.update { state ->
                     val currentInfo = state.playbackInfoData
+                    val existingTranscode = currentInfo.transcode ?: TranscodePlaybackInfo()
                     val completion = transInfo.completionPercentage
                     val fps = transInfo.framerate
                     val origFps =
@@ -2375,10 +2399,10 @@ constructor(
 
                     val progressRatio =
                         completion?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) }
-                            ?: currentInfo.transcodeProgressRatio
+                            ?: existingTranscode.progressRatio
                     val progressText =
                         completion?.let { String.format(Locale.US, "%.1f%%", it) }
-                            ?: currentInfo.transcodeProgressText
+                            ?: existingTranscode.progressText
 
                     val speedText =
                         if (fps != null && fps > 0) {
@@ -2386,18 +2410,18 @@ constructor(
                                 val ratio = fps / origFps
                                 String.format(Locale.US, "%.2f×", ratio)
                             } else null
-                        } else currentInfo.transcodeSpeed
+                        } else existingTranscode.speed
 
                     val bitrateText =
                         transInfo.bitrate?.let { VideoQualityOption.formatBitrate(it) }
-                            ?: currentInfo.transcodeBitrate
+                            ?: existingTranscode.bitrate
 
                     val resText =
                         if (currentPlayMethod == PlayMethod.DIRECT_STREAM) {
-                            currentInfo.videoResolution
+                            currentInfo.playback.videoResolution
                         } else if (transInfo.width != null && transInfo.height != null) {
                             "${transInfo.width}x${transInfo.height}"
-                        } else currentInfo.transcodeResolution
+                        } else existingTranscode.resolution
 
                     val vCodec =
                         if (
@@ -2405,7 +2429,7 @@ constructor(
                         ) {
                             application.getString(CoreR.string.playback_info_codec_copy)
                         } else {
-                            transInfo.videoCodec?.uppercase() ?: currentInfo.transcodeVideoCodec
+                            transInfo.videoCodec?.uppercase() ?: existingTranscode.videoCodec
                         }
 
                     val aCodec =
@@ -2422,39 +2446,39 @@ constructor(
                                 } else {
                                     it
                                 }
-                            } ?: currentInfo.transcodeAudioCodec
+                            } ?: existingTranscode.audioCodec
                         }
 
                     val reasons =
                         if (transInfo.transcodeReasons.isNotEmpty()) {
                             parseTranscodeReasonKeys(transInfo.transcodeReasons.map { it.name })
-                        } else currentInfo.transcodeReasons
+                        } else existingTranscode.reasons
 
                     val newSpeedHistory =
                         if (fps != null && fps > 0) {
-                            (currentInfo.transcodeSpeedHistory + fps).takeLast(60)
-                        } else currentInfo.transcodeSpeedHistory
+                            (existingTranscode.speedHistory + fps).takeLast(60)
+                        } else existingTranscode.speedHistory
 
                     state.copy(
                         playbackInfoData =
                             currentInfo.copy(
-                                playerBackend =
-                                    application.getString(
-                                        CoreR.string.playback_info_player_backend_format,
-                                        backendName,
-                                        playMethodStr,
+                                playback =
+                                    currentInfo.playback.copy(
+                                        playerBackend = backendName,
+                                        streamType = playMethodStr,
                                     ),
-                                playMethod = playMethodStr,
-                                isTranscoding = true,
-                                transcodeProgressRatio = progressRatio,
-                                transcodeProgressText = progressText,
-                                transcodeSpeed = speedText,
-                                transcodeBitrate = bitrateText,
-                                transcodeResolution = resText,
-                                transcodeVideoCodec = vCodec,
-                                transcodeAudioCodec = aCodec,
-                                transcodeReasons = reasons,
-                                transcodeSpeedHistory = newSpeedHistory,
+                                transcode =
+                                    existingTranscode.copy(
+                                        progressRatio = progressRatio,
+                                        progressText = progressText,
+                                        speed = speedText,
+                                        bitrate = bitrateText,
+                                        resolution = resText,
+                                        videoCodec = vCodec,
+                                        audioCodec = aCodec,
+                                        reasons = reasons,
+                                        speedHistory = newSpeedHistory,
+                                    ),
                             ),
                     )
                 }
@@ -2465,13 +2489,7 @@ constructor(
     private fun applySyncPlayInfo(info: PlaybackInfoData): PlaybackInfoData {
         val syncState = syncPlayManager.state.value
         if (!syncState.isActive) {
-            return info.copy(
-                isSyncPlayActive = false,
-                syncPlaySyncedWith = null,
-                syncPlayTimeOffset = null,
-                syncPlayTimeDiff = null,
-                syncPlaySyncMethod = null,
-            )
+            return if (info.syncPlay == null) info else info.copy(syncPlay = null)
         }
         val telemetry = syncPlayManager.telemetry.value
         val syncedWith =
@@ -2497,11 +2515,13 @@ constructor(
                 SyncPlayCorrectionMode.NONE -> application.getString(CoreR.string.none)
             }
         return info.copy(
-            isSyncPlayActive = true,
-            syncPlaySyncedWith = syncedWith,
-            syncPlayTimeOffset = timeOffset,
-            syncPlayTimeDiff = timeDiff,
-            syncPlaySyncMethod = syncMethod,
+            syncPlay =
+                SyncPlayPlaybackInfo(
+                    syncedWith = syncedWith,
+                    timeOffset = timeOffset,
+                    timeDiff = timeDiff,
+                    syncMethod = syncMethod,
+                ),
         )
     }
 

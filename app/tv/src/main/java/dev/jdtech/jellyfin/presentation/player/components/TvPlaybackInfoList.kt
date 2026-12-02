@@ -40,6 +40,14 @@ import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSidePanelContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.domain.models.AudioStreamInfo
+import dev.jdtech.jellyfin.player.core.domain.models.MediaContentInfo
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackNerdStats
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackSessionInfo
+import dev.jdtech.jellyfin.player.core.domain.models.SyncPlayPlaybackInfo
+import dev.jdtech.jellyfin.player.core.domain.models.TranscodePlaybackInfo
+import dev.jdtech.jellyfin.player.core.domain.models.VideoStreamInfo
 import dev.jdtech.jellyfin.player.core.presentation.PlaybackInfoFormatter
 import dev.jdtech.jellyfin.player.core.presentation.drawStatGraph
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -61,7 +69,6 @@ internal fun PlaybackInfoList(
     initialFocusRequester: FocusRequester,
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val infoData = uiState.playbackInfoData
 
     LaunchedEffect(Unit) {
         viewModel.onPlaybackInfoOpened()
@@ -71,331 +78,324 @@ internal fun PlaybackInfoList(
         }
     }
 
+    PlaybackInfoListContent(
+        infoData = uiState.playbackInfoData,
+        initialFocusRequester = initialFocusRequester,
+    )
+}
+
+@Composable
+private fun PlaybackInfoListContent(
+    infoData: PlaybackInfoData,
+    initialFocusRequester: FocusRequester,
+) {
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
-        // Playback Info Section
         item {
-            TvPlaybackInfoCard(
-                title = stringResource(id = PlayerR.string.playback_info_playback_section),
+            TvPlaybackSessionCard(
+                playback = infoData.playback,
                 modifier = Modifier.focusRequester(initialFocusRequester),
+            )
+        }
+
+        infoData.syncPlay?.let { syncPlay ->
+            item { TvSyncPlaySectionCard(syncPlay = syncPlay) }
+        }
+
+        infoData.transcode?.let { transcode ->
+            item { TvTranscodeSectionCard(transcode = transcode) }
+        }
+
+        item { TvMediaContentSectionCard(media = infoData.media) }
+
+        item { TvNerdStatsSectionCard(nerdStats = infoData.nerdStats) }
+    }
+}
+
+@Composable
+private fun TvPlaybackSessionCard(
+    playback: PlaybackSessionInfo,
+    modifier: Modifier = Modifier,
+) {
+    TvPlaybackInfoCard(
+        title = stringResource(id = PlayerR.string.playback_info_playback_section),
+        modifier = modifier,
+    ) {
+        TvPlaybackInfoRow(
+            label = stringResource(id = PlayerR.string.playback_info_player),
+            value = playback.playerBackend,
+        )
+        TvPlaybackInfoRow(
+            label = stringResource(id = PlayerR.string.playback_info_stream_type),
+            value = playback.streamType,
+        )
+        if (playback.playerResolution.isNotBlank()) {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_player_dimensions),
+                value = playback.playerResolution,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvSyncPlaySectionCard(syncPlay: SyncPlayPlaybackInfo) {
+    TvPlaybackInfoCard(
+        title = stringResource(id = PlayerR.string.playback_info_syncplay_section),
+    ) {
+        syncPlay.syncedWith?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_synced_with),
+                value = it,
+            )
+        }
+        syncPlay.timeOffset?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_time_offset),
+                value = it,
+            )
+        }
+        syncPlay.timeDiff?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_time_diff),
+                value = it,
+            )
+        }
+        syncPlay.syncMethod?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_sync_method),
+                value = it,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvTranscodeSectionCard(transcode: TranscodePlaybackInfo) {
+    TvPlaybackInfoCard(
+        title = stringResource(id = PlayerR.string.playback_info_transcode_section),
+    ) {
+        transcode.videoCodec?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_video_codec),
+                value = it,
+            )
+        }
+        transcode.audioCodec?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_audio_codec),
+                value = it,
+            )
+        }
+        transcode.resolution?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_resolution),
+                value = it,
+            )
+        }
+        if (transcode.progressRatio != null || !transcode.progressText.isNullOrBlank()) {
+            TvConversionProgressRow(
+                ratio = transcode.progressRatio ?: 0f,
+                text = transcode.progressText.orEmpty(),
+            )
+        }
+        transcode.bitrate?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_bitrate),
+                value = it,
+            )
+        }
+        if (transcode.reasons.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                TvPlaybackInfoRow(
-                    label = stringResource(id = PlayerR.string.playback_info_player),
-                    value = infoData.playerBackend,
+                Text(
+                    text = stringResource(id = PlayerR.string.playback_info_transcode_reasons),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontWeight = FontWeight.Medium,
                 )
-                TvPlaybackInfoRow(
-                    label = stringResource(id = PlayerR.string.playback_info_stream_type),
-                    value = infoData.streamType,
-                )
-                if (infoData.playerResolution.isNotBlank()) {
-                    TvPlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_player_dimensions),
-                        value = infoData.playerResolution,
-                    )
-                }
-            }
-        }
-
-        // SyncPlay Info Section (if active)
-        if (infoData.isSyncPlayActive) {
-            item {
-                TvPlaybackInfoCard(
-                    title = stringResource(id = PlayerR.string.playback_info_syncplay_section),
-                ) {
-                    infoData.syncPlaySyncedWith?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_synced_with,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.syncPlayTimeOffset?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_time_offset,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.syncPlayTimeDiff?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_time_diff,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.syncPlaySyncMethod?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_sync_method,
-                                ),
-                            value = it,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Transcode Info Section (if transcoding)
-        if (infoData.isTranscoding) {
-            item {
-                TvPlaybackInfoCard(
-                    title = stringResource(id = PlayerR.string.playback_info_transcode_section),
-                ) {
-                    infoData.transcodeVideoCodec?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_transcode_video_codec,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.transcodeAudioCodec?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_transcode_audio_codec,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.transcodeResolution?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_transcode_resolution,
-                                ),
-                            value = it,
-                        )
-                    }
-                    if (
-                        infoData.transcodeProgressRatio != null ||
-                            !infoData.transcodeProgressText.isNullOrBlank()
-                    ) {
-                        TvConversionProgressRow(
-                            ratio = infoData.transcodeProgressRatio ?: 0f,
-                            text = infoData.transcodeProgressText.orEmpty(),
-                        )
-                    }
-                    infoData.transcodeBitrate?.let {
-                        TvPlaybackInfoRow(
-                            label =
-                                stringResource(id = PlayerR.string.playback_info_transcode_bitrate),
-                            value = it,
-                        )
-                    }
-                    if (infoData.transcodeReasons.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text =
-                                    stringResource(
-                                        id = PlayerR.string.playback_info_transcode_reasons,
-                                    ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.7f),
-                                fontWeight = FontWeight.Medium,
-                            )
-                            infoData.transcodeReasons.forEach { reason ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Text(
-                                        text = "•",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = reason,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text =
-                                    stringResource(
-                                        id = PlayerR.string.playback_info_transcode_speed_graph,
-                                    ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.7f),
-                                fontWeight = FontWeight.Medium,
-                            )
-                            if (!infoData.transcodeSpeed.isNullOrBlank()) {
-                                Text(
-                                    text = infoData.transcodeSpeed.orEmpty(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                        TvSimpleStatGraph(
-                            data = infoData.transcodeSpeedHistory,
-                            lineColor = MaterialTheme.colorScheme.primary,
-                            unit = "fps",
-                        )
-                    }
-                }
-            }
-        }
-
-        // Original Content Info Section
-        item {
-            TvPlaybackInfoCard(
-                title = stringResource(id = PlayerR.string.playback_info_original_section),
-            ) {
-                infoData.container?.let {
-                    TvPlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_container),
-                        value = it,
-                    )
-                }
-                infoData.sizeText?.let {
-                    TvPlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_size),
-                        value = it,
-                    )
-                }
-                infoData.bitrateText?.let {
-                    TvPlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_bitrate),
-                        value = it,
-                    )
-                }
-                if (infoData.hasVideoInfo) {
-                    TvPlaybackInfoSubSection(
-                        title = stringResource(id = PlayerR.string.playback_info_video_section),
-                    ) {
-                        infoData.videoCodec?.let {
-                            TvPlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_codec),
-                                value = it,
-                            )
-                        }
-                        infoData.videoProfile?.let {
-                            TvPlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_profile),
-                                value = it,
-                            )
-                        }
-                        infoData.videoFrameRate?.let {
-                            TvPlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_framerate),
-                                value = it,
-                            )
-                        }
-                        infoData.videoBitDepth?.let {
-                            TvPlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_bit_depth),
-                                value = it,
-                            )
-                        }
-                        infoData.dynamicRange?.let {
-                            TvPlaybackInfoRow(
-                                label =
-                                    stringResource(id = PlayerR.string.playback_info_dynamic_range),
-                                value = it,
-                            )
-                        }
-                    }
-                }
-                if (infoData.hasAudioInfo) {
-                    TvPlaybackInfoSubSection(
-                        title = stringResource(id = PlayerR.string.playback_info_audio_section),
-                    ) {
-                        infoData.audioCodec?.let {
-                            TvPlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_codec),
-                                value = it,
-                            )
-                        }
-                        infoData.audioChannels?.let {
-                            TvPlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_channels),
-                                value = it,
-                            )
-                        }
-                        infoData.audioSampleRate?.let {
-                            TvPlaybackInfoRow(
-                                label =
-                                    stringResource(id = PlayerR.string.playback_info_sample_rate),
-                                value = it,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Stats for Nerds Section
-        item {
-            TvPlaybackInfoCard(
-                title = stringResource(id = PlayerR.string.playback_info_nerd_stats_section),
-            ) {
-                infoData.playbackStatus?.let {
-                    TvPlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_playback_status),
-                        value = it,
-                    )
-                }
-                TvPlaybackInfoRow(
-                    label = stringResource(id = PlayerR.string.playback_info_dropped_frames),
-                    value = infoData.droppedFrames,
-                )
-                infoData.audioOutput?.let {
-                    TvPlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_audio_output),
-                        value = it,
-                    )
-                }
-                if (infoData.bufferHealthHistory.size >= 2) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                transcode.reasons.forEach { reason ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
                         Text(
-                            text =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_buffer_health_graph,
-                                ),
+                            text = "•",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
                         )
-                        TvSimpleStatGraph(
-                            data = infoData.bufferHealthHistory,
-                            lineColor = MaterialTheme.colorScheme.tertiary,
-                            unit = "s",
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(id = PlayerR.string.playback_info_transcode_speed_graph),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontWeight = FontWeight.Medium,
+                )
+                if (!transcode.speed.isNullOrBlank()) {
+                    Text(
+                        text = transcode.speed.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            TvSimpleStatGraph(
+                data = transcode.speedHistory,
+                lineColor = MaterialTheme.colorScheme.primary,
+                unit = "fps",
+            )
+        }
+    }
+}
+
+@Composable
+private fun TvMediaContentSectionCard(media: MediaContentInfo) {
+    TvPlaybackInfoCard(
+        title = stringResource(id = PlayerR.string.playback_info_original_section),
+    ) {
+        media.container?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_container),
+                value = it,
+            )
+        }
+        media.sizeText?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_size),
+                value = it,
+            )
+        }
+        media.bitrateText?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_bitrate),
+                value = it,
+            )
+        }
+        media.video?.let { video ->
+            TvPlaybackInfoSubSection(
+                title = stringResource(id = PlayerR.string.playback_info_video_section),
+            ) {
+                video.codec?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_codec),
+                        value = it,
+                    )
+                }
+                video.profile?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_profile),
+                        value = it,
+                    )
+                }
+                video.frameRate?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_framerate),
+                        value = it,
+                    )
+                }
+                video.bitDepth?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_bit_depth),
+                        value = it,
+                    )
+                }
+                video.dynamicRange?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_dynamic_range),
+                        value = it,
+                    )
+                }
+            }
+        }
+        media.audio?.let { audio ->
+            TvPlaybackInfoSubSection(
+                title = stringResource(id = PlayerR.string.playback_info_audio_section),
+            ) {
+                audio.codec?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_codec),
+                        value = it,
+                    )
+                }
+                audio.channels?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_channels),
+                        value = it,
+                    )
+                }
+                audio.sampleRate?.let {
+                    TvPlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_sample_rate),
+                        value = it,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvNerdStatsSectionCard(nerdStats: PlaybackNerdStats) {
+    TvPlaybackInfoCard(
+        title = stringResource(id = PlayerR.string.playback_info_nerd_stats_section),
+    ) {
+        nerdStats.playbackStatus?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_playback_status),
+                value = it,
+            )
+        }
+        TvPlaybackInfoRow(
+            label = stringResource(id = PlayerR.string.playback_info_dropped_frames),
+            value = nerdStats.droppedFrames,
+        )
+        nerdStats.audioOutput?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_audio_output),
+                value = it,
+            )
+        }
+        if (nerdStats.bufferHealthHistory.size >= 2) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(id = PlayerR.string.playback_info_buffer_health_graph),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontWeight = FontWeight.Medium,
+                )
+                TvSimpleStatGraph(
+                    data = nerdStats.bufferHealthHistory,
+                    lineColor = MaterialTheme.colorScheme.tertiary,
+                    unit = "s",
+                )
             }
         }
     }
@@ -633,20 +633,52 @@ private fun TvPlaybackInfoRow(
 private fun PlaybackInfoListPreview() {
     FindroidTheme {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvPlaybackInfoCard(title = "Playback Info") {
-                    TvPlaybackInfoRow(label = "Player", value = "ExoPlayer (Transcode)")
-                    TvPlaybackInfoRow(label = "Stream Type", value = "HLS (https)")
-                    TvPlaybackInfoRow(label = "Player Dimensions", value = "1920x1000 / 1920x816")
-                    TvPlaybackInfoRow(label = "Dropped Frames", value = "1 / 0")
-                }
-                TvPlaybackInfoCard(title = "SyncPlay Info") {
-                    TvPlaybackInfoRow(label = "Time synced with", value = "Server")
-                    TvPlaybackInfoRow(label = "Time offset", value = "791.50 ms")
-                    TvPlaybackInfoRow(label = "Playback time difference", value = "24.36 ms")
-                    TvPlaybackInfoRow(label = "Sync method", value = "SpeedToSync (×1.02)")
-                }
-            }
+            PlaybackInfoListContent(
+                infoData =
+                    PlaybackInfoData(
+                        playback =
+                            PlaybackSessionInfo(
+                                playerBackend = "ExoPlayer",
+                                streamType = "Transcode",
+                                playerResolution = "1920x1080",
+                            ),
+                        syncPlay =
+                            SyncPlayPlaybackInfo(
+                                syncedWith = "Server",
+                                timeOffset = "791.50 ms",
+                                timeDiff = "24.36 ms",
+                                syncMethod = "SpeedToSync (×1.02)",
+                            ),
+                        transcode =
+                            TranscodePlaybackInfo(
+                                videoCodec = "H264",
+                                audioCodec = "AAC",
+                                resolution = "1920x1080",
+                            ),
+                        media =
+                            MediaContentInfo(
+                                container = "MKV",
+                                sizeText = "5.1 GiB",
+                                bitrateText = "4.3 Mbps",
+                                video =
+                                    VideoStreamInfo(
+                                        codec = "HEVC",
+                                        profile = "Main",
+                                        frameRate = "23.98 fps",
+                                        bitDepth = "8 Bit",
+                                        dynamicRange = "SDR",
+                                    ),
+                                audio =
+                                    AudioStreamInfo(
+                                        codec = "OPUS",
+                                        channels = "2 Ch",
+                                        sampleRate = "48000 Hz",
+                                    ),
+                            ),
+                        nerdStats = PlaybackNerdStats(droppedFrames = "1"),
+                    ),
+                initialFocusRequester = FocusRequester(),
+            )
         }
     }
 }

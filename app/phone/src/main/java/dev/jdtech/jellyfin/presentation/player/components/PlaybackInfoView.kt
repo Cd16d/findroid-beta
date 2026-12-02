@@ -31,7 +31,14 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.domain.models.AudioStreamInfo
+import dev.jdtech.jellyfin.player.core.domain.models.MediaContentInfo
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackNerdStats
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackSessionInfo
+import dev.jdtech.jellyfin.player.core.domain.models.SyncPlayPlaybackInfo
+import dev.jdtech.jellyfin.player.core.domain.models.TranscodePlaybackInfo
+import dev.jdtech.jellyfin.player.core.domain.models.VideoStreamInfo
 import dev.jdtech.jellyfin.player.core.presentation.PlaybackInfoFormatter
 import dev.jdtech.jellyfin.player.core.presentation.drawStatGraph
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -68,323 +75,300 @@ fun PlaybackInfoView(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 1. Playback Info
-        item {
-            PlaybackInfoSectionCard(
-                title = stringResource(id = PlayerR.string.playback_info_playback_section),
+        item { PlaybackSessionSectionCard(playback = infoData.playback) }
+
+        infoData.syncPlay?.let { syncPlay ->
+            item { SyncPlaySectionCard(syncPlay = syncPlay) }
+        }
+
+        infoData.transcode?.let { transcode ->
+            item { TranscodeSectionCard(transcode = transcode) }
+        }
+
+        item { MediaContentSectionCard(media = infoData.media) }
+
+        item { NerdStatsSectionCard(nerdStats = infoData.nerdStats) }
+    }
+}
+
+@Composable
+private fun PlaybackSessionSectionCard(playback: PlaybackSessionInfo) {
+    PlaybackInfoSectionCard(
+        title = stringResource(id = PlayerR.string.playback_info_playback_section),
+    ) {
+        PlaybackInfoRow(
+            label = stringResource(id = PlayerR.string.playback_info_player),
+            value = playback.playerBackend,
+        )
+        PlaybackInfoRow(
+            label = stringResource(id = PlayerR.string.playback_info_stream_type),
+            value = playback.streamType,
+        )
+        if (playback.playerResolution.isNotBlank()) {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_player_dimensions),
+                value = playback.playerResolution,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncPlaySectionCard(syncPlay: SyncPlayPlaybackInfo) {
+    PlaybackInfoSectionCard(
+        title = stringResource(id = PlayerR.string.playback_info_syncplay_section),
+    ) {
+        syncPlay.syncedWith?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_synced_with),
+                value = it,
+            )
+        }
+        syncPlay.timeOffset?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_time_offset),
+                value = it,
+            )
+        }
+        syncPlay.timeDiff?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_time_diff),
+                value = it,
+            )
+        }
+        syncPlay.syncMethod?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_syncplay_sync_method),
+                value = it,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TranscodeSectionCard(transcode: TranscodePlaybackInfo) {
+    PlaybackInfoSectionCard(
+        title = stringResource(id = PlayerR.string.playback_info_transcode_section),
+    ) {
+        transcode.videoCodec?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_video_codec),
+                value = it,
+            )
+        }
+        transcode.audioCodec?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_audio_codec),
+                value = it,
+            )
+        }
+        transcode.resolution?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_resolution),
+                value = it,
+            )
+        }
+        transcode.bitrate?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_transcode_bitrate),
+                value = it,
+            )
+        }
+        if (transcode.reasons.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                PlaybackInfoRow(
-                    label = stringResource(id = PlayerR.string.playback_info_player),
-                    value = infoData.playerBackend,
+                Text(
+                    text = stringResource(id = PlayerR.string.playback_info_transcode_reasons),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    fontWeight = FontWeight.Medium,
                 )
-                PlaybackInfoRow(
-                    label = stringResource(id = PlayerR.string.playback_info_stream_type),
-                    value = infoData.streamType,
-                )
-                if (infoData.playerResolution.isNotBlank()) {
-                    PlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_player_dimensions),
-                        value = infoData.playerResolution,
-                    )
-                }
-            }
-        }
-
-        // 1.5. SyncPlay Info (when active)
-        if (infoData.isSyncPlayActive) {
-            item {
-                PlaybackInfoSectionCard(
-                    title = stringResource(id = PlayerR.string.playback_info_syncplay_section),
-                ) {
-                    infoData.syncPlaySyncedWith?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_synced_with,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.syncPlayTimeOffset?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_time_offset,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.syncPlayTimeDiff?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_time_diff,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.syncPlaySyncMethod?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_syncplay_sync_method,
-                                ),
-                            value = it,
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. Transcode Info (if transcoding)
-        if (infoData.isTranscoding) {
-            item {
-                PlaybackInfoSectionCard(
-                    title = stringResource(id = PlayerR.string.playback_info_transcode_section),
-                ) {
-                    infoData.transcodeVideoCodec?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_transcode_video_codec,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.transcodeAudioCodec?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_transcode_audio_codec,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.transcodeResolution?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(
-                                    id = PlayerR.string.playback_info_transcode_resolution,
-                                ),
-                            value = it,
-                        )
-                    }
-                    infoData.transcodeBitrate?.let {
-                        PlaybackInfoRow(
-                            label =
-                                stringResource(id = PlayerR.string.playback_info_transcode_bitrate),
-                            value = it,
-                        )
-                    }
-                    if (infoData.transcodeReasons.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text =
-                                    stringResource(
-                                        id = PlayerR.string.playback_info_transcode_reasons,
-                                    ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                fontWeight = FontWeight.Medium,
-                            )
-                            infoData.transcodeReasons.forEach { reason ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Text(
-                                        text = "•",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Text(
-                                        text = reason,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (
-                        infoData.transcodeProgressRatio != null ||
-                            !infoData.transcodeProgressText.isNullOrBlank()
+                transcode.reasons.forEach { reason ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        ConversionProgressRow(
-                            ratio = infoData.transcodeProgressRatio ?: 0f,
-                            text = infoData.transcodeProgressText.orEmpty(),
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                    }
-                    if (!infoData.transcodeSpeed.isNullOrBlank()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text =
-                                        stringResource(
-                                            id = PlayerR.string.playback_info_transcode_speed_graph,
-                                        ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    fontWeight = FontWeight.Medium,
-                                )
-
-                                Text(
-                                    text = infoData.transcodeSpeed.orEmpty(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            SimpleStatGraph(
-                                data = infoData.transcodeSpeedHistory,
-                                lineColor = MaterialTheme.colorScheme.primary,
-                                unit = "fps",
-                            )
-                        }
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
         }
-
-        // 3. Original Content Info
-        item {
-            PlaybackInfoSectionCard(
-                title = stringResource(id = PlayerR.string.playback_info_original_section),
+        if (transcode.progressRatio != null || !transcode.progressText.isNullOrBlank()) {
+            ConversionProgressRow(
+                ratio = transcode.progressRatio ?: 0f,
+                text = transcode.progressText.orEmpty(),
+            )
+        }
+        if (!transcode.speed.isNullOrBlank()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                infoData.container?.let {
-                    PlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_container),
-                        value = it,
-                    )
-                }
-                infoData.sizeText?.let {
-                    PlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_size),
-                        value = it,
-                    )
-                }
-                infoData.bitrateText?.let {
-                    PlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_bitrate),
-                        value = it,
-                    )
-                }
-                if (infoData.hasVideoInfo) {
-                    PlaybackInfoSubSection(
-                        title = stringResource(id = PlayerR.string.playback_info_video_section),
-                    ) {
-                        infoData.videoCodec?.let {
-                            PlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_codec),
-                                value = it,
-                            )
-                        }
-                        infoData.videoProfile?.let {
-                            PlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_profile),
-                                value = it,
-                            )
-                        }
-                        infoData.videoFrameRate?.let {
-                            PlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_framerate),
-                                value = it,
-                            )
-                        }
-                        infoData.videoBitDepth?.let {
-                            PlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_bit_depth),
-                                value = it,
-                            )
-                        }
-                        infoData.dynamicRange?.let {
-                            PlaybackInfoRow(
-                                label =
-                                    stringResource(id = PlayerR.string.playback_info_dynamic_range),
-                                value = it,
-                            )
-                        }
-                    }
-                }
-                if (infoData.hasAudioInfo) {
-                    PlaybackInfoSubSection(
-                        title = stringResource(id = PlayerR.string.playback_info_audio_section),
-                    ) {
-                        infoData.audioCodec?.let {
-                            PlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_codec),
-                                value = it,
-                            )
-                        }
-                        infoData.audioChannels?.let {
-                            PlaybackInfoRow(
-                                label = stringResource(id = PlayerR.string.playback_info_channels),
-                                value = it,
-                            )
-                        }
-                        infoData.audioSampleRate?.let {
-                            PlaybackInfoRow(
-                                label =
-                                    stringResource(id = PlayerR.string.playback_info_sample_rate),
-                                value = it,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Nerd Stats
-        item {
-            PlaybackInfoSectionCard(
-                title = stringResource(id = PlayerR.string.playback_info_nerd_stats_section),
-            ) {
-                infoData.playbackStatus?.let {
-                    PlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_playback_status),
-                        value = it,
-                    )
-                }
-                infoData.audioOutput?.let {
-                    PlaybackInfoRow(
-                        label = stringResource(id = PlayerR.string.playback_info_audio_output),
-                        value = it,
-                    )
-                }
-                PlaybackInfoRow(
-                    label = stringResource(id = PlayerR.string.playback_info_dropped_frames),
-                    value = infoData.droppedFrames,
-                )
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text =
-                            stringResource(id = PlayerR.string.playback_info_buffer_health_graph),
+                            stringResource(id = PlayerR.string.playback_info_transcode_speed_graph),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         fontWeight = FontWeight.Medium,
                     )
-                    SimpleStatGraph(
-                        data = infoData.bufferHealthHistory,
-                        lineColor = MaterialTheme.colorScheme.tertiary,
-                        unit = "s",
+
+                    Text(
+                        text = transcode.speed.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                SimpleStatGraph(
+                    data = transcode.speedHistory,
+                    lineColor = MaterialTheme.colorScheme.primary,
+                    unit = "fps",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaContentSectionCard(media: MediaContentInfo) {
+    PlaybackInfoSectionCard(
+        title = stringResource(id = PlayerR.string.playback_info_original_section),
+    ) {
+        media.container?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_container),
+                value = it,
+            )
+        }
+        media.sizeText?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_size),
+                value = it,
+            )
+        }
+        media.bitrateText?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_bitrate),
+                value = it,
+            )
+        }
+        media.video?.let { video ->
+            PlaybackInfoSubSection(
+                title = stringResource(id = PlayerR.string.playback_info_video_section),
+            ) {
+                video.codec?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_codec),
+                        value = it,
+                    )
+                }
+                video.profile?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_profile),
+                        value = it,
+                    )
+                }
+                video.frameRate?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_framerate),
+                        value = it,
+                    )
+                }
+                video.bitDepth?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_bit_depth),
+                        value = it,
+                    )
+                }
+                video.dynamicRange?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_dynamic_range),
+                        value = it,
                     )
                 }
             }
+        }
+        media.audio?.let { audio ->
+            PlaybackInfoSubSection(
+                title = stringResource(id = PlayerR.string.playback_info_audio_section),
+            ) {
+                audio.codec?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_codec),
+                        value = it,
+                    )
+                }
+                audio.channels?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_channels),
+                        value = it,
+                    )
+                }
+                audio.sampleRate?.let {
+                    PlaybackInfoRow(
+                        label = stringResource(id = PlayerR.string.playback_info_sample_rate),
+                        value = it,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NerdStatsSectionCard(nerdStats: PlaybackNerdStats) {
+    PlaybackInfoSectionCard(
+        title = stringResource(id = PlayerR.string.playback_info_nerd_stats_section),
+    ) {
+        nerdStats.playbackStatus?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_playback_status),
+                value = it,
+            )
+        }
+        nerdStats.audioOutput?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_audio_output),
+                value = it,
+            )
+        }
+        PlaybackInfoRow(
+            label = stringResource(id = PlayerR.string.playback_info_dropped_frames),
+            value = nerdStats.droppedFrames,
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(id = PlayerR.string.playback_info_buffer_health_graph),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontWeight = FontWeight.Medium,
+            )
+            SimpleStatGraph(
+                data = nerdStats.bufferHealthHistory,
+                lineColor = MaterialTheme.colorScheme.tertiary,
+                unit = "s",
+            )
         }
     }
 }
@@ -602,43 +586,62 @@ private fun PlaybackInfoViewPreview() {
                 PlaybackInfoView(
                     infoData =
                         PlaybackInfoData(
-                            playerBackend = "ExoPlayer (Transcode)",
-                            streamType = "Transcode",
-                            playerResolution = "1920x106",
-                            isSyncPlayActive = true,
-                            syncPlaySyncedWith = "Server",
-                            syncPlayTimeOffset = "791.50 ms",
-                            syncPlayTimeDiff = "24.36 ms",
-                            syncPlaySyncMethod = "SpeedToSync (×1.02)",
-                            droppedFrames = "1 / 0",
-                            isTranscoding = true,
-                            transcodeVideoCodec = "H264",
-                            transcodeAudioCodec = "AAC",
-                            transcodeResolution = "1920x1080",
-                            transcodeProgressRatio = 0.3f,
-                            transcodeProgressText = "30.0%",
-                            transcodeSpeed = "1.04×",
-                            transcodeSpeedHistory = listOf(24f, 25f, 25.5f, 24.8f, 25.2f),
-                            transcodeReasons =
-                                listOf(
-                                    "Video codec not supported",
-                                    "Audio codec not supported",
-                                    "Audio channels not supported",
+                            playback =
+                                PlaybackSessionInfo(
+                                    playerBackend = "ExoPlayer",
+                                    streamType = "Transcode",
+                                    playerResolution = "1920x1080",
                                 ),
-                            container = "mkv",
-                            sizeText = "5.1 GiB",
-                            bitrateText = "4.3 Mbps",
-                            videoCodec = "HEVC",
-                            videoProfile = "Main",
-                            videoFrameRate = "23.98 fps",
-                            videoBitDepth = "8 Bit",
-                            dynamicRange = "SDR",
-                            audioCodec = "OPUS",
-                            audioChannels = "2 Ch",
-                            audioSampleRate = "48000 Hz",
-                            bufferHealth = "15.2s",
-                            bufferHealthHistory = listOf(10f, 12f, 13.5f, 15.2f),
-                            audioOutput = "AudioTrack",
+                            syncPlay =
+                                SyncPlayPlaybackInfo(
+                                    syncedWith = "Server",
+                                    timeOffset = "791.50 ms",
+                                    timeDiff = "24.36 ms",
+                                    syncMethod = "SpeedToSync (×1.02)",
+                                ),
+                            transcode =
+                                TranscodePlaybackInfo(
+                                    videoCodec = "H264",
+                                    audioCodec = "AAC",
+                                    resolution = "1920x1080",
+                                    progressRatio = 0.3f,
+                                    progressText = "30.0%",
+                                    speed = "1.04×",
+                                    speedHistory = listOf(24f, 25f, 25.5f, 24.8f, 25.2f),
+                                    reasons =
+                                        listOf(
+                                            "Video codec not supported",
+                                            "Audio codec not supported",
+                                            "Audio channels not supported",
+                                        ),
+                                ),
+                            media =
+                                MediaContentInfo(
+                                    container = "mkv",
+                                    sizeText = "5.1 GiB",
+                                    bitrateText = "4.3 Mbps",
+                                    video =
+                                        VideoStreamInfo(
+                                            codec = "HEVC",
+                                            profile = "Main",
+                                            frameRate = "23.98 fps",
+                                            bitDepth = "8 Bit",
+                                            dynamicRange = "SDR",
+                                        ),
+                                    audio =
+                                        AudioStreamInfo(
+                                            codec = "OPUS",
+                                            channels = "2 Ch",
+                                            sampleRate = "48000 Hz",
+                                        ),
+                                ),
+                            nerdStats =
+                                PlaybackNerdStats(
+                                    droppedFrames = "1 / 0",
+                                    bufferHealth = "15.2s",
+                                    bufferHealthHistory = listOf(10f, 12f, 13.5f, 15.2f),
+                                    audioOutput = "AudioTrack",
+                                ),
                         ),
                 )
             }
