@@ -25,8 +25,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.selectAll
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,8 +43,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -55,10 +60,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
@@ -93,6 +96,7 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import org.jellyfin.sdk.model.api.BaseItemKind
 
 /**
@@ -162,14 +166,11 @@ private fun SearchScreenLayout(
     val contentPaddingTop = safePadding.top + 130.dp
     val itemsPadding = PaddingValues(start = paddingStart, end = paddingEnd)
 
-    var queryTextFieldValue by
-        rememberSaveable(stateSaver = TextFieldValue.Saver) {
-            mutableStateOf(TextFieldValue(state.query))
-        }
+    val queryTextFieldState = rememberTextFieldState(initialText = state.query)
 
     LaunchedEffect(state.query) {
-        if (state.query.isEmpty() && queryTextFieldValue.text.isNotEmpty()) {
-            queryTextFieldValue = TextFieldValue("")
+        if (state.query.isEmpty() && queryTextFieldState.text.isNotEmpty()) {
+            queryTextFieldState.setTextAndPlaceCursorAtEnd("")
         }
     }
 
@@ -215,20 +216,24 @@ private fun SearchScreenLayout(
     LaunchedEffect(focusRequests) {
         focusRequests.collect {
             focusRequester.requestFocus()
-            queryTextFieldValue =
-                queryTextFieldValue.copy(selection = TextRange(0, queryTextFieldValue.text.length))
+            queryTextFieldState.edit { selectAll() }
             keyboardController?.show()
         }
     }
 
-    LaunchedEffect(queryTextFieldValue.text) {
-        val newText = queryTextFieldValue.text
-        if (newText != state.query) {
-            if (newText.isNotBlank()) {
-                delay(minOf(50L + (newText.count() * 50L), 300L).milliseconds)
+    val currentQuery by rememberUpdatedState(state.query)
+    val currentOnAction by rememberUpdatedState(onAction)
+
+    LaunchedEffect(queryTextFieldState) {
+        snapshotFlow { queryTextFieldState.text.toString() }
+            .collectLatest { newText ->
+                if (newText != currentQuery) {
+                    if (newText.isNotBlank()) {
+                        delay(minOf(50L + (newText.count() * 50L), 300L).milliseconds)
+                    }
+                    currentOnAction(SearchAction.Search(newText))
+                }
             }
-            onAction(SearchAction.Search(newText))
-        }
     }
 
     val hasResults = movies.itemCount > 0 || shows.itemCount > 0 || episodes.itemCount > 0
@@ -432,12 +437,11 @@ private fun SearchScreenLayout(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ContainedSearchBar(
-                        value = queryTextFieldValue,
-                        onValueChange = { queryTextFieldValue = it },
+                        state = queryTextFieldState,
                         suggestionHint = displayedSuggestionHint,
                         loading = isLoading,
                         onClearQuery = {
-                            queryTextFieldValue = TextFieldValue("")
+                            queryTextFieldState.setTextAndPlaceCursorAtEnd("")
                             onAction(SearchAction.Search(""))
                         },
                         showIntegratedSurpriseButton = false,
@@ -466,12 +470,11 @@ private fun SearchScreenLayout(
                 }
             } else {
                 ContainedSearchBar(
-                    value = queryTextFieldValue,
-                    onValueChange = { queryTextFieldValue = it },
+                    state = queryTextFieldState,
                     suggestionHint = displayedSuggestionHint,
                     loading = isLoading,
                     onClearQuery = {
-                        queryTextFieldValue = TextFieldValue("")
+                        queryTextFieldState.setTextAndPlaceCursorAtEnd("")
                         onAction(SearchAction.Search(""))
                     },
                     showIntegratedSurpriseButton = !state.isOffline,
@@ -567,8 +570,7 @@ private fun isSeasonSection(
  * Contained search bar component with search icon, text field, clear button, and optional
  * integrated surprise me button.
  *
- * @param value Current text query as TextFieldValue.
- * @param onValueChange Callback when search query changes.
+ * @param state Current text query state.
  * @param suggestionHint Dynamic suggestion hint to display when input is empty.
  * @param loading Whether search results are currently loading.
  * @param onClearQuery Callback to clear query text.
@@ -579,8 +581,7 @@ private fun isSeasonSection(
  */
 @Composable
 private fun ContainedSearchBar(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
+    state: TextFieldState,
     suggestionHint: String?,
     loading: Boolean,
     onClearQuery: () -> Unit,
@@ -618,7 +619,7 @@ private fun ContainedSearchBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.text.isEmpty()) {
+                if (state.text.isEmpty()) {
                     val placeholderText =
                         suggestionHint ?: stringResource(FilmR.string.search_placeholder)
                     Text(
@@ -630,16 +631,15 @@ private fun ContainedSearchBar(
                     )
                 }
                 BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
+                    state = state,
                     textStyle =
                         MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                    onKeyboardAction = { keyboardController?.hide() },
                     modifier =
                         Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged {
                             isFocused = it.isFocused
@@ -653,7 +653,7 @@ private fun ContainedSearchBar(
                 )
                 Spacer(modifier = Modifier.width(MaterialTheme.spacings.extraSmall))
             }
-            if (value.text.isNotEmpty()) {
+            if (state.text.isNotEmpty()) {
                 IconButton(
                     onClick = onClearQuery,
                     modifier = Modifier.size(36.dp),
@@ -689,8 +689,7 @@ private fun ContainedSearchBarPreview() {
     FindroidTheme {
         Surface(modifier = Modifier.padding(16.dp)) {
             ContainedSearchBar(
-                value = TextFieldValue("Batman"),
-                onValueChange = {},
+                state = rememberTextFieldState("Batman"),
                 suggestionHint = "Inception",
                 loading = false,
                 onClearQuery = {},
