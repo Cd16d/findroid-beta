@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object AddServerRoute : NavKey
 
-@Serializable data object UsersRoute : NavKey
+@Serializable data class UsersRoute(val isStartupPicker: Boolean = false) : NavKey
 
 @Serializable data class LoginRoute(val username: String? = null) : NavKey
 

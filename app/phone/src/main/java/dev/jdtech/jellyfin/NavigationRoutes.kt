@@ -16,6 +16,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object UsersRoute : NavKey
 
+@Serializable data object ProfilePickerRoute : NavKey
+
 @Serializable data class LoginRoute(val username: String? = null) : NavKey
 
 @Serializable data object HomeRoute : NavKey

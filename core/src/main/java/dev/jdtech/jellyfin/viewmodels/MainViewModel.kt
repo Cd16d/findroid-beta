@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /**
@@ -44,8 +45,22 @@ constructor(
     private val _isCastPlayerOpen = MutableStateFlow(false)
     val isCastPlayerOpen = _isCastPlayerOpen.asStateFlow()
 
+    private var hasEvaluatedInitialPicker = false
+    private var pendingPickerServerId: String? = null
+    private val _showProfilePicker = MutableStateFlow(false)
+
     fun setCastPlayerOpen(isOpen: Boolean) {
         _isCastPlayerOpen.value = isOpen
+    }
+
+    fun dismissProfilePicker() {
+        pendingPickerServerId = null
+        _showProfilePicker.value = false
+    }
+
+    fun requestProfilePicker(serverId: String? = null) {
+        pendingPickerServerId = serverId ?: appPreferences.getValue(appPreferences.currentServer)
+        _showProfilePicker.value = true
     }
 
     /**
@@ -95,35 +110,80 @@ constructor(
             _state.emit(MainState(isLoading = true))
 
             val setupFlags =
-                appPreferences.observe(appPreferences.currentServer).flatMapLatest { serverId ->
-                    if (serverId == null) {
-                        database.observeServersCount().map { serverCount ->
-                            SetupFlags(
-                                hasServers = serverCount > 0,
-                                hasCurrentServer = false,
-                                hasCurrentUser = false,
-                            )
-                        }
-                    } else {
-                        combine(
-                            database.observeServersCount(),
-                            database.observeServer(serverId),
-                            database.observeServerCurrentUserId(serverId),
-                        ) { serverCount, server, currentUserId ->
-                            SetupFlags(
-                                hasServers = serverCount > 0,
-                                hasCurrentServer = server != null,
-                                hasCurrentUser = currentUserId != null,
-                            )
+                appPreferences
+                    .observe(appPreferences.currentServer)
+                    .flatMapLatest { serverId ->
+                        if (serverId == null) {
+                            database.observeServersCount().map { serverCount ->
+                                SetupFlags(
+                                    serverId = null,
+                                    hasServers = serverCount > 0,
+                                    hasCurrentServer = false,
+                                    hasCurrentUser = false,
+                                    savedUsersCount = 0,
+                                )
+                            }
+                        } else {
+                            combine(
+                                database.observeServersCount(),
+                                database.observeServer(serverId),
+                                database.observeServerCurrentUserId(serverId),
+                                database.observeUsersCount(serverId),
+                            ) { serverCount, server, currentUserId, savedUsersCount ->
+                                SetupFlags(
+                                    serverId = serverId,
+                                    hasServers = serverCount > 0,
+                                    hasCurrentServer = server != null,
+                                    hasCurrentUser = currentUserId != null,
+                                    savedUsersCount = savedUsersCount,
+                                )
+                            }
                         }
                     }
-                }
+                    .onEach { flags ->
+                        val setupComplete =
+                            flags.hasServers && flags.hasCurrentServer && flags.hasCurrentUser
+                        if (!hasEvaluatedInitialPicker) {
+                            hasEvaluatedInitialPicker = true
+                            if (
+                                setupComplete &&
+                                    appPreferences.getValue(
+                                        appPreferences.showProfilePickerOnStartup,
+                                    ) &&
+                                    flags.savedUsersCount > 1
+                            ) {
+                                _showProfilePicker.value = true
+                            }
+                        } else if (_showProfilePicker.value) {
+                            val pendingServerId = pendingPickerServerId
+                            if (pendingServerId != null) {
+                                // Ignore stale emissions from the previous server while switching.
+                                if (flags.serverId == pendingServerId) {
+                                    pendingPickerServerId = null
+                                    if (
+                                        !flags.hasServers ||
+                                            !flags.hasCurrentServer ||
+                                            flags.savedUsersCount <= 1
+                                    ) {
+                                        _showProfilePicker.value = false
+                                    }
+                                }
+                            } else if (
+                                !flags.hasServers ||
+                                    !flags.hasCurrentServer ||
+                                    flags.savedUsersCount <= 1
+                            ) {
+                                _showProfilePicker.value = false
+                            }
+                        }
+                    }
 
             combine(
                     setupFlags,
                     appPreferences.observe(appPreferences.dynamicColors),
                     serverConnectionManager.state.map { it.isOffline }.distinctUntilChanged(),
-                ) { flags, dynamicColors, offlineMode ->
+                    _showProfilePicker,
+                ) { flags, dynamicColors, offlineMode, showProfilePicker ->
                     MainState(
                         isLoading = false,
                         isDynamicColors = dynamicColors,
@@ -131,6 +191,7 @@ constructor(
                         hasCurrentServer = flags.hasCurrentServer,
                         hasCurrentUser = flags.hasCurrentUser,
                         isOfflineMode = offlineMode,
+                        showProfilePicker = showProfilePicker,
                     )
                 }
                 .collect { mainState -> _state.emit(mainState) }
@@ -138,9 +199,11 @@ constructor(
     }
 
     private data class SetupFlags(
+        val serverId: String?,
         val hasServers: Boolean,
         val hasCurrentServer: Boolean,
         val hasCurrentUser: Boolean,
+        val savedUsersCount: Int,
     )
 }
 
@@ -151,4 +214,5 @@ data class MainState(
     val hasCurrentServer: Boolean = false,
     val hasCurrentUser: Boolean = false,
     val isOfflineMode: Boolean = false,
+    val showProfilePicker: Boolean = false,
 )

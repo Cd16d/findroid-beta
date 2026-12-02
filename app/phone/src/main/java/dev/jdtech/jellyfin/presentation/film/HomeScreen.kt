@@ -75,6 +75,7 @@ fun HomeScreen(
     onManageServers: () -> Unit,
     onItemClick: (item: FindroidItem) -> Unit,
     onSyncPlayClick: () -> Unit = {},
+    onOpenProfilePicker: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -94,6 +95,7 @@ fun HomeScreen(
         state = state,
         syncPlayState = syncPlayState,
         onSyncPlayClick = onSyncPlayClick,
+        onOpenProfilePicker = onOpenProfilePicker,
         onAction = { action ->
             when (action) {
                 is HomeAction.OnItemClick -> onItemClick(action.item)
@@ -114,6 +116,7 @@ private fun HomeScreenLayout(
     onAction: (HomeAction) -> Unit,
     syncPlayState: SyncPlayState = SyncPlayState(),
     onSyncPlayClick: () -> Unit = {},
+    onOpenProfilePicker: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val safePadding = rememberSafePadding(handleStartInsets = false, handleBottomInsets = false)
@@ -317,6 +320,10 @@ private fun HomeScreenLayout(
             },
             onDismissRequest = { showServerSelectionBottomSheet = false },
             sheetState = showServerSelectionSheetState,
+            onOpenProfilePicker = {
+                showServerSelectionBottomSheet = false
+                onOpenProfilePicker()
+            },
         )
     }
 }

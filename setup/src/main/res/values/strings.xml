@@ -90,4 +90,8 @@
    <string name="public_users">Available on server</string>
    <string name="offline_add_user_note">Connect to the server to sign in with a new account.</string>
    <string name="no_external_endpoints">No external endpoints configured</string>
+   <string name="whos_watching">Who\'s watching?</string>
+   <string name="manage_profiles">Manage</string>
+   <string name="switch_server_btn">Switch server</string>
+   <string name="profile_locked_content_description">Locked profile</string>
 </resources>

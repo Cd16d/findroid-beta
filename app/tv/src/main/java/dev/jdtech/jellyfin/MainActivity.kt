@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
                         hasServers = state.hasServers,
                         hasCurrentServer = state.hasCurrentServer,
                         hasCurrentUser = state.hasCurrentUser,
+                        showProfilePicker = state.showProfilePicker,
+                        onDismissProfilePicker = viewModel::dismissProfilePicker,
+                        onRequestProfilePicker = { viewModel.requestProfilePicker() },
                     )
                 } else {
                     Box(

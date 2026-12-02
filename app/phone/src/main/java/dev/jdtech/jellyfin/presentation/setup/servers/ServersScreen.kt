@@ -59,6 +59,7 @@ fun ServersScreen(
     onAddClick: () -> Unit,
     onBackClick: () -> Unit,
     showBack: Boolean = true,
+    onServerActivated: () -> Unit = {},
     viewModel: ServersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -68,6 +69,7 @@ fun ServersScreen(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is ServersEvent.ServerChanged -> navigateToUsers()
+            is ServersEvent.ServerActivated -> onServerActivated()
             else -> Unit
         }
     }

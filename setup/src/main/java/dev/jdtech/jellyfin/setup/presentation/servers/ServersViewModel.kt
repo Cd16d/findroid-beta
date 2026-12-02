@@ -33,11 +33,26 @@ constructor(private val repository: SetupRepository, private val appPreferences:
 
     private fun setCurrentServer(serverId: String) {
         viewModelScope.launch {
-            repository.setCurrentServer(serverId)
-
             appPreferences.setValue(appPreferences.currentServer, serverId)
-
-            eventsChannel.send(ServersEvent.ServerChanged)
+            repository.setCurrentServer(serverId)
+            val server = repository.getCurrentServer()
+            val users = repository.getUsers(serverId)
+            when {
+                users.size == 1 -> {
+                    if (server?.currentUserId != users.first().id) {
+                        repository.setCurrentUser(users.first().id)
+                    }
+                    eventsChannel.send(ServersEvent.ServerActivated)
+                }
+                users.size > 1 &&
+                    !appPreferences.getValue(appPreferences.showProfilePickerOnStartup) &&
+                    server?.currentUserId != null -> {
+                    eventsChannel.send(ServersEvent.ServerActivated)
+                }
+                else -> {
+                    eventsChannel.send(ServersEvent.ServerChanged)
+                }
+            }
         }
     }
 

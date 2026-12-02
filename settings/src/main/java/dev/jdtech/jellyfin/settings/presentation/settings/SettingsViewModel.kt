@@ -244,6 +244,20 @@ constructor(
                                                 ),
                                             ),
                                     ),
+                                    PreferenceGroup(
+                                        nameStringResource = R.string.settings_category_profiles,
+                                        preferences =
+                                            listOf(
+                                                PreferenceSwitch(
+                                                    nameStringResource =
+                                                        R.string.pref_show_profile_picker,
+                                                    descriptionStringRes =
+                                                        R.string.pref_show_profile_picker_summary,
+                                                    backendPreference =
+                                                        appPreferences.showProfilePickerOnStartup,
+                                                ),
+                                            ),
+                                    ),
                                 ),
                         ),
                     ),

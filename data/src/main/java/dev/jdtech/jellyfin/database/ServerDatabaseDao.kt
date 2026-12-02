@@ -75,6 +75,9 @@ interface ServerDatabaseDao {
     @Query("SELECT currentUserId FROM servers WHERE id = :id")
     fun observeServerCurrentUserId(id: String): Flow<UUID?>
 
+    @Query("SELECT COUNT(*) FROM users WHERE serverId = :serverId")
+    fun observeUsersCount(serverId: String): Flow<Int>
+
     @Query("DELETE FROM servers WHERE id = :id") suspend fun deleteServer(id: String)
 
     @Query("DELETE FROM users WHERE id = :id") suspend fun deleteUser(id: UUID)

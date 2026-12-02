@@ -63,6 +63,7 @@ fun SettingsAdaptiveScreen(
     navigateToLogin: (username: String?) -> Unit,
     navigateToHome: () -> Unit,
     navigateBack: () -> Unit,
+    onOpenProfilePicker: () -> Unit = {},
 ) {
     val isExpanded =
         currentWindowAdaptiveInfo()
@@ -131,6 +132,7 @@ fun SettingsAdaptiveScreen(
                     resumedAction { serverId -> pushDetail(SettingsUsersRoute(serverId)) },
                 onAddServerClick = dropUnlessResumed { navigateToAddServer() },
                 onServerActivated = dropUnlessResumed { navigateToHome() },
+                onOpenProfilePicker = onOpenProfilePicker,
                 navigateBack = dropUnlessResumed { popDetail() },
             )
         }

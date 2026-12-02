@@ -43,6 +43,8 @@ sealed interface SettingsServersEvent {
     data object ServerActivated : SettingsServersEvent
 
     data class OpenUsers(val serverId: String) : SettingsServersEvent
+
+    data object OpenProfilePicker : SettingsServersEvent
 }
 
 @HiltViewModel
@@ -119,12 +121,27 @@ constructor(
     private fun switchServer(serverId: String) {
         viewModelScope.launch {
             val server = database.getServer(serverId) ?: return@launch
+            val users = database.getUsers(serverId)
             appPreferences.setValue(appPreferences.currentServer, serverId)
             setupRepository.setCurrentServer(serverId)
-            if (server.currentUserId != null) {
-                eventsChannel.send(SettingsServersEvent.ServerActivated)
-            } else {
-                eventsChannel.send(SettingsServersEvent.OpenUsers(serverId))
+            when {
+                users.isEmpty() -> {
+                    eventsChannel.send(SettingsServersEvent.OpenUsers(serverId))
+                }
+                users.size == 1 -> {
+                    if (server.currentUserId != users.first().id) {
+                        setupRepository.setCurrentUser(users.first().id)
+                    }
+                    eventsChannel.send(SettingsServersEvent.ServerActivated)
+                }
+                users.size > 1 &&
+                    (appPreferences.getValue(appPreferences.showProfilePickerOnStartup) ||
+                        server.currentUserId == null) -> {
+                    eventsChannel.send(SettingsServersEvent.OpenProfilePicker)
+                }
+                else -> {
+                    eventsChannel.send(SettingsServersEvent.ServerActivated)
+                }
             }
         }
     }

@@ -63,6 +63,7 @@ constructor(
     val tvShowLogos = Preference("pref_tv_show_logos", false)
     val tvScreensaver = Preference("pref_tv_screensaver", true)
     val hideEpisodeSpoilers = Preference("hide_episode_spoilers", false)
+    val showProfilePickerOnStartup = Preference("pref_show_profile_picker_on_startup", true)
 
     // Player
     val playerBackend = Preference("pref_player_backend", PlayerBackend.EXOPLAYER.name.lowercase())
