@@ -453,16 +453,6 @@ constructor(
                         .build()
                 }
                 PlayerBackend.MPV -> {
-                    val audioOutput = appPreferences.getPlayerMpvAo().value
-                    val safeAudioOutput =
-                        if (audioOutput == PlayerMpvAo.AAUDIO.value) {
-                            PlayerMpvAo.AUDIOTRACK.value
-                        } else {
-                            audioOutput
-                        }
-                    if (safeAudioOutput != audioOutput) {
-                        appPreferences.setValue(appPreferences.playerMpvAo, safeAudioOutput)
-                    }
                     MPVPlayer.Builder(application)
                         .setAudioAttributes(audioAttributes, handleAudioFocus = true)
                         .setTrackSelectionParameters(trackSelector.parameters)
@@ -474,7 +464,7 @@ constructor(
                         )
                         .setPauseAtEndOfMediaItems(pauseAtEndOfMediaItems = true)
                         .setVideoOutput(appPreferences.getPlayerMpvVo().value)
-                        .setAudioOutput(safeAudioOutput)
+                        .setAudioOutput(appPreferences.getPlayerMpvAo().value)
                         .setHwDec(appPreferences.getPlayerMpvHwdec().value)
                         .build()
                 }
