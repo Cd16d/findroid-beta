@@ -171,6 +171,9 @@ constructor(
     @Volatile private var isLeavingGroup: Boolean = false
     @Volatile private var isPlayerAttached: Boolean = false
     @Volatile private var isDetachedFromPlayback: Boolean = false
+    @Volatile private var hasUserManuallyExitedPlayback: Boolean = false
+    @Volatile private var suppressAutoOpenOnInitialQueueUpdate: Boolean = false
+    @Volatile private var lastHandledQueuePlaylistItemId: UUID? = null
     @Volatile private var isAppBackgroundedFlag: Boolean = false
     @Volatile private var lastSentServerIgnoreWait: Boolean? = null
     @Volatile private var lastLocallyInitiatedQueueItemId: UUID? = null
@@ -398,6 +401,7 @@ constructor(
         isPlayerAttached = attached
         if (attached) {
             isDetachedFromPlayback = false
+            hasUserManuallyExitedPlayback = false
         }
         _state.update { it.copy(isPlayerAttached = attached) }
         if (attached && _state.value.isActive) {
@@ -415,6 +419,7 @@ constructor(
         val currentState = _state.value
         if (currentState.isActive) {
             isDetachedFromPlayback = true
+            hasUserManuallyExitedPlayback = true
             _state.update {
                 it.copy(
                     isPlayerAttached = false,
@@ -445,6 +450,7 @@ constructor(
     /** Launches or rejoins the active group stream at its live offset-compensated position. */
     fun rejoinActiveGroupStream() {
         val media = _state.value.activeGroupMedia ?: return
+        hasUserManuallyExitedPlayback = false
         isDetachedFromPlayback = false
         syncEffectiveIgnoreWaitAsync()
         val livePositionMs = media.computeLivePositionMs(timeSync.nowPlaybackServerUtcMs())
@@ -835,6 +841,8 @@ constructor(
                                 .content
                                 .toSyncPlayGroup()
                         resetTransientFlags()
+                        suppressAutoOpenOnInitialQueueUpdate =
+                            fallbackGroup.state != GroupStateType.IDLE
                         isDetachedFromPlayback = !isPlayerAttached
                         _state.update { current ->
                             current.copy(
@@ -942,6 +950,7 @@ constructor(
         if (!_state.value.isActive || itemIds.isEmpty()) return
         lastLocallyInitiatedQueueItemId = itemIds.getOrNull(playingItemPosition)
         lastLocallyInitiatedQueueAtElapsedMs = SystemClock.elapsedRealtime()
+        hasUserManuallyExitedPlayback = false
         isDetachedFromPlayback = false
         syncEffectiveIgnoreWaitAsync()
         outboundCommandChannel.send(
@@ -1417,6 +1426,7 @@ constructor(
                 participantEventVersion++
                 if (!isSameGroupRecovery) {
                     resetTransientFlags()
+                    suppressAutoOpenOnInitialQueueUpdate = group.state != GroupStateType.IDLE
                 }
                 isDetachedFromPlayback = !isPlayerAttached
                 _state.update { current ->
@@ -1556,6 +1566,8 @@ constructor(
                 }
                 if (update.data.state == GroupStateType.IDLE) {
                     pendingPlayQueueUpdate = null
+                    suppressAutoOpenOnInitialQueueUpdate = false
+                    lastHandledQueuePlaylistItemId = null
                 }
                 _state.update { current ->
                     val group = current.activeGroup ?: return@update current
@@ -1583,10 +1595,11 @@ constructor(
                 if (activeGroupId == null || activeGroupId != update.groupId) return
                 clearCommandPending()
                 val queueUpdate = update.data
+                val previousMedia = _state.value.activeGroupMedia
                 val parsed =
                     queueManager.parsePlayQueueUpdate(
                         update = queueUpdate,
-                        existingMedia = _state.value.activeGroupMedia,
+                        existingMedia = previousMedia,
                     )
                 val updatedState = _state.updateAndGet { current ->
                     val group = current.activeGroup ?: return@updateAndGet current
@@ -1626,10 +1639,40 @@ constructor(
                 } else if (activeMedia == null) {
                     queueManager.cancelTitleResolution()
                 }
+                val isLocalStartInFlight =
+                    activeMedia != null && isQueueStartInFlightFor(activeMedia.itemId)
+                if (activeMedia == null) {
+                    suppressAutoOpenOnInitialQueueUpdate = false
+                    lastHandledQueuePlaylistItemId = null
+                } else {
+                    val wasSuppressedOnJoin = suppressAutoOpenOnInitialQueueUpdate
+                    suppressAutoOpenOnInitialQueueUpdate = false
+                    val isNewActiveQueueItem =
+                        previousMedia?.playlistItemId != activeMedia.playlistItemId &&
+                            lastHandledQueuePlaylistItemId != activeMedia.playlistItemId
+                    lastHandledQueuePlaylistItemId = activeMedia.playlistItemId
+                    if (
+                        !isPlayerAttached &&
+                            !isLocalStartInFlight &&
+                            !wasSuppressedOnJoin &&
+                            !hasUserManuallyExitedPlayback &&
+                            !isRecoveryInFlight &&
+                            isNewActiveQueueItem &&
+                            appPreferences.getValue(appPreferences.syncPlayAutoOpenPlayer)
+                    ) {
+                        _navigationEvents.tryEmit(
+                            SyncPlayNavigationEvent.LaunchPlayer(
+                                itemId = activeMedia.itemId,
+                                startPositionMs =
+                                    activeMedia.computeLivePositionMs(
+                                        timeSync.nowPlaybackServerUtcMs(),
+                                    ),
+                            ),
+                        )
+                    }
+                }
                 if (!isPlayerAttached) {
                     pendingPlayQueueUpdate = queueUpdate
-                    val isLocalStartInFlight =
-                        activeMedia != null && isQueueStartInFlightFor(activeMedia.itemId)
                     if (!isLocalStartInFlight && !isDetachedFromPlayback) {
                         isDetachedFromPlayback = true
                         syncEffectiveIgnoreWaitAsync()
@@ -1725,6 +1768,9 @@ constructor(
 
     private fun resetTransientFlags() {
         isDetachedFromPlayback = false
+        hasUserManuallyExitedPlayback = false
+        suppressAutoOpenOnInitialQueueUpdate = false
+        lastHandledQueuePlaylistItemId = null
         isAppBackgroundedFlag = false
         lastSentServerIgnoreWait = null
         lastLocallyInitiatedQueueItemId = null

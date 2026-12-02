@@ -19,8 +19,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -147,15 +150,21 @@ fun NavigationRoot(
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
     val permissionApplicable = permissionState.currentRequest != null
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     val syncPlayViewModel: SyncPlayViewModel = hiltViewModel()
-    LaunchedEffect(syncPlayViewModel, setupComplete) {
+    LaunchedEffect(syncPlayViewModel, setupComplete, lifecycleOwner) {
         if (!setupComplete) return@LaunchedEffect
-        syncPlayViewModel.navigationEvents.collect { event ->
-            when (event) {
-                is SyncPlayNavigationEvent.LaunchPlayer -> {
-                    val existing = backStack.lastOrNull()
-                    if (existing !is PlayerRoute) {
-                        navigate(PlayerRoute(itemId = event.itemId.toString(), itemKind = ""))
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            syncPlayViewModel.navigationEvents.collect { event ->
+                when (event) {
+                    is SyncPlayNavigationEvent.LaunchPlayer -> {
+                        isScreensaverVisible = false
+                        val existing = backStack.lastOrNull()
+                        if (existing !is PlayerRoute) {
+                            navigate(
+                                PlayerRoute(itemId = event.itemId.toString(), itemKind = ""),
+                            )
+                        }
                     }
                 }
             }

@@ -841,6 +841,22 @@ constructor(
                                                                         PreferenceSwitch(
                                                                             nameStringResource =
                                                                                 R.string
+                                                                                    .pref_syncplay_auto_open_player,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_auto_open_player_summary,
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayAutoOpenPlayer,
+                                                                        ),
+                                                                    ),
+                                                            ),
+                                                            PreferenceGroup(
+                                                                preferences =
+                                                                    listOf(
+                                                                        PreferenceSwitch(
+                                                                            nameStringResource =
+                                                                                R.string
                                                                                     .pref_syncplay_sync_correction,
                                                                             descriptionStringRes =
                                                                                 R.string
@@ -1657,6 +1673,10 @@ constructor(
     }
 
     private fun resetSyncPlayDefaults() {
+        appPreferences.setValue(
+            appPreferences.syncPlayAutoOpenPlayer,
+            appPreferences.syncPlayAutoOpenPlayer.defaultValue,
+        )
         appPreferences.setValue(
             appPreferences.syncPlayEnableSyncCorrection,
             Constants.SYNCPLAY_DEFAULT_ENABLE_SYNC_CORRECTION,

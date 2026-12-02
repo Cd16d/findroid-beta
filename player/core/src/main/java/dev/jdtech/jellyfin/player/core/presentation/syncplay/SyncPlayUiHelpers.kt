@@ -87,8 +87,8 @@ val SyncPlayState.isIndicatorPlaying: Boolean
     get() =
         isActive &&
             connectionStatus == SyncPlayConnectionStatus.CONNECTED &&
-            activeGroup?.state == GroupStateType.PLAYING &&
-            (activeGroupMedia?.isGroupPlaying ?: true)
+            activeGroupMedia != null &&
+            activeGroup?.state != GroupStateType.IDLE
 
 val SyncPlayState.isIndicatorWaiting: Boolean
     get() = isActive && (activeGroup?.state == GroupStateType.WAITING || isIndicatorReconnecting)

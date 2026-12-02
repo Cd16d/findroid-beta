@@ -41,6 +41,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
@@ -272,16 +273,18 @@ private fun MainNavigation(
         }
     }
 
-    LaunchedEffect(syncPlayViewModel) {
-        syncPlayViewModel.navigationEvents.collect { event ->
-            when (event) {
-                is SyncPlayNavigationEvent.LaunchPlayer -> {
-                    val intent = Intent(context, PlayerActivity::class.java)
-                    intent.putExtra("itemId", event.itemId.toString())
-                    intent.putExtra("itemKind", "")
-                    intent.putExtra("startFromBeginning", true)
-                    intent.putExtra("startPositionMs", event.startPositionMs)
-                    context.startActivity(intent)
+    LaunchedEffect(syncPlayViewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            syncPlayViewModel.navigationEvents.collect { event ->
+                when (event) {
+                    is SyncPlayNavigationEvent.LaunchPlayer -> {
+                        val intent = Intent(context, PlayerActivity::class.java)
+                        intent.putExtra("itemId", event.itemId.toString())
+                        intent.putExtra("itemKind", "")
+                        intent.putExtra("startFromBeginning", true)
+                        intent.putExtra("startPositionMs", event.startPositionMs)
+                        context.startActivity(intent)
+                    }
                 }
             }
         }

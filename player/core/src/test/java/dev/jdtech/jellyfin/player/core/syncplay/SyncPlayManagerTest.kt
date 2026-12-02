@@ -161,8 +161,15 @@ class SyncPlayManagerTest {
         unmockkAll()
     }
 
-    private fun createManager(testScope: kotlinx.coroutines.test.TestScope): SyncPlayManager {
-        val prefs = AppPreferences(mockk<SharedPreferences>(relaxed = true))
+    private fun createManager(
+        testScope: kotlinx.coroutines.test.TestScope,
+        autoOpenPlayer: Boolean = false,
+    ): SyncPlayManager {
+        val sharedPrefs = mockk<SharedPreferences>(relaxed = true)
+        every {
+            sharedPrefs.getBoolean("pref_syncplay_auto_open_player", any())
+        } returns autoOpenPlayer
+        val prefs = AppPreferences(sharedPrefs, isTv = autoOpenPlayer)
         return SyncPlayManager(
                 context = mockk<Context>(relaxed = true),
                 jellyfinApi = jellyfinApi,
@@ -626,5 +633,294 @@ class SyncPlayManagerTest {
                 2,
                 manager.state.value.participants.first { it.username == "Bob" }.sessionCount,
             )
+        }
+
+    @Test
+    fun `auto-open launches player when enabled and remote member starts playback in idle group`() =
+        runTest {
+            val manager = createManager(this, autoOpenPlayer = true)
+            val navEvents = mutableListOf<SyncPlayNavigationEvent>()
+            backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
+
+            val groupId = UUID.randomUUID()
+            val itemId = UUID.randomUUID()
+            val playlistItemId = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.IDLE,
+                                    participants = listOf("Alice", "David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+
+            val queueUpdate =
+                mockk<PlayQueueUpdate>(relaxed = true) {
+                    every { playlist } returns
+                        listOf(
+                            SyncPlayQueueItem(
+                                itemId = itemId,
+                                playlistItemId = playlistItemId,
+                            ),
+                        )
+                    every { playingItemIndex } returns 0
+                    every { startPositionTicks } returns 0L
+                    every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
+                    every { isPlaying } returns true
+                    every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+                }
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                ),
+            )
+            runCurrent()
+
+            assertEquals(1, navEvents.size)
+            assertEquals(
+                itemId,
+                (navEvents.single() as SyncPlayNavigationEvent.LaunchPlayer).itemId,
+            )
+        }
+
+    @Test
+    fun `auto-open does not launch player on join when room is already playing`() = runTest {
+        val manager = createManager(this, autoOpenPlayer = true)
+        val navEvents = mutableListOf<SyncPlayNavigationEvent>()
+        backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
+
+        val groupId = UUID.randomUUID()
+        val firstItemId = UUID.randomUUID()
+        val firstPlaylistItemId = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = groupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = groupId,
+                                groupName = "Movie Night",
+                                state = GroupStateType.PLAYING,
+                                participants = listOf("Alice", "David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        val initialQueue =
+            mockk<PlayQueueUpdate>(relaxed = true) {
+                every { playlist } returns
+                    listOf(
+                        SyncPlayQueueItem(
+                            itemId = firstItemId,
+                            playlistItemId = firstPlaylistItemId,
+                        ),
+                    )
+                every { playingItemIndex } returns 0
+                every { startPositionTicks } returns 5_000L * 10_000L
+                every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
+                every { isPlaying } returns true
+                every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+            }
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = initialQueue),
+            ),
+        )
+        runCurrent()
+
+        assertTrue(navEvents.isEmpty())
+
+        // Subsequent new content started while already in the room DOES auto-open.
+        val nextItemId = UUID.randomUUID()
+        val nextPlaylistItemId = UUID.randomUUID()
+        val nextQueue =
+            mockk<PlayQueueUpdate>(relaxed = true) {
+                every { playlist } returns
+                    listOf(
+                        SyncPlayQueueItem(
+                            itemId = nextItemId,
+                            playlistItemId = nextPlaylistItemId,
+                        ),
+                    )
+                every { playingItemIndex } returns 0
+                every { startPositionTicks } returns 0L
+                every { lastUpdate } returns 1_700_000_010_000L.toSdkDateTime()
+                every { isPlaying } returns true
+                every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+            }
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = nextQueue),
+            ),
+        )
+        runCurrent()
+
+        assertEquals(1, navEvents.size)
+        assertEquals(
+            nextItemId,
+            (navEvents.single() as SyncPlayNavigationEvent.LaunchPlayer).itemId,
+        )
+    }
+
+    @Test
+    fun `auto-open stays suppressed on new content after user manually exits playback`() = runTest {
+        val manager = createManager(this, autoOpenPlayer = true)
+        val navEvents = mutableListOf<SyncPlayNavigationEvent>()
+        backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
+
+        val groupId = UUID.randomUUID()
+        val item1 = UUID.randomUUID()
+        val playlistItem1 = UUID.randomUUID()
+        val item2 = UUID.randomUUID()
+        val playlistItem2 = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = groupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = groupId,
+                                groupName = "Movie Night",
+                                state = GroupStateType.IDLE,
+                                participants = listOf("Alice", "David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        runCurrent()
+
+        manager.setPlayerAttached(true)
+        val queue1 =
+            mockk<PlayQueueUpdate>(relaxed = true) {
+                every { playlist } returns
+                    listOf(SyncPlayQueueItem(itemId = item1, playlistItemId = playlistItem1))
+                every { playingItemIndex } returns 0
+                every { startPositionTicks } returns 0L
+                every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
+                every { isPlaying } returns true
+                every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+            }
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queue1),
+            ),
+        )
+        runCurrent()
+
+        // User exits the player while staying in the room.
+        manager.detachPlayer()
+        runCurrent()
+
+        // Another member starts a new item: must NOT re-open the player.
+        val queue2 =
+            mockk<PlayQueueUpdate>(relaxed = true) {
+                every { playlist } returns
+                    listOf(SyncPlayQueueItem(itemId = item2, playlistItemId = playlistItem2))
+                every { playingItemIndex } returns 0
+                every { startPositionTicks } returns 0L
+                every { lastUpdate } returns 1_700_000_010_000L.toSdkDateTime()
+                every { isPlaying } returns true
+                every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+            }
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queue2),
+            ),
+        )
+        runCurrent()
+
+        assertTrue(navEvents.isEmpty())
+    }
+
+    @Test
+    fun `auto-open does not duplicate launch for local start or repeated playlistItemId`() =
+        runTest {
+            val manager = createManager(this, autoOpenPlayer = true)
+            val navEvents = mutableListOf<SyncPlayNavigationEvent>()
+            backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
+
+            val groupId = UUID.randomUUID()
+            val itemId = UUID.randomUUID()
+            val playlistItemId = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.IDLE,
+                                    participants = listOf("David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+
+            // Local start in flight suppresses auto-launch.
+            manager.markQueueStartInFlight(itemId)
+            val queueUpdate =
+                mockk<PlayQueueUpdate>(relaxed = true) {
+                    every { playlist } returns
+                        listOf(
+                            SyncPlayQueueItem(
+                                itemId = itemId,
+                                playlistItemId = playlistItemId,
+                            ),
+                        )
+                    every { playingItemIndex } returns 0
+                    every { startPositionTicks } returns 0L
+                    every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
+                    every { isPlaying } returns true
+                    every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+                }
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                ),
+            )
+            runCurrent()
+            assertTrue(navEvents.isEmpty())
+
+            // Re-receiving the same playlistItemId (e.g. shuffle/repeat/queue update) also does not
+            // auto-launch.
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                ),
+            )
+            runCurrent()
+            assertTrue(navEvents.isEmpty())
         }
 }

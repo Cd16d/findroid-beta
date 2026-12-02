@@ -265,7 +265,7 @@ fun HomeHeader(
                             }
                         }
                     }
-                    if (isSyncPlayDisconnected || isSyncPlayPlaying) {
+                    if (isSyncPlayDisconnected || (!isSyncPlayWaiting && isSyncPlayPlaying)) {
                         val dotColor =
                             if (isSyncPlayDisconnected) {
                                 MaterialTheme.colorScheme.error
@@ -431,7 +431,7 @@ private fun HomeHeaderSyncPlayPlayingPreview() {
 
 @Composable
 @Preview(showBackground = true)
-private fun HomeHeaderSyncPlayPausedPreview() {
+private fun HomeHeaderSyncPlayIdlePreview() {
     FindroidTheme(darkTheme = true) {
         HomeHeader(
             serverName = dummyServer.name,
@@ -441,6 +441,28 @@ private fun HomeHeaderSyncPlayPausedPreview() {
             isError = false,
             isSyncPlayActive = true,
             isSyncPlayPlaying = false,
+            onServerClick = {},
+            onErrorClick = {},
+            onRetryClick = {},
+            onUserClick = {},
+            onSyncPlayClick = {},
+        )
+    }
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun HomeHeaderSyncPlayWaitingPreview() {
+    FindroidTheme(darkTheme = true) {
+        HomeHeader(
+            serverName = dummyServer.name,
+            userName = "Bob",
+            userImageUrl = null,
+            isLoading = false,
+            isError = false,
+            isSyncPlayActive = true,
+            isSyncPlayPlaying = true,
+            isSyncPlayWaiting = true,
             onServerClick = {},
             onErrorClick = {},
             onRetryClick = {},

@@ -230,7 +230,9 @@
     <string name="permission_status_granted">Granted</string>
     <string name="permission_status_denied">Denied</string>
     <string name="settings_category_syncplay">SyncPlay</string>
-    <string name="settings_category_syncplay_summary">Clock sync, drift correction, and latency offset</string>
+    <string name="settings_category_syncplay_summary">Auto-open player, clock sync, drift correction, and latency offset</string>
+    <string name="pref_syncplay_auto_open_player">Auto-open player</string>
+    <string name="pref_syncplay_auto_open_player_summary">Automatically open the player when another group member starts playback</string>
     <string name="pref_syncplay_sync_correction">Sync correction</string>
     <string name="pref_syncplay_sync_correction_summary">Enable active playback synchronization by speeding up content or skipping to estimated position. Disable in case of heavy stuttering.</string>
     <string name="pref_syncplay_speed_to_sync">Enable SpeedToSync</string>

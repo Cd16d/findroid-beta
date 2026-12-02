@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.settings.domain
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import androidx.core.content.edit
 import dev.jdtech.jellyfin.settings.domain.Constants.MediaSegmentType
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerBackend
@@ -23,14 +24,25 @@ import timber.log.Timber
  * Manages application preferences using [SharedPreferences]. Provides typed preference objects and
  * reactive state observation.
  */
-class AppPreferences @Inject constructor(val sharedPreferences: SharedPreferences) {
+class AppPreferences
+@Inject
+constructor(
+    val sharedPreferences: SharedPreferences,
+    isTv: Boolean = false,
+) {
     constructor(
         context: Context,
     ) : this(
-        context.getSharedPreferences(
-            context.packageName + "_preferences",
-            Context.MODE_PRIVATE,
-        ),
+        sharedPreferences =
+            context.getSharedPreferences(
+                context.packageName + "_preferences",
+                Context.MODE_PRIVATE,
+            ),
+        isTv =
+            runCatching {
+                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                }
+                .getOrDefault(false),
     )
 
     // Server
@@ -97,6 +109,7 @@ class AppPreferences @Inject constructor(val sharedPreferences: SharedPreference
     val playerChapterMarkers = Preference("pref_player_chapter_markers", true)
 
     // Player - SyncPlay
+    val syncPlayAutoOpenPlayer = Preference("pref_syncplay_auto_open_player", isTv)
     val syncPlayEnableSyncCorrection =
         Preference(
             "pref_syncplay_enable_sync_correction",
