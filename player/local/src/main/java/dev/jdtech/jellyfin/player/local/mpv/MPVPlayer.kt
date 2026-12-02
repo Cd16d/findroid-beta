@@ -259,7 +259,8 @@ private constructor(
         // Cache
         mpvLib.setOptionString("cache", "yes")
         mpvLib.setOptionString("cache-pause-initial", "yes")
-        mpvLib.setOptionString("demuxer-readahead-secs", "30")
+        mpvLib.setOptionString("cache-secs", "60")
+        mpvLib.setOptionString("demuxer-readahead-secs", "60")
         mpvLib.setOptionString("demuxer-max-bytes", "150MiB")
         mpvLib.setOptionString("demuxer-max-back-bytes", "50MiB")
 
