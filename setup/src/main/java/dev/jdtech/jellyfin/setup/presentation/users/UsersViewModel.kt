@@ -7,12 +7,16 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.models.getProfileImageModel
+import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -23,6 +27,7 @@ constructor(
     @ApplicationContext private val context: Context,
     private val repository: SetupRepository,
     private val userAvatarStore: UserAvatarStore,
+    private val appPreferences: AppPreferences,
 ) : ViewModel() {
     private val _state = MutableStateFlow(UsersState())
     val state = _state.asStateFlow()
@@ -31,10 +36,28 @@ constructor(
     val events = eventsChannel.receiveAsFlow()
 
     private var lastIncludePublicUsers = true
+    private var hasLoaded = false
+    private var loadJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            appPreferences
+                .observe(appPreferences.currentServer)
+                .drop(1)
+                .distinctUntilChanged()
+                .collect {
+                    if (hasLoaded) {
+                        loadUsers(lastIncludePublicUsers)
+                    }
+                }
+        }
+    }
 
     fun loadUsers(includePublicUsers: Boolean = true) {
         lastIncludePublicUsers = includePublicUsers
-        viewModelScope.launch {
+        hasLoaded = true
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val server = repository.getCurrentServer() ?: return@launch
             val users = repository.getUsers(server.id)
             val userIds = users.map { it.id }
@@ -94,9 +117,11 @@ constructor(
 
     private fun loginAsUser(userId: UUID) {
         viewModelScope.launch {
-            repository.setCurrentUser(userId)
-
-            eventsChannel.send(UsersEvent.NavigateToHome)
+            if (repository.setCurrentUser(userId)) {
+                eventsChannel.send(UsersEvent.NavigateToHome)
+            } else {
+                loadUsers(lastIncludePublicUsers)
+            }
         }
     }
 

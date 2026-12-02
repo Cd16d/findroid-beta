@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class ProfilePickerUser(
     val user: User,
@@ -65,6 +67,9 @@ constructor(
 
     private val eventsChannel = Channel<ProfilePickerEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
+
+    private val switchMutex = Mutex()
+    @Volatile private var latestRequestedServerId: String? = null
 
     fun load() {
         viewModelScope.launch { loadInternal() }
@@ -119,26 +124,37 @@ constructor(
 
     fun selectUser(userId: UUID) {
         viewModelScope.launch {
-            setupRepository.setCurrentUser(userId)
-            eventsChannel.send(ProfilePickerEvent.NavigateToHome)
+            if (setupRepository.setCurrentUser(userId)) {
+                eventsChannel.send(ProfilePickerEvent.NavigateToHome)
+            } else {
+                loadInternal()
+            }
         }
     }
 
     fun switchServer(serverId: String) {
         if (serverId == _state.value.serverId) return
+        latestRequestedServerId = serverId
         viewModelScope.launch {
-            appPreferences.setValue(appPreferences.currentServer, serverId)
-            setupRepository.setCurrentServer(serverId)
-            val users = database.getUsers(serverId)
-            when {
-                users.isEmpty() -> {
-                    eventsChannel.send(ProfilePickerEvent.NavigateToLogin(serverId))
+            switchMutex.withLock {
+                if (serverId != latestRequestedServerId) return@withLock
+                if (!setupRepository.setCurrentServer(serverId)) return@withLock
+                appPreferences.setValue(appPreferences.currentServer, serverId)
+                if (serverId != latestRequestedServerId) return@withLock
+                val users = database.getUsers(serverId)
+                when {
+                    users.isEmpty() -> {
+                        eventsChannel.send(ProfilePickerEvent.NavigateToLogin(serverId))
+                    }
+                    users.size == 1 -> {
+                        if (setupRepository.setCurrentUser(users.first().id)) {
+                            eventsChannel.send(ProfilePickerEvent.NavigateToHome)
+                        } else {
+                            loadInternal()
+                        }
+                    }
+                    else -> loadInternal()
                 }
-                users.size == 1 -> {
-                    setupRepository.setCurrentUser(users.first().id)
-                    eventsChannel.send(ProfilePickerEvent.NavigateToHome)
-                }
-                else -> loadInternal()
             }
         }
     }

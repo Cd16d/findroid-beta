@@ -71,9 +71,10 @@ class SetupRepositoryImpl(
             jellyfinApi.authenticationApi.getQuickConnectState(secret).content
         }
 
-    override suspend fun setCurrentServer(serverId: String) {
-        val serverWithAddressAndUser = database.getServerWithAddressAndUser(serverId) ?: return
-        val serverAddress = serverWithAddressAndUser.address ?: return
+    override suspend fun setCurrentServer(serverId: String): Boolean {
+        val serverWithAddressAndUser =
+            database.getServerWithAddressAndUser(serverId) ?: return false
+        val serverAddress = serverWithAddressAndUser.address ?: return false
         val user = serverWithAddressAndUser.user
         val isSwitchingSession =
             jellyfinApi.userId != null &&
@@ -93,6 +94,7 @@ class SetupRepositoryImpl(
         if (isSwitchingSession) {
             jellyfinApi.notifySessionChanged()
         }
+        return true
     }
 
     override suspend fun addServer(address: String): Server {
@@ -319,18 +321,19 @@ class SetupRepositoryImpl(
     }
 
     override suspend fun deleteUser(userId: UUID) {
-        // Let the user delete the current active user for now
-        /*val currentUser = getCurrentUser() ?: return
-        if (userId == currentUser.id) {
-            Timber.e("You cannot delete the current user")
-            return
-        }*/
-        database.deleteUser(userId)
+        database.deleteUserAndClearServer(userId)
+        if (jellyfinApi.userId == userId) {
+            jellyfinApi.apply {
+                api.update(accessToken = null)
+                this.userId = null
+            }
+        }
     }
 
-    override suspend fun setCurrentUser(userId: UUID) {
-        val server = getCurrentServer() ?: return
-        val user = database.getUser(userId) ?: return
+    override suspend fun setCurrentUser(userId: UUID): Boolean {
+        val server = getCurrentServer() ?: return false
+        val user = database.getUser(userId) ?: return false
+        if (user.serverId != server.id) return false
         val isSwitchingUser = jellyfinApi.userId != null && jellyfinApi.userId != user.id
 
         if (isSwitchingUser) {
@@ -349,6 +352,7 @@ class SetupRepositoryImpl(
         if (isSwitchingUser) {
             jellyfinApi.notifySessionChanged()
         }
+        return true
     }
 
     override suspend fun setCurrentAddress(addressId: UUID) {

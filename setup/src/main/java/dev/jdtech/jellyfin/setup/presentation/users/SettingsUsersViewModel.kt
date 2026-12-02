@@ -147,11 +147,14 @@ constructor(
                 }
             val activeServerId = appPreferences.getValue(appPreferences.currentServer)
             if (activeServerId != targetServerId) {
+                if (!setupRepository.setCurrentServer(targetServerId)) return@launch
                 appPreferences.setValue(appPreferences.currentServer, targetServerId)
-                setupRepository.setCurrentServer(targetServerId)
             }
-            setupRepository.setCurrentUser(userId)
-            eventsChannel.send(SettingsUsersEvent.NavigateToHome)
+            if (setupRepository.setCurrentUser(userId)) {
+                eventsChannel.send(SettingsUsersEvent.NavigateToHome)
+            } else {
+                loadUsers(requestedServerId)
+            }
         }
     }
 
@@ -170,8 +173,8 @@ constructor(
                 }
             val activeServerId = appPreferences.getValue(appPreferences.currentServer)
             if (activeServerId != targetServerId) {
+                if (!setupRepository.setCurrentServer(targetServerId)) return@launch
                 appPreferences.setValue(appPreferences.currentServer, targetServerId)
-                setupRepository.setCurrentServer(targetServerId)
             }
             onReady()
         }

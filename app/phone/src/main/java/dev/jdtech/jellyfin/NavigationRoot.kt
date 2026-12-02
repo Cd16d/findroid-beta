@@ -212,11 +212,20 @@ fun NavigationRoot(
         appliedProfilePickerMode.active = showProfilePicker
     }
 
+    val pendingSetupLogin = remember { PendingSetupLogin() }
+    val showPickerMode = hasServers && hasCurrentServer && showProfilePicker
+    if (!setupComplete && !showPickerMode && pendingSetupLogin.openLogin) {
+        setupBackStack.clear()
+        setupBackStack.add(UsersRoute)
+        setupBackStack.add(LoginRoute())
+        pendingSetupLogin.openLogin = false
+    }
+
     // The activity-scoped permission ViewModel is shared by the interstitial and the setup screen.
     val permissionViewModel: PermissionViewModel = hiltViewModel()
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
 
-    if (setupComplete || (hasServers && hasCurrentServer && showProfilePicker)) {
+    if (setupComplete || showPickerMode) {
         // Upgrader interstitial: shown before the home screen until the user decides or
         // dismisses it for this session.
         if (setupComplete && permissionState.showInterstitial) {
@@ -231,6 +240,10 @@ fun NavigationRoot(
                 navigator = navigator,
                 entryDecorators = entryDecorators,
                 onDismissProfilePicker = onDismissProfilePicker,
+                onNavigateToLogin = {
+                    pendingSetupLogin.openLogin = true
+                    onDismissProfilePicker()
+                },
             )
         } else {
             MainNavigation(
@@ -261,12 +274,15 @@ private class AppliedSetupMode(var setupComplete: Boolean)
 
 private class AppliedProfilePickerMode(var active: Boolean)
 
+private class PendingSetupLogin(var openLogin: Boolean = false)
+
 @Composable
 private fun ProfilePickerNavigation(
     backStack: NavBackStack<NavKey>,
     navigator: Navigator,
     entryDecorators: List<NavEntryDecorator<NavKey>>,
     onDismissProfilePicker: () -> Unit,
+    onNavigateToLogin: () -> Unit,
 ) {
     val goBack: () -> Unit = {
         if (backStack.size > 1) {
@@ -282,7 +298,7 @@ private fun ProfilePickerNavigation(
                     onDismissProfilePicker()
                 },
                 onManageClick = dropUnlessResumed { backStack.add(SettingsUsersRoute()) },
-                onNavigateToLogin = { onDismissProfilePicker() },
+                onNavigateToLogin = onNavigateToLogin,
             )
         }
         entry<SettingsUsersRoute> { key ->

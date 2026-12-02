@@ -82,6 +82,15 @@ interface ServerDatabaseDao {
 
     @Query("DELETE FROM users WHERE id = :id") suspend fun deleteUser(id: UUID)
 
+    @Query("UPDATE servers SET currentUserId = NULL WHERE currentUserId = :userId")
+    suspend fun clearServerCurrentUserByUserId(userId: UUID)
+
+    @Transaction
+    suspend fun deleteUserAndClearServer(userId: UUID) {
+        clearServerCurrentUserByUserId(userId)
+        deleteUser(userId)
+    }
+
     @Query("DELETE FROM serverAddresses WHERE id = :id") suspend fun deleteServerAddress(id: UUID)
 
     @Query("UPDATE servers SET currentUserId = :userId WHERE id = :serverId")

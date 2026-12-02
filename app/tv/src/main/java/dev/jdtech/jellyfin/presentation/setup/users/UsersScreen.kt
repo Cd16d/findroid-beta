@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,6 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
@@ -58,8 +62,17 @@ fun UsersScreen(
     viewModel: UsersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(isStartupPicker) { viewModel.loadUsers(includePublicUsers = !isStartupPicker) }
+    DisposableEffect(lifecycleOwner, isStartupPicker, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.loadUsers(includePublicUsers = !isStartupPicker)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -99,7 +112,8 @@ private fun UsersScreenLayout(
         if (totalItems <= 5) {
             totalItems.coerceAtLeast(1)
         } else {
-            ceil(totalItems / 2f).toInt().coerceAtMost(5)
+            val rows = ceil(totalItems / 5f).toInt().coerceAtLeast(1)
+            ceil(totalItems / rows.toFloat()).toInt().coerceAtMost(5)
         }
 
     Box(modifier = Modifier.fillMaxSize().padding(48.dp)) {
