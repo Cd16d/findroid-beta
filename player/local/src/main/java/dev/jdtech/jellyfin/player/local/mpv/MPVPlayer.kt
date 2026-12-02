@@ -49,14 +49,14 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
-import java.util.concurrent.Executors.newSingleThreadExecutor
 import kotlin.math.roundToLong
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import timber.log.Timber
 
-class MPVPlayer(
+class MPVPlayer
+private constructor(
     private val context: Context,
     private val audioAttributes: AudioAttributes = AudioAttributes.DEFAULT,
     private val handleAudioFocus: Boolean = true,
@@ -428,7 +428,6 @@ class MPVPlayer(
     private var isPausedForCache = false
     private var isCoreIdle = true
     private var isSeekInProgress = false
-    private val commandExecutor = newSingleThreadExecutor()
 
     // mpv events
     override fun eventProperty(property: String) {
@@ -662,7 +661,7 @@ class MPVPlayer(
                                 currentPositionMs = seekToMs
                                 isSeekInProgress = true
                                 setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
-                                mpvLib.command(
+                                mpv.command(
                                     arrayOf(
                                         "seek",
                                         "${seekToMs.toDouble().div(C.MILLIS_PER_SECOND)}",
@@ -673,7 +672,7 @@ class MPVPlayer(
                             }
                             isPlayerReady = true
                             val preciseReadySec = runCatching {
-                                mpvLib.getPropertyDouble("time-pos")
+                                mpv.getPropertyDouble("time-pos")
                             }
                                 .getOrNull()
                             if (
@@ -693,24 +692,24 @@ class MPVPlayer(
                                             audioFocusRequest,
                                         )
                                     if (res != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                                        mpvLib.setPropertyBoolean("pause", true)
+                                        mpv.setPropertyBoolean("pause", true)
                                         setPlayerStateAndNotifyIfChanged(
                                             playWhenReady = false,
                                             playWhenReadyChangeReason =
                                                 PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
                                         )
                                     } else {
-                                        mpvLib.setPropertyBoolean("pause", false)
+                                        mpv.setPropertyBoolean("pause", false)
                                     }
                                 } else {
-                                    mpvLib.setPropertyBoolean("pause", false)
+                                    mpv.setPropertyBoolean("pause", false)
                                 }
                             } else {
-                                mpvLib.setPropertyBoolean("pause", true)
+                                mpv.setPropertyBoolean("pause", true)
                             }
                             isSeekInProgress = false
-                            isPausedForCache = mpvLib.getPropertyBoolean("paused-for-cache") == true
-                            isCoreIdle = mpvLib.getPropertyBoolean("core-idle") == true
+                            isPausedForCache = mpv.getPropertyBoolean("paused-for-cache") == true
+                            isCoreIdle = mpv.getPropertyBoolean("core-idle") == true
                             setResizeMode(currentResizeMode)
                             updateBufferingState()
                             for (videoListener in videoListeners) {
@@ -718,15 +717,15 @@ class MPVPlayer(
                             }
                         } else {
                             val preciseSec = runCatching {
-                                mpvLib.getPropertyDouble("time-pos")
+                                mpv.getPropertyDouble("time-pos")
                             }
                                 .getOrNull()
                             if (preciseSec != null && preciseSec.isFinite() && preciseSec >= 0.0) {
                                 currentPositionMs = (preciseSec * C.MILLIS_PER_SECOND).roundToLong()
                             }
                             isSeekInProgress = false
-                            isPausedForCache = mpvLib.getPropertyBoolean("paused-for-cache") == true
-                            isCoreIdle = mpvLib.getPropertyBoolean("core-idle") == true
+                            isPausedForCache = mpv.getPropertyBoolean("paused-for-cache") == true
+                            isCoreIdle = mpv.getPropertyBoolean("core-idle") == true
                             updateBufferingState()
                         }
                     }
@@ -902,8 +901,8 @@ class MPVPlayer(
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 val wasPlaying = isPlaying
-                if (wasPlaying) mpvLib.setPropertyBoolean("pause", false)
-                mpvLib.command(arrayOf("multiply", "volume", "${1f / AUDIO_FOCUS_DUCKING}"))
+                if (wasPlaying) mpv.setPropertyBoolean("pause", false)
+                mpv.command(arrayOf("multiply", "volume", "${1f / AUDIO_FOCUS_DUCKING}"))
             }
         }
     }
@@ -1036,7 +1035,7 @@ class MPVPlayer(
         val moving = mutableListOf<MediaItem>()
         for (i in (safeTo - 1) downTo safeFrom) {
             moving.add(0, internalMediaItems.removeAt(i))
-            mpvLib.command(arrayOf("playlist-remove", i.toString()))
+            mpv.command(arrayOf("playlist-remove", i.toString()))
         }
         val safeNewIndex = newIndex.coerceIn(0, internalMediaItems.size)
         val isAppend = safeNewIndex >= internalMediaItems.size
@@ -1057,7 +1056,7 @@ class MPVPlayer(
                         (safeNewIndex + offset).toString(),
                     )
                 }
-            mpvLib.command(command)
+            mpv.command(command)
         }
         listeners.sendEvent(EVENT_TIMELINE_CHANGED) { listener ->
             listener.onTimelineChanged(
@@ -1088,7 +1087,7 @@ class MPVPlayer(
         val safeTo = toIndex.coerceIn(safeFrom, internalMediaItems.size)
         for (i in (safeTo - 1) downTo safeFrom) {
             internalMediaItems.removeAt(i)
-            mpvLib.command(arrayOf("playlist-remove", i.toString()))
+            mpv.command(arrayOf("playlist-remove", i.toString()))
         }
         listeners.sendEvent(EVENT_TIMELINE_CHANGED) { listener ->
             listener.onTimelineChanged(
@@ -1160,7 +1159,9 @@ class MPVPlayer(
         currentDemuxerCacheDurationMs = null
         initialCommands.clear()
         loadedSubtitlePaths.clear()
-        mpvLib.setPropertyDouble("sub-delay", 0.0)
+        if (!isReleased) {
+            mpv.setPropertyDouble("sub-delay", 0.0)
+        }
     }
 
     /** Prepares the player. */
@@ -1254,9 +1255,9 @@ class MPVPlayer(
                         playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
                     )
                 }
-                mpvLib.setPropertyBoolean("pause", false)
+                mpv.setPropertyBoolean("pause", false)
             } else {
-                mpvLib.setPropertyBoolean("pause", true)
+                mpv.setPropertyBoolean("pause", true)
                 if (currentPlayWhenReady) {
                     setPlayerStateAndNotifyIfChanged(
                         playWhenReady = false,
@@ -1412,7 +1413,7 @@ class MPVPlayer(
             currentCacheTimeMs = null
             currentDemuxerCacheDurationMs = 0L
             setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
-            mpvLib.command(
+            mpv.command(
                 arrayOf(
                     "seek",
                     "${clampedMs.toDouble().div(C.MILLIS_PER_SECOND)}",
@@ -1522,10 +1523,6 @@ class MPVPlayer(
         // Remove the surface callbacks before destroying mpv.
         currentSurfaceView?.holder?.removeCallback(surfaceHolder)
         currentSurfaceView = null
-        try {
-            commandExecutor.shutdownNow()
-            commandExecutor.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {}
         // Pure Java: removes this from the observer list, no libmpv call.
         mpvLib.removeObserver(this)
         // destroy() waits for mpv's core to quit, and a core stuck on a wedged decoder or a dead
@@ -1618,7 +1615,7 @@ class MPVPlayer(
      */
     override fun getCurrentPosition(): Long {
         if (isPlayerReady && !isReleased && playbackState != STATE_BUFFERING) {
-            val preciseSeconds = runCatching { mpvLib.getPropertyDouble("time-pos") }.getOrNull()
+            val preciseSeconds = runCatching { mpv.getPropertyDouble("time-pos") }.getOrNull()
             if (preciseSeconds != null && preciseSeconds.isFinite() && preciseSeconds >= 0.0) {
                 return (preciseSeconds * C.MILLIS_PER_SECOND).roundToLong()
             }
@@ -2054,7 +2051,7 @@ class MPVPlayer(
 
     /** Shifts subtitles by [delayMs] (positive = later, negative = earlier). */
     fun setSubtitleDelayMs(delayMs: Int) {
-        mpvLib.setPropertyDouble("sub-delay", delayMs / 1000.0)
+        mpv.setPropertyDouble("sub-delay", delayMs / 1000.0)
     }
 
     @Volatile private var isDialogueBoostActive = false
@@ -2074,28 +2071,16 @@ class MPVPlayer(
             applyDialogueBoostFilter(currentAudioChannelCount)
         } else {
             appliedDialogueBoostChannelCount = -1
-            commandExecutor.execute {
-                if (isReleased) return@execute
-                try {
-                    mpvLib.command(arrayOf("af", "remove", "@dialogue_boost"))
-                } catch (_: Exception) {}
-            }
+            if (isReleased) return
+            mpv.command(arrayOf("af", "remove", "@dialogue_boost"))
         }
     }
 
     private fun applyDialogueBoostFilter(channelCount: Int) {
-        commandExecutor.execute {
-            if (isReleased || !isDialogueBoostActive) return@execute
-            try {
-                mpvLib.command(arrayOf("af", "remove", "@dialogue_boost"))
-            } catch (_: Exception) {}
-            try {
-                mpvLib.command(arrayOf("af", "add", buildDialogueBoostFilter(channelCount)))
-                appliedDialogueBoostChannelCount = channelCount
-            } catch (e: Exception) {
-                Timber.w(e, "Failed to apply MPV dialogue boost filter")
-            }
-        }
+        if (isReleased || !isDialogueBoostActive) return
+        mpv.command(arrayOf("af", "remove", "@dialogue_boost"))
+        mpv.command(arrayOf("af", "add", buildDialogueBoostFilter(channelCount)))
+        appliedDialogueBoostChannelCount = channelCount
     }
 
     private fun buildDialogueBoostFilter(channelCount: Int): String {
@@ -2128,20 +2113,16 @@ class MPVPlayer(
             Timber.d("Subtitle already added in MPV: $uri")
             return
         }
-        commandExecutor.execute {
-            if (isReleased) return@execute
-            try {
-                mpvLib.command(
-                    arrayOf(
-                        "sub-add",
-                        uri,
-                        if (select) "select" else "auto",
-                        title ?: context.getString(CoreR.string.external),
-                        language ?: "und",
-                    ),
-                )
-            } catch (_: Exception) {}
-        }
+        if (isReleased) return
+        mpv.command(
+            arrayOf(
+                "sub-add",
+                uri,
+                if (select) "select" else "auto",
+                title ?: context.getString(CoreR.string.external),
+                language ?: "und",
+            ),
+        )
     }
 
     companion object {

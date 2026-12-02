@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -341,37 +342,22 @@ constructor(
                     }
 
                     coroutineScope {
-                        var firstSectionError: Exception? = null
-                        val onSectionError: (Exception) -> Unit = { e ->
-                            if (firstSectionError == null) {
-                                firstSectionError = e
-                            }
-                        }
-
                         val suggestionsDeferred =
                             if (needsForegroundSuggestionsFetch) {
                                 async {
-                                    loadSectionOrDefault(null, onSectionError) {
-                                        fetchSuggestions(forceRefresh = true)
-                                    }
+                                    loadSectionResult { fetchSuggestions(forceRefresh = true) }
                                 }
                             } else {
                                 null
                             }
-                        val resumeDeferred = async {
-                            loadSectionOrDefault(null, onSectionError) { fetchResumeItems() }
-                        }
-                        val nextUpDeferred = async {
-                            loadSectionOrDefault(null, onSectionError) { fetchNextUpItems() }
-                        }
-                        val viewsDeferred = async {
-                            loadSectionOrDefault(emptyList(), onSectionError) { fetchViews() }
-                        }
+                        val resumeDeferred = async { loadSectionResult { fetchResumeItems() } }
+                        val nextUpDeferred = async { loadSectionResult { fetchNextUpItems() } }
+                        val viewsDeferred = async { loadSectionResult { fetchViews() } }
 
-                        val fetchedSuggestions = suggestionsDeferred?.await()
-                        val resume = resumeDeferred.await()
-                        val nextUp = nextUpDeferred.await()
-                        val views = viewsDeferred.await()
+                        val suggestionsResult = suggestionsDeferred?.await()
+                        val resumeResult = resumeDeferred.await()
+                        val nextUpResult = nextUpDeferred.await()
+                        val viewsResult = viewsDeferred.await()
 
                         if (targetSession != null && activeSession != targetSession) {
                             Timber.w(
@@ -382,29 +368,78 @@ constructor(
                             return@coroutineScope
                         }
 
-                        val finalSuggestions: HomeItem.Suggestions? =
-                            when {
-                                !suggestionsEnabled -> null
-                                needsForegroundSuggestionsFetch -> fetchedSuggestions
-                                else -> _state.value.suggestionsSection
-                            }
+                        val sectionResults =
+                            listOfNotNull(
+                                suggestionsResult,
+                                resumeResult,
+                                nextUpResult,
+                                viewsResult,
+                            )
+                        val failures = sectionResults.mapNotNull {
+                            it.exceptionOrNull() as? Exception
+                        }
+                        val firstSectionError = failures.firstOrNull()
 
-                        _state.update { current ->
+                        if (failures.any { isConnectivityException(it) }) {
+                            serverConnectionManager.onNetworkRequestFailure()
+                        }
+
+                        val anySucceeded = sectionResults.any { it.isSuccess }
+                        if (!anySucceeded) {
+                            if (showLoadingIndicator) {
+                                Timber.e(firstSectionError, "Failed to load home data")
+                            } else {
+                                // Keep cached Home navigable while surfacing an unobtrusive
+                                // error/retry status in the header
+                                Timber.w(
+                                    firstSectionError,
+                                    "Background SWR refresh failed; keeping cached home state",
+                                )
+                            }
+                            _state.update { it.copy(error = firstSectionError, isLoading = false) }
+                            return@coroutineScope
+                        }
+
+                        val updatedState = _state.updateAndGet { current ->
+                            val resolvedSuggestions: HomeItem.Suggestions? =
+                                when {
+                                    !suggestionsEnabled -> null
+                                    suggestionsResult != null ->
+                                        suggestionsResult.getOrElse {
+                                            current.suggestionsSection
+                                        }
+                                    else -> current.suggestionsSection
+                                }
+                            val resolvedResume = resumeResult.getOrElse { current.resumeSection }
+                            val resolvedNextUp = nextUpResult.getOrElse { current.nextUpSection }
+                            val resolvedViews = viewsResult.getOrElse { current.views }
+
                             current.copy(
                                 suggestionsSection =
-                                    if (current.suggestionsSection == finalSuggestions) {
+                                    if (current.suggestionsSection == resolvedSuggestions) {
                                         current.suggestionsSection
                                     } else {
-                                        finalSuggestions
+                                        resolvedSuggestions
                                     },
                                 resumeSection =
-                                    if (current.resumeSection == resume) current.resumeSection
-                                    else resume,
+                                    if (current.resumeSection == resolvedResume) {
+                                        current.resumeSection
+                                    } else {
+                                        resolvedResume
+                                    },
                                 nextUpSection =
-                                    if (current.nextUpSection == nextUp) current.nextUpSection
-                                    else nextUp,
+                                    if (current.nextUpSection == resolvedNextUp) {
+                                        current.nextUpSection
+                                    } else {
+                                        resolvedNextUp
+                                    },
                                 offlineDownloadsSection = null,
-                                views = if (current.views == views) current.views else views,
+                                views =
+                                    if (current.views == resolvedViews) {
+                                        current.views
+                                    } else {
+                                        resolvedViews
+                                    },
                                 isLoading = false,
                                 isOffline = false,
                                 error = firstSectionError,
@@ -417,11 +452,14 @@ constructor(
                                 userId = user.id,
                                 userName = user.name,
                                 userPrimaryImageTag = user.primaryImageTag,
-                                currentSuggestions = finalSuggestions?.items.orEmpty(),
-                                resumeItems = resume?.homeSection?.items.orEmpty(),
-                                nextUpItems = nextUp?.homeSection?.items.orEmpty(),
+                                currentSuggestions =
+                                    updatedState.suggestionsSection?.items.orEmpty(),
+                                resumeItems =
+                                    updatedState.resumeSection?.homeSection?.items.orEmpty(),
+                                nextUpItems =
+                                    updatedState.nextUpSection?.homeSection?.items.orEmpty(),
                                 views =
-                                    views.map { viewItem ->
+                                    updatedState.views.map { viewItem ->
                                         CachedHomeView(
                                             id = viewItem.view.id.toString(),
                                             name = viewItem.view.name,
@@ -633,19 +671,14 @@ constructor(
             nextUpSection != null ||
             views.isNotEmpty()
 
-    private suspend fun <T> loadSectionOrDefault(
-        default: T,
-        onError: (Exception) -> Unit,
-        load: suspend () -> T,
-    ): T {
+    private suspend fun <T> loadSectionResult(load: suspend () -> T): Result<T> {
         return try {
-            load()
+            Result.success(load())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to load home section")
-            onError(e)
-            default
+            Result.failure(e)
         }
     }
 

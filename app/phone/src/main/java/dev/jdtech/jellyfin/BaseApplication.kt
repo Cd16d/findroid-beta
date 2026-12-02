@@ -29,6 +29,7 @@ import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants
 import dev.jdtech.jellyfin.utils.NetworkPrewarmer
+import dev.jdtech.jellyfin.utils.ReleaseTree
 import dev.jdtech.jellyfin.work.MpvCleanupWorker
 import dev.jdtech.jellyfin.work.SyncWorker
 import javax.inject.Inject
@@ -65,6 +66,8 @@ class BaseApplication : Application(), Configuration.Provider, SingletonImageLoa
 
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
+        } else {
+            Timber.plant(ReleaseTree())
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
