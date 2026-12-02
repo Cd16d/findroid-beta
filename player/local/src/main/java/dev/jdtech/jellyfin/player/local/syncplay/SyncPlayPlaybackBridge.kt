@@ -229,13 +229,11 @@ class SyncPlayPlaybackBridge(
                     }
                     hasReportedBuffering = true
                     hasReportedReadyForCurrentWaiting = false
+                    resetInternalSpeedToNormal()
+                    if (player.isPlaying || player.playWhenReady) {
+                        player.pause()
+                    }
                     val latestPlaylistItemId = latestState.activePlaylistItemId ?: playlistItemId
-                    val isPlayingForReport =
-                        if (awaitingInitialReadyForItem != null) {
-                            currentAnchor?.isPlaying ?: false
-                        } else {
-                            currentAnchor?.isPlaying ?: player.playWhenReady
-                        }
                     val currentPos = safePlayerPositionMs()
                     val reportPosMs =
                         if (currentPos == 0L && (currentAnchor?.positionMs ?: 0L) > 0L) {
@@ -243,18 +241,30 @@ class SyncPlayPlaybackBridge(
                         } else {
                             currentPos
                         }
+                    Timber.d(
+                        "SyncPlay: sending Buffering posMs=%d isPlaying=false playlistItemId=%s groupState=%s",
+                        reportPosMs,
+                        latestPlaylistItemId,
+                        latestState.activeGroup?.state,
+                    )
                     syncPlayManager.requestBuffering(
                         positionMs = reportPosMs,
-                        isPlaying = isPlayingForReport,
+                        isPlaying = false,
                         playlistItemId = latestPlaylistItemId,
                     )
                 }
             }
             Player.STATE_READY -> {
                 bufferingDebounceJob?.cancel()
+                val hadPendingSeekOrReady =
+                    isSkipToSyncSeekInFlight ||
+                        hasReportedBuffering ||
+                        awaitingInitialReadyForItem != null
                 if (isSkipToSyncSeekInFlight) {
                     isSkipToSyncSeekInFlight = false
                     skipSeekTimeoutJob?.cancel()
+                }
+                if (hadPendingSeekOrReady) {
                     lastSyncActionElapsedMs = SystemClock.elapsedRealtime()
                     lastSyncActionGraceMs = POST_SEEK_GRACE_MS
                 }
@@ -343,12 +353,7 @@ class SyncPlayPlaybackBridge(
         resetInternalSpeedToNormal()
 
         if (!pausedForBackgroundInSyncPlay) {
-            val isPlayingForReport =
-                if (awaitingInitialReadyForItem != null) {
-                    currentAnchor?.isPlaying ?: false
-                } else {
-                    currentAnchor?.isPlaying ?: player.playWhenReady
-                }
+            resetInternalSpeedToNormal()
             player.pause()
             val playlistItemId = state.activePlaylistItemId
             if (playlistItemId != null) {
@@ -357,10 +362,15 @@ class SyncPlayPlaybackBridge(
                 lastSyncActionElapsedMs = SystemClock.elapsedRealtime()
                 lastSyncActionGraceMs = POST_SEEK_GRACE_MS
                 val reportPosMs = positionMs.coerceAtLeast(0L)
+                Timber.d(
+                    "SyncPlay: sending Buffering (stream reload) posMs=%d isPlaying=false playlistItemId=%s",
+                    reportPosMs,
+                    playlistItemId,
+                )
                 scope.launch {
                     syncPlayManager.requestBuffering(
                         positionMs = reportPosMs,
-                        isPlaying = isPlayingForReport,
+                        isPlaying = false,
                         playlistItemId = playlistItemId,
                     )
                 }
@@ -409,6 +419,8 @@ class SyncPlayPlaybackBridge(
         if (!state.isActive) return player.playWhenReady
         return !pausedForBackgroundInSyncPlay &&
             !isLocalStreamReloading &&
+            awaitingInitialReadyForItem == null &&
+            !hasReportedBuffering &&
             currentAnchor?.isPlaying == true &&
             state.activeGroup?.state == GroupStateType.PLAYING
     }
@@ -649,12 +661,10 @@ class SyncPlayPlaybackBridge(
                         player.currentMediaItem?.mediaId != media.itemId.toString()
                 ) {
                     val livePosMs = media.computeLivePositionMs(timeSync.nowPlaybackServerUtcMs())
-                    val autoPlay =
-                        media.isGroupPlaying &&
-                            newGroupState == GroupStateType.PLAYING &&
-                            !pausedForBackgroundInSyncPlay
                     awaitingInitialReadyForItem = media.playlistItemId
-                    callbacks.loadSyncPlayMediaItem(media.itemId, livePosMs, autoPlay)
+                    // Keep newly loaded media paused until Ready -> SendCommand(UNPAUSE)
+                    // delivers the authoritative synchronized group anchor.
+                    callbacks.loadSyncPlayMediaItem(media.itemId, livePosMs, autoPlay = false)
                 } else {
                     awaitingInitialReadyForItem = media.playlistItemId
                     if (player.playbackState == Player.STATE_READY) {
@@ -703,6 +713,15 @@ class SyncPlayPlaybackBridge(
         ) {
             lastObservedWaitingSeq = state.waitingStateSeq
             hasReportedReadyForCurrentWaiting = false
+            resetInternalSpeedToNormal()
+            if (
+                !pausedForBackgroundInSyncPlay &&
+                    !isLocalStreamReloading &&
+                    (player.isPlaying || player.playWhenReady)
+            ) {
+                Timber.d("SyncPlay: pausing local player while group enters WAITING")
+                player.pause()
+            }
             if (
                 player.playbackState == Player.STATE_READY &&
                     !isLocalStreamReloading &&
@@ -808,10 +827,11 @@ class SyncPlayPlaybackBridge(
                 reportReadyIfNeeded(syncPlayManager.state.value)
             }
         } else {
+            // Keep newly loaded item paused until Ready -> SendCommand(UNPAUSE) aligns start.
             callbacks.loadSyncPlayMediaItem(
                 itemId = anchor.itemId,
                 startPositionMs = targetPosMs,
-                autoPlay = shouldPlay,
+                autoPlay = false,
             )
         }
     }
@@ -860,8 +880,21 @@ class SyncPlayPlaybackBridge(
         reloadResumeFallbackJob?.cancel()
         resetInternalSpeedToNormal()
 
+        Timber.d(
+            "SyncPlay: SendCommand type=%s delayMs=%d targetPosMs=%s currentPosMs=%d",
+            command.command,
+            delayMs,
+            basePosMs,
+            currentPosMs,
+        )
+
         when (command.command) {
             SendCommandType.UNPAUSE -> {
+                hasReportedBuffering = false
+                hasReportedReadyForCurrentWaiting = false
+                if (awaitingInitialReadyForItem == command.playlistItemId) {
+                    awaitingInitialReadyForItem = null
+                }
                 val anchorPosMs = basePosMs ?: currentPosMs
                 currentAnchor =
                     SyncPlayPlaybackAnchor(
@@ -1012,6 +1045,9 @@ class SyncPlayPlaybackBridge(
             }
             SendCommandType.STOP -> {
                 currentAnchor = null
+                hasReportedBuffering = false
+                hasReportedReadyForCurrentWaiting = false
+                awaitingInitialReadyForItem = null
                 lastSyncActionElapsedMs = nowElapsed
                 player.pause()
             }
@@ -1374,17 +1410,25 @@ class SyncPlayPlaybackBridge(
         if (!needsReady) return
 
         val isInitialReady = awaitingInitialReadyForItem == playlistItemId
+        val wasBuffering = hasReportedBuffering
         hasReportedBuffering = false
         if (isInitialReady) {
             awaitingInitialReadyForItem = null
         }
         hasReportedReadyForCurrentWaiting = true
 
+        if ((isWaiting || wasBuffering) && (player.isPlaying || player.playWhenReady)) {
+            resetInternalSpeedToNormal()
+            player.pause()
+        }
+
+        // Report paused while waiting, buffering, or locally paused so Jellyfin's
+        // WaitingGroupState broadcasts Unpause to AllGroup instead of AllExceptCurrentSession.
         val isPlayingForReport =
-            if (isInitialReady) {
-                currentAnchor?.isPlaying ?: false
+            if (isWaiting || wasBuffering || !player.isPlaying) {
+                false
             } else {
-                currentAnchor?.isPlaying ?: player.playWhenReady
+                true
             }
         val rawPosMs = safePlayerPositionMs()
         val anchor = currentAnchor
@@ -1399,6 +1443,15 @@ class SyncPlayPlaybackBridge(
             } else {
                 rawPosMs
             }
+        Timber.d(
+            "SyncPlay: sending Ready posMs=%d isPlaying=%b isWaiting=%b isInitialReady=%b wasBuffering=%b playlistItemId=%s",
+            posMs,
+            isPlayingForReport,
+            isWaiting,
+            isInitialReady,
+            wasBuffering,
+            playlistItemId,
+        )
         scope.launch {
             syncPlayManager.requestReady(
                 positionMs = posMs,
@@ -1515,7 +1568,7 @@ class SyncPlayPlaybackBridge(
         private const val SCHEDULE_MAX_UNPAUSE_DELAY_MS = 10_000L
         private const val SCHEDULE_MAX_PAUSE_DELAY_MS = 1_000L
         private const val STALE_COMMAND_TOLERANCE_MS = 50L
-        private const val PRE_UNPAUSE_SEEK_TOLERANCE_MS = 40L
+        private const val PRE_UNPAUSE_SEEK_TOLERANCE_MS = 250L
         private const val LATE_COMMAND_SEEK_TOLERANCE_MS = 250L
         private const val TRANSCODE_COMMAND_SEEK_TOLERANCE_MS = 1_500L
         private const val DIRECT_PLAY_SEEK_NOOP_TOLERANCE_MS = 150L

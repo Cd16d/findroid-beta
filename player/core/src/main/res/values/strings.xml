@@ -236,8 +236,8 @@
     <string name="syncplay_now_playing">Now playing</string>
     <string name="syncplay_open_player">Open player</string>
     <string name="syncplay_extra_time_offset_title">Extra time offset</string>
-    <string name="syncplay_extra_time_offset_step_minus">-10 ms</string>
-    <string name="syncplay_extra_time_offset_step_plus">+10 ms</string>
+    <string name="syncplay_extra_time_offset_step_minus">-5 ms</string>
+    <string name="syncplay_extra_time_offset_step_plus">+5 ms</string>
     <string name="syncplay_extra_time_offset_decrease">Decrease extra time offset</string>
     <string name="syncplay_extra_time_offset_increase">Increase extra time offset</string>
     <string name="syncplay_extra_time_offset_format">%1$+d ms</string>

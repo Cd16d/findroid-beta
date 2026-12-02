@@ -409,4 +409,159 @@ class SyncPlayPlaybackBridgeTest {
 
             coVerify(exactly = 1) { syncPlayManager.requestUnpause() }
         }
+
+    @Test
+    fun `initial attach keeps shouldBePlaying false and sends Ready with isPlaying false until UNPAUSE`() =
+        runTest {
+            playbackState = Player.STATE_BUFFERING
+            val bridge =
+                SyncPlayPlaybackBridge(
+                    player = player,
+                    syncPlayManager = syncPlayManager,
+                    timeSync = timeSync,
+                    scope = backgroundScope,
+                    callbacks = callbacks,
+                )
+            bridge.start()
+            runCurrent()
+
+            bridge.prepareForGroupItemAttach(itemId)
+            assertFalse(bridge.shouldBePlaying())
+
+            playbackState = Player.STATE_READY
+            bridge.onPlaybackStateChanged(Player.STATE_READY)
+            runCurrent()
+
+            coVerify(exactly = 1) {
+                syncPlayManager.requestReady(
+                    positionMs = playerPositionMs,
+                    isPlaying = false,
+                    playlistItemId = playlistItemId,
+                )
+            }
+
+            val serverNowMs = 1_700_000_000_000L + monoClockMs
+            val unpauseCmd =
+                mockk<SendCommand>(relaxed = true) {
+                    every { groupId } returns this@SyncPlayPlaybackBridgeTest.groupId
+                    every { playlistItemId } returns this@SyncPlayPlaybackBridgeTest.playlistItemId
+                    every { command } returns SendCommandType.UNPAUSE
+                    every { emittedAt } returns serverNowMs.toSdkDateTime()
+                    every { `when` } returns (serverNowMs + 200L).toSdkDateTime()
+                    every { positionTicks } returns 10_000L * 10_000L
+                }
+            commandsFlow.tryEmit(SyncPlayCommandEnvelope(unpauseCmd))
+            runCurrent()
+
+            monoClockMs += 250L
+            advanceTimeBy(250L)
+            runCurrent()
+
+            assertTrue(playerPlaying)
+            assertTrue(bridge.shouldBePlaying())
+        }
+
+    @Test
+    fun `entering WAITING and buffering debounce pause player and send isPlaying false`() =
+        runTest {
+            playerPlaying = true
+            val bridge =
+                SyncPlayPlaybackBridge(
+                    player = player,
+                    syncPlayManager = syncPlayManager,
+                    timeSync = timeSync,
+                    scope = backgroundScope,
+                    callbacks = callbacks,
+                )
+            bridge.start()
+            runCurrent()
+
+            syncPlayState.value =
+                syncPlayState.value.copy(
+                    activeGroup =
+                        syncPlayState.value.activeGroup!!.copy(state = GroupStateType.WAITING),
+                    waitingStateSeq = 1L,
+                )
+            runCurrent()
+
+            assertFalse(playerPlaying)
+            coVerify(atLeast = 1) {
+                syncPlayManager.requestReady(
+                    positionMs = playerPositionMs,
+                    isPlaying = false,
+                    playlistItemId = playlistItemId,
+                )
+            }
+
+            syncPlayState.value =
+                syncPlayState.value.copy(
+                    activeGroup =
+                        syncPlayState.value.activeGroup!!.copy(state = GroupStateType.PLAYING),
+                )
+            playerPlaying = true
+            runCurrent()
+
+            playbackState = Player.STATE_BUFFERING
+            bridge.onPlaybackStateChanged(Player.STATE_BUFFERING)
+            monoClockMs += 500L
+            advanceTimeBy(500L)
+            runCurrent()
+
+            assertFalse(playerPlaying)
+            assertFalse(bridge.shouldBePlaying())
+            coVerify(exactly = 1) {
+                syncPlayManager.requestBuffering(
+                    positionMs = playerPositionMs,
+                    isPlaying = false,
+                    playlistItemId = playlistItemId,
+                )
+            }
+
+            playbackState = Player.STATE_READY
+            bridge.onPlaybackStateChanged(Player.STATE_READY)
+            runCurrent()
+
+            coVerify(exactly = 2) {
+                syncPlayManager.requestReady(
+                    positionMs = playerPositionMs,
+                    isPlaying = false,
+                    playlistItemId = playlistItemId,
+                )
+            }
+        }
+
+    @Test
+    fun `pre-unpause tolerance skips seek when drift is below 250ms`() = runTest {
+        playerPositionMs = 10_150L
+        val bridge =
+            SyncPlayPlaybackBridge(
+                player = player,
+                syncPlayManager = syncPlayManager,
+                timeSync = timeSync,
+                scope = backgroundScope,
+                callbacks = callbacks,
+            )
+        bridge.start()
+        runCurrent()
+
+        val serverNowMs = 1_700_000_000_000L + monoClockMs
+        val unpauseCmd =
+            mockk<SendCommand>(relaxed = true) {
+                every { groupId } returns this@SyncPlayPlaybackBridgeTest.groupId
+                every { playlistItemId } returns this@SyncPlayPlaybackBridgeTest.playlistItemId
+                every { command } returns SendCommandType.UNPAUSE
+                every { emittedAt } returns serverNowMs.toSdkDateTime()
+                every { `when` } returns (serverNowMs + 500L).toSdkDateTime()
+                every { positionTicks } returns 10_000L * 10_000L
+            }
+        commandsFlow.tryEmit(SyncPlayCommandEnvelope(unpauseCmd))
+        runCurrent()
+
+        monoClockMs += 550L
+        advanceTimeBy(550L)
+        runCurrent()
+
+        verify(exactly = 0) { player.seekTo(any<Long>()) }
+        assertTrue(playerPlaying)
+    }
 }

@@ -502,8 +502,8 @@ private fun TvSyncPlayActiveContent(
                         title = stringResource(PlayerR.string.syncplay_extra_time_offset_title),
                         valueText = offsetText,
                         showReset = offsetMs != 0L,
-                        onDecrement = { onExtraTimeOffsetChange(offsetMs - 10L) },
-                        onIncrement = { onExtraTimeOffsetChange(offsetMs + 10L) },
+                        onDecrement = { onExtraTimeOffsetChange(offsetMs - 5L) },
+                        onIncrement = { onExtraTimeOffsetChange(offsetMs + 5L) },
                         onReset = { onExtraTimeOffsetChange(0L) },
                     )
                 }

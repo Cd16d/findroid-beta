@@ -701,8 +701,8 @@ private fun CenteredOffsetSliderSectionPreview() {
                         stringResource(PlayerR.string.syncplay_extra_time_offset_format, -120L),
                     minValueMs = -1000L,
                     maxValueMs = 1000L,
-                    sliderSnapStepMs = 10L,
-                    buttonStepMs = 10L,
+                    sliderSnapStepMs = 5L,
+                    buttonStepMs = 5L,
                     minusStepLabel =
                         stringResource(PlayerR.string.syncplay_extra_time_offset_step_minus),
                     plusStepLabel =

@@ -125,21 +125,35 @@ class SyncPlayQueueManagerTest {
             SyncPlayActiveGroupMedia(
                 itemId = UUID.randomUUID(),
                 playlistItemId = UUID.randomUUID(),
+                groupPositionMs = 10_000L,
+                anchorServerUtcMs = 1_000L,
                 isGroupPlaying = true,
             )
 
         val waiting =
             queueManager.applyGroupStateToActiveMedia(
-                groupState = GroupStateType.PAUSED,
+                groupState = GroupStateType.WAITING,
                 currentMedia = media,
-                nowServerMs = 1_000L,
+                nowServerMs = 3_000L,
             )
         assertFalse(waiting!!.isGroupPlaying)
+        assertEquals(12_000L, waiting.groupPositionMs)
+        assertEquals(3_000L, waiting.anchorServerUtcMs)
+        assertEquals(12_000L, waiting.computeLivePositionMs(nowServerUtcMs = 8_000L))
+
+        val paused =
+            queueManager.applyGroupStateToActiveMedia(
+                groupState = GroupStateType.PAUSED,
+                currentMedia = media,
+                nowServerMs = 1_500L,
+            )
+        assertFalse(paused!!.isGroupPlaying)
+        assertEquals(10_500L, paused.groupPositionMs)
 
         val playing =
             queueManager.applyGroupStateToActiveMedia(
                 groupState = GroupStateType.PLAYING,
-                currentMedia = waiting,
+                currentMedia = paused,
                 nowServerMs = 2_000L,
             )
         assertTrue(playing!!.isGroupPlaying)

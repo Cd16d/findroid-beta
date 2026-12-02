@@ -126,7 +126,8 @@ constructor(
     ): SyncPlayActiveGroupMedia? {
         return when (groupState) {
             GroupStateType.IDLE -> null
-            GroupStateType.PAUSED ->
+            GroupStateType.PAUSED,
+            GroupStateType.WAITING ->
                 currentMedia?.let { media ->
                     media.copy(
                         groupPositionMs = media.computeLivePositionMs(nowServerMs),
@@ -135,7 +136,6 @@ constructor(
                     )
                 }
             GroupStateType.PLAYING -> currentMedia?.copy(isGroupPlaying = true)
-            GroupStateType.WAITING -> currentMedia
         }
     }
 
