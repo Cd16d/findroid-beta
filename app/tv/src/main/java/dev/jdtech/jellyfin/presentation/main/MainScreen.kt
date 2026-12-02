@@ -17,9 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -44,6 +46,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
@@ -56,11 +63,19 @@ import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyUser
 import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconnected
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorReconnecting
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveDefaultSyncPlayGroupName
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.components.ClockText
 import dev.jdtech.jellyfin.presentation.components.LoadingIndicator
 import dev.jdtech.jellyfin.presentation.components.ProfileButton
 import dev.jdtech.jellyfin.presentation.film.HomeScreen
 import dev.jdtech.jellyfin.presentation.film.MediaScreen
+import dev.jdtech.jellyfin.presentation.player.components.TvSyncPlayDialog
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
@@ -98,12 +113,40 @@ fun MainScreen(
         return
     }
 
-    val delegatedUiState by mainViewModel.uiState.collectAsState()
+    val delegatedUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
+    val syncPlayUsername by syncPlayViewModel.currentUsername.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { mainViewModel.loadServerAndUser() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, syncPlayViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                syncPlayViewModel.onAppForegrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        mainViewModel.loadServerAndUser()
+        syncPlayViewModel.refreshAccess()
+    }
+
+    val defaultGroupName = resolveDefaultSyncPlayGroupName(syncPlayUsername)
 
     MainScreenLayout(
         uiState = delegatedUiState,
+        syncPlayState = syncPlayState,
+        defaultSyncPlayGroupName = defaultGroupName,
+        onRefreshSyncPlay = syncPlayViewModel::refreshGroups,
+        onCreateSyncPlayGroup = syncPlayViewModel::createGroup,
+        onJoinSyncPlayGroup = syncPlayViewModel::joinGroup,
+        onLeaveSyncPlayGroup = syncPlayViewModel::leaveGroup,
+        onRejoinSyncPlayStream = syncPlayViewModel::rejoinActiveStream,
+        onReconnectSyncPlay = syncPlayViewModel::reconnectNow,
         navigateToSettings = navigateToSettings,
         navigateToLibrary = navigateToLibrary,
         navigateToMovie = navigateToMovie,
@@ -125,10 +168,19 @@ private fun MainScreenLayout(
     navigateToMovie: (itemId: UUID) -> Unit,
     navigateToShow: (itemId: UUID) -> Unit,
     navigateToPlayer: (itemId: UUID, itemKind: BaseItemKind) -> Unit,
+    syncPlayState: SyncPlayState = SyncPlayState(),
+    defaultSyncPlayGroupName: String = "",
+    onRefreshSyncPlay: () -> Unit = {},
+    onCreateSyncPlayGroup: (String) -> Unit = {},
+    onJoinSyncPlayGroup: (UUID) -> Unit = {},
+    onLeaveSyncPlayGroup: () -> Unit = {},
+    onRejoinSyncPlayStream: () -> Unit = {},
+    onReconnectSyncPlay: () -> Unit = {},
 ) {
     var activeTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var isHomeScrolled by rememberSaveable { mutableStateOf(false) }
     var hasRequestedAppInitialFocus by rememberSaveable { mutableStateOf(false) }
+    var showSyncPlayDialog by remember { mutableStateOf(false) }
     val isHeaderVisible = activeTabIndex != 0 || !isHomeScrolled
 
     val homeTabFocusRequester = remember { FocusRequester() }
@@ -310,6 +362,69 @@ private fun MainScreenLayout(
                         }
                     }
                 }
+                if (syncPlayState.canJoinGroup) {
+                    val isSyncPlayReconnecting = syncPlayState.isIndicatorReconnecting
+                    val isSyncPlayDisconnected = syncPlayState.isIndicatorDisconnected
+                    val isSyncPlayPlaying = syncPlayState.isIndicatorPlaying
+                    Box(
+                        modifier =
+                            Modifier.size(40.dp).focusProperties {
+                                down =
+                                    if (activeTabIndex == 0) homeContentFocusRequester
+                                    else librariesContentFocusRequester
+                            },
+                    ) {
+                        IconButton(
+                            onClick = { showSyncPlayDialog = true },
+                            scale = IconButtonDefaults.scale(focusedScale = 1.15f),
+                            colors =
+                                IconButtonDefaults.colors(
+                                    containerColor =
+                                        if (syncPlayState.isActive) {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        } else {
+                                            Color.White.copy(alpha = 0.08f)
+                                        },
+                                    focusedContainerColor = Color.White,
+                                    contentColor = Color.White,
+                                    focusedContentColor = Color.Black,
+                                ),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            if (isSyncPlayReconnecting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(id = CoreR.drawable.ic_syncplay),
+                                    contentDescription =
+                                        stringResource(PlayerR.string.syncplay_title),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (isSyncPlayDisconnected || isSyncPlayPlaying) {
+                            val dotColor =
+                                if (isSyncPlayDisconnected) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            Box(
+                                modifier =
+                                    Modifier.align(Alignment.TopEnd)
+                                        .padding(1.dp)
+                                        .size(11.dp)
+                                        .background(Color(0xFF0D0D10), CircleShape)
+                                        .padding(1.5.dp)
+                                        .background(dotColor, CircleShape),
+                            )
+                        }
+                    }
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -340,6 +455,20 @@ private fun MainScreenLayout(
                     )
                 }
             }
+        }
+
+        if (showSyncPlayDialog) {
+            TvSyncPlayDialog(
+                state = syncPlayState,
+                defaultGroupName = defaultSyncPlayGroupName,
+                onDismiss = { showSyncPlayDialog = false },
+                onRefresh = onRefreshSyncPlay,
+                onCreateGroup = onCreateSyncPlayGroup,
+                onJoinGroup = onJoinSyncPlayGroup,
+                onLeaveGroup = onLeaveSyncPlayGroup,
+                onRejoinStream = onRejoinSyncPlayStream,
+                onReconnect = onReconnectSyncPlay,
+            )
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
+import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import dev.jdtech.jellyfin.setup.R as SetupR
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,8 +39,21 @@ fun ServerBottomSheet(
     onDismissRequest: () -> Unit,
     sheetState: SheetState,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState) {
-        Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium)) {
+    val safePadding = rememberBottomSheetSafePadding()
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    ) {
+        Column(
+            modifier =
+                Modifier.padding(
+                    start = safePadding.start,
+                    end = safePadding.end,
+                    bottom = safePadding.bottom,
+                ),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium),
+        ) {
             ServerItem(
                 name = name,
                 address = address,

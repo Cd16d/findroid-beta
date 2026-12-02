@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
 import dev.jdtech.jellyfin.PlayerActivity
@@ -53,6 +54,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.isDownloaded
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.presentation.download.components.DownloadedBadge
 import dev.jdtech.jellyfin.presentation.download.components.DownloadingBadge
 import dev.jdtech.jellyfin.presentation.film.components.Direction
@@ -87,6 +89,8 @@ fun SeasonScreen(
 
     val castSessionViewModel: CastSessionViewModel = hiltViewModel()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(true) { viewModel.loadSeason(seasonId = seasonId) }
 
@@ -109,6 +113,24 @@ fun SeasonScreen(
                             BaseItemKind.SEASON.serialName,
                             action.startFromBeginning,
                         )
+                    } else if (syncPlayState.isActive && state.episodes.isNotEmpty()) {
+                        val playableEpisodes =
+                            state.episodes
+                                .filter { !it.missing && it.canPlay }
+                                .ifEmpty { state.episodes }
+                        val targetEpisode =
+                            playableEpisodes.firstOrNull { !it.played } ?: playableEpisodes.first()
+                        syncPlayViewModel.startPlaybackFromTicks(
+                            itemId = targetEpisode.id,
+                            playbackPositionTicks = targetEpisode.playbackPositionTicks,
+                            startFromBeginning = action.startFromBeginning,
+                            preloadedEpisodeIds = playableEpisodes.map { it.id },
+                        )
+                        val intent = Intent(context, PlayerActivity::class.java)
+                        intent.putExtra("itemId", targetEpisode.id.toString())
+                        intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)
+                        intent.putExtra("startFromBeginning", action.startFromBeginning)
+                        context.startActivity(intent)
                     } else {
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", seasonId.toString())
@@ -252,7 +274,11 @@ private fun SeasonScreenLayout(
             val extraInfo =
                 when {
                     downloadedPart.isNotEmpty() && queuePart.isNotEmpty() ->
-                        "$downloadedPart • $queuePart"
+                        stringResource(
+                            CoreR.string.season_download_progress_format,
+                            downloadedPart,
+                            queuePart,
+                        )
                     downloadedPart.isNotEmpty() -> downloadedPart
                     queuePart.isNotEmpty() -> queuePart
                     else -> null

@@ -34,6 +34,7 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.ListenerSet
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.Util
+import dev.jdtech.jellyfin.player.core.R as CoreR
 import dev.jdtech.jellyfin.player.local.BuildConfig
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvAo
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvHwdec
@@ -48,6 +49,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.math.roundToLong
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -283,6 +285,7 @@ private constructor(
         mpvLib.setOptionString("save-position-on-quit", "no")
         mpvLib.setOptionString("ytdl", "no")
         mpvLib.setOptionString("audio-set-media-role", "yes")
+        mpvLib.setOptionString("pause", "yes")
 
         mpvLib.init()
 
@@ -293,6 +296,7 @@ private constructor(
         arrayOf(
                 Property("track-list", MpvFormat.MPV_FORMAT_STRING),
                 Property("paused-for-cache", MpvFormat.MPV_FORMAT_FLAG),
+                Property("core-idle", MpvFormat.MPV_FORMAT_FLAG),
                 Property("eof-reached", MpvFormat.MPV_FORMAT_FLAG),
                 Property("seekable", MpvFormat.MPV_FORMAT_FLAG),
                 Property("time-pos", MpvFormat.MPV_FORMAT_INT64),
@@ -416,10 +420,15 @@ private constructor(
     private val loadedSubtitlePaths = Collections.synchronizedSet(mutableSetOf<String>())
     private var initialIndex: Int = 0
     private var initialSeekTo: Long = 0L
+    private var initialSeekExact: Boolean = false
+    @Volatile private var useExactInitialSeek: Boolean = false
     private var oldMediaItem: MediaItem? = null
     private var currentResizeMode: PlayerResizeMode = PlayerResizeMode.FIT
     private var playerError: PlaybackException? = null
     private var isEofHandled = false
+    private var isPausedForCache = false
+    private var isCoreIdle = true
+    private var isSeekInProgress = false
 
     // mpv events
     override fun eventProperty(property: String) {
@@ -475,13 +484,12 @@ private constructor(
                         }
                     }
                     "paused-for-cache" -> {
-                        if (isPlayerReady) {
-                            if (value) {
-                                setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
-                            } else {
-                                setPlayerStateAndNotifyIfChanged(playbackState = STATE_READY)
-                            }
-                        }
+                        isPausedForCache = value
+                        updateBufferingState()
+                    }
+                    "core-idle" -> {
+                        isCoreIdle = value
+                        updateBufferingState()
                     }
                     "seekable" -> isSeekable = value
                 }
@@ -629,6 +637,7 @@ private constructor(
                         checkAndUpdateVideoSize()
                     }
                     MpvEvent.MPV_EVENT_SEEK -> {
+                        isSeekInProgress = true
                         currentCacheTimeMs = null
                         currentDemuxerCacheDurationMs = 0L
                         setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
@@ -642,18 +651,39 @@ private constructor(
                         if (!isPlayerReady) {
                             if (initialSeekTo > 0L) {
                                 val seekToMs = initialSeekTo
+                                val seekFlags =
+                                    if (initialSeekExact || useExactInitialSeek) {
+                                        "absolute+exact"
+                                    } else {
+                                        "absolute"
+                                    }
                                 initialSeekTo = 0L
+                                initialSeekExact = false
                                 currentPositionMs = seekToMs
+                                isSeekInProgress = true
+                                setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
                                 mpv.command(
                                     arrayOf(
                                         "seek",
                                         "${seekToMs.toDouble().div(C.MILLIS_PER_SECOND)}",
-                                        "absolute",
+                                        seekFlags,
                                     ),
                                 )
                                 return@post
                             }
                             isPlayerReady = true
+                            val preciseReadySec = runCatching {
+                                mpv.getPropertyDouble("time-pos")
+                            }
+                                .getOrNull()
+                            if (
+                                preciseReadySec != null &&
+                                    preciseReadySec.isFinite() &&
+                                    preciseReadySec >= 0.0
+                            ) {
+                                currentPositionMs =
+                                    (preciseReadySec * C.MILLIS_PER_SECOND).roundToLong()
+                            }
                             if (playWhenReady) {
                                 Timber.d("Starting playback...")
                                 if (handleAudioFocus) {
@@ -664,30 +694,40 @@ private constructor(
                                         )
                                     if (res != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                                         mpv.setPropertyBoolean("pause", true)
+                                        setPlayerStateAndNotifyIfChanged(
+                                            playWhenReady = false,
+                                            playWhenReadyChangeReason =
+                                                PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
+                                        )
                                     } else {
                                         mpv.setPropertyBoolean("pause", false)
                                     }
                                 } else {
                                     mpv.setPropertyBoolean("pause", false)
                                 }
+                            } else {
+                                mpv.setPropertyBoolean("pause", true)
                             }
-                            val isPausedForCache =
-                                mpv.getPropertyBoolean("paused-for-cache") == true
+                            isSeekInProgress = false
+                            isPausedForCache = mpv.getPropertyBoolean("paused-for-cache") == true
+                            isCoreIdle = mpv.getPropertyBoolean("core-idle") == true
                             setResizeMode(currentResizeMode)
-                            setPlayerStateAndNotifyIfChanged(
-                                playbackState =
-                                    if (isPausedForCache) STATE_BUFFERING else STATE_READY,
-                            )
+                            updateBufferingState()
                             for (videoListener in videoListeners) {
                                 videoListener.onRenderedFirstFrame()
                             }
                         } else {
-                            val isPausedForCache =
-                                mpv.getPropertyBoolean("paused-for-cache") == true
-                            setPlayerStateAndNotifyIfChanged(
-                                playbackState =
-                                    if (isPausedForCache) STATE_BUFFERING else STATE_READY,
-                            )
+                            val preciseSec = runCatching {
+                                mpv.getPropertyDouble("time-pos")
+                            }
+                                .getOrNull()
+                            if (preciseSec != null && preciseSec.isFinite() && preciseSec >= 0.0) {
+                                currentPositionMs = (preciseSec * C.MILLIS_PER_SECOND).roundToLong()
+                            }
+                            isSeekInProgress = false
+                            isPausedForCache = mpv.getPropertyBoolean("paused-for-cache") == true
+                            isCoreIdle = mpv.getPropertyBoolean("core-idle") == true
+                            updateBufferingState()
                         }
                     }
                     else -> Unit
@@ -721,6 +761,22 @@ private constructor(
             }
         }
         listeners.flushEvents()
+    }
+
+    private fun updateBufferingState() {
+        if (
+            !isPlayerReady ||
+                isEofHandled ||
+                playbackState == STATE_IDLE ||
+                playbackState == STATE_ENDED
+        ) {
+            return
+        }
+        val shouldBuffer =
+            isSeekInProgress || isPausedForCache || (currentPlayWhenReady && isCoreIdle)
+        setPlayerStateAndNotifyIfChanged(
+            playbackState = if (shouldBuffer) STATE_BUFFERING else STATE_READY,
+        )
     }
 
     /**
@@ -1090,6 +1146,10 @@ private constructor(
         isPlayerReady = false
         isSeekable = false
         isEofHandled = false
+        isPausedForCache = false
+        isCoreIdle = true
+        isSeekInProgress = false
+        initialSeekExact = false
         playerError = null
         playbackState = STATE_IDLE
         currentPositionMs = null
@@ -1108,6 +1168,9 @@ private constructor(
     /** Prepares the player. */
     override fun prepare() {
         playerError = null
+        if (internalMediaItems.isNotEmpty()) {
+            setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
+        }
         internalMediaItems.forEachIndexed { index, mediaItem ->
             mpv.command(
                 arrayOf(
@@ -1164,23 +1227,58 @@ private constructor(
      * @see Player.Listener.onPlayWhenReadyChanged
      */
     override fun setPlayWhenReady(playWhenReady: Boolean) {
-        if (currentPlayWhenReady != playWhenReady) {
-            setPlayerStateAndNotifyIfChanged(
-                playWhenReady = playWhenReady,
-                playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
-            )
+        if (!playWhenReady) {
+            if (currentPlayWhenReady != false) {
+                setPlayerStateAndNotifyIfChanged(
+                    playWhenReady = false,
+                    playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
+                )
+            }
             if (isPlayerReady) {
-                // Request audio focus when starting playback
-                if (handleAudioFocus && playWhenReady) {
-                    val res = AudioManagerCompat.requestAudioFocus(audioManager, audioFocusRequest)
-                    if (res != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                        mpv.setPropertyBoolean("pause", true)
-                    } else {
-                        mpv.setPropertyBoolean("pause", false)
-                    }
+                mpv.setPropertyBoolean("pause", true)
+                updateBufferingState()
+            }
+            return
+        }
+
+        if (isPlayerReady) {
+            val focusGranted =
+                if (handleAudioFocus) {
+                    AudioManagerCompat.requestAudioFocus(audioManager, audioFocusRequest) ==
+                        AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                 } else {
-                    mpv.setPropertyBoolean("pause", !playWhenReady)
+                    true
                 }
+            if (focusGranted) {
+                if (!currentPlayWhenReady) {
+                    setPlayerStateAndNotifyIfChanged(
+                        playWhenReady = true,
+                        playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
+                    )
+                }
+                mpv.setPropertyBoolean("pause", false)
+            } else {
+                mpv.setPropertyBoolean("pause", true)
+                if (currentPlayWhenReady) {
+                    setPlayerStateAndNotifyIfChanged(
+                        playWhenReady = false,
+                        playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
+                    )
+                }
+            }
+        } else {
+            val nextState =
+                if (internalMediaItems.isNotEmpty() && playbackState == STATE_IDLE) {
+                    STATE_BUFFERING
+                } else {
+                    playbackState
+                }
+            if (!currentPlayWhenReady || nextState != playbackState) {
+                setPlayerStateAndNotifyIfChanged(
+                    playWhenReady = true,
+                    playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
+                    playbackState = nextState,
+                )
             }
         }
     }
@@ -1274,9 +1372,11 @@ private constructor(
             initialSeekTo =
                 if (isPlayerReady) {
                     if (seekTo > 0L || positionMs != C.TIME_UNSET) {
+                        isSeekInProgress = true
                         currentPositionMs = seekTo
                         currentCacheTimeMs = null
                         currentDemuxerCacheDurationMs = 0L
+                        setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
                         mpv.command(
                             arrayOf(
                                 "seek",
@@ -1288,11 +1388,43 @@ private constructor(
                     0L
                 } else {
                     currentPositionMs = seekTo
+                    initialSeekExact = false
                     seekTo
                 }
         } else {
             prepareMediaItem(mediaItemIndex)
             play()
+        }
+    }
+
+    /** Controls whether initial seeks before playback starts use frame-exact precision. */
+    fun setInitialSeekExact(exact: Boolean) {
+        useExactInitialSeek = exact
+    }
+
+    /** Seeks to [positionMs] with frame-exact `absolute+exact` precision for SyncPlay. */
+    fun seekToExact(positionMs: Long) {
+        if (isReleased) return
+        val clampedMs = positionMs.coerceAtLeast(0L)
+        if (isPlayerReady) {
+            isSeekInProgress = true
+            initialSeekTo = 0L
+            initialSeekExact = false
+            currentPositionMs = clampedMs
+            currentCacheTimeMs = null
+            currentDemuxerCacheDurationMs = 0L
+            setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
+            mpv.command(
+                arrayOf(
+                    "seek",
+                    "${clampedMs.toDouble().div(C.MILLIS_PER_SECOND)}",
+                    "absolute+exact",
+                ),
+            )
+        } else {
+            currentPositionMs = clampedMs
+            initialSeekTo = clampedMs
+            initialSeekExact = true
         }
     }
 
@@ -1483,6 +1615,12 @@ private constructor(
      * prospective position in milliseconds if the [current timeline][.getCurrentTimeline] is empty.
      */
     override fun getCurrentPosition(): Long {
+        if (isPlayerReady && !isReleased && playbackState != STATE_BUFFERING) {
+            val preciseSeconds = runCatching { mpv.getPropertyDouble("time-pos") }.getOrNull()
+            if (preciseSeconds != null && preciseSeconds.isFinite() && preciseSeconds >= 0.0) {
+                return (preciseSeconds * C.MILLIS_PER_SECOND).roundToLong()
+            }
+        }
         return currentPositionMs ?: if (initialSeekTo > 0L) initialSeekTo else C.TIME_UNSET
     }
 
@@ -1982,7 +2120,7 @@ private constructor(
                 "sub-add",
                 uri,
                 if (select) "select" else "auto",
-                title ?: "External",
+                title ?: context.getString(CoreR.string.external),
                 language ?: "und",
             ),
         )

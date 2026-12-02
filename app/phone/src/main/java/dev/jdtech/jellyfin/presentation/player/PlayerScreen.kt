@@ -75,6 +75,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -101,9 +101,11 @@ import dev.jdtech.jellyfin.PlayerActivity
 import dev.jdtech.jellyfin.core.presentation.components.AmbientPlayerBackground
 import dev.jdtech.jellyfin.isControlsLocked
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
+import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.presentation.TrickplayScrubber
 import dev.jdtech.jellyfin.player.core.presentation.calculateTrickplayCardWidth
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isSyncPlayBufferingOrWaiting
 import dev.jdtech.jellyfin.player.local.mpv.updateMpvResizeMode
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -116,6 +118,7 @@ import dev.jdtech.jellyfin.presentation.player.components.PlayerSidePanel
 import dev.jdtech.jellyfin.presentation.player.components.PlayerTopBar
 import dev.jdtech.jellyfin.presentation.player.components.QuickSpeedOverlay
 import dev.jdtech.jellyfin.presentation.player.components.ScreenLockOverlay
+import dev.jdtech.jellyfin.presentation.player.components.SyncPlayStatusBanner
 import dev.jdtech.jellyfin.presentation.player.components.VideoPlayerSeeker
 import dev.jdtech.jellyfin.presentation.player.components.VolumeBrightnessOverlay
 import dev.jdtech.jellyfin.presentation.player.components.ZoomFeedbackOverlay
@@ -205,6 +208,7 @@ internal fun calculatePipSourceRect(
  * @param startFromBeginning Whether playback should start from 0 rather than resuming.
  * @param onBack Callback when pressing back or navigating away.
  * @param onEnterPip Callback to request Picture-in-Picture mode.
+ * @param initialPositionOverrideMs Optional explicit initial seek position override in ms.
  * @param isPipSupported Whether the current device and OS version support PiP.
  * @param isInPictureInPictureMode Whether the host activity is currently in PiP mode.
  * @param resizeMode Active [AspectRatioFrameLayout] scaling mode (Fit, Zoom, Fill).
@@ -226,6 +230,7 @@ fun PlayerScreen(
     startFromBeginning: Boolean,
     onBack: () -> Unit,
     onEnterPip: () -> Unit,
+    initialPositionOverrideMs: Long? = null,
     isPipSupported: Boolean = true,
     isInPictureInPictureMode: Boolean = false,
     resizeMode: PlayerResizeMode? = null,
@@ -239,6 +244,7 @@ fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val syncPlayState by viewModel.syncPlayState.collectAsState()
     val context = LocalContext.current
     val prefs = appPreferences ?: remember(context) { AppPreferences(context) }
     val defaultResizeModePref by
@@ -281,15 +287,16 @@ fun PlayerScreen(
     var bufferedPosition by remember { mutableLongStateOf(0L) }
     var currentDuration by remember {
         mutableLongStateOf(
-            viewModel.player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L,
+            viewModel.player.duration.takeIf { it > 0L } ?: 0L,
         )
     }
-    val playerDuration =
-        viewModel.player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: currentDuration
+    val playerDuration = viewModel.player.duration.takeIf { it > 0L } ?: currentDuration
     var isPlaying by remember { mutableStateOf(viewModel.player.isPlaying) }
     var isBuffering by remember {
         mutableStateOf(viewModel.player.playbackState == Player.STATE_BUFFERING)
     }
+    val effectiveIsBuffering = isBuffering || syncPlayState.isSyncPlayBufferingOrWaiting
+    val isCenterLoading = effectiveIsBuffering || !uiState.fileLoaded
     var videoAspectRatio by remember {
         mutableFloatStateOf(viewModel.player.videoSize.toAspectRatio())
     }
@@ -297,7 +304,6 @@ fun PlayerScreen(
 
     var hasPreviousItem by remember { mutableStateOf(viewModel.player.hasPreviousMediaItem()) }
     var hasNextItem by remember { mutableStateOf(viewModel.player.hasNextMediaItem()) }
-    var mediaItemCount by remember { mutableIntStateOf(viewModel.player.mediaItemCount) }
 
     // Dual Trickplay Scrubbing state
     // Mode A: Horizontal swipe on video screen (TV-style centered)
@@ -311,6 +317,7 @@ fun PlayerScreen(
     var seekBarTouchX by remember { mutableFloatStateOf(0f) }
 
     val isAnyScrubbing = isGestureScrubbing || isSeekBarScrubbing
+    LaunchedEffect(isAnyScrubbing) { viewModel.onUserScrubbingChanged(isAnyScrubbing) }
 
     // Volume & Brightness HUD
     val initialVolume = remember {
@@ -390,8 +397,14 @@ fun PlayerScreen(
         remember(prefs) { prefs.observe(prefs.playerGesturesQuickSpeed) }
             .collectAsState(initial = prefs.getValue(prefs.playerGesturesQuickSpeed))
 
-    val isQuickSpeedAllowed = isGesturesMasterEnabled && isGesturesQuickSpeedEnabled
+    val isQuickSpeedAllowed =
+        isGesturesMasterEnabled && isGesturesQuickSpeedEnabled && !syncPlayState.isActive
     var isQuickSpeedActive by remember { mutableStateOf(false) }
+    LaunchedEffect(syncPlayState.isActive) {
+        if (syncPlayState.isActive) {
+            isQuickSpeedActive = false
+        }
+    }
 
     val isGesturesSeekTrickplayEnabled by
         remember(prefs) { prefs.observe(prefs.playerGesturesSeekTrickplay) }
@@ -508,11 +521,11 @@ fun PlayerScreen(
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                     val pos = viewModel.player.currentPosition
-                    if (pos >= 0L && pos != C.TIME_UNSET) {
+                    if (pos >= 0L) {
                         currentPosition = pos
                     }
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) {
+                    if (buf >= 0L) {
                         bufferedPosition = buf
                     }
                 }
@@ -520,11 +533,11 @@ fun PlayerScreen(
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     isBuffering = playbackState == Player.STATE_BUFFERING
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) {
+                    if (buf >= 0L) {
                         bufferedPosition = buf
                     }
                     val dur = viewModel.player.duration
-                    if (dur > 0L && dur != C.TIME_UNSET) {
+                    if (dur > 0L) {
                         currentDuration = dur
                     }
                 }
@@ -540,11 +553,11 @@ fun PlayerScreen(
                     newPosition: Player.PositionInfo,
                     reason: Int,
                 ) {
-                    if (newPosition.positionMs >= 0L && newPosition.positionMs != C.TIME_UNSET) {
+                    if (newPosition.positionMs >= 0L) {
                         currentPosition = newPosition.positionMs
                     }
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) {
+                    if (buf >= 0L) {
                         bufferedPosition = buf
                     }
                 }
@@ -552,9 +565,8 @@ fun PlayerScreen(
                 override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                     hasPreviousItem = viewModel.player.hasPreviousMediaItem()
                     hasNextItem = viewModel.player.hasNextMediaItem()
-                    mediaItemCount = viewModel.player.mediaItemCount
                     val dur = viewModel.player.duration
-                    if (dur > 0L && dur != C.TIME_UNSET) {
+                    if (dur > 0L) {
                         currentDuration = dur
                     }
                 }
@@ -562,12 +574,13 @@ fun PlayerScreen(
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     hasPreviousItem = viewModel.player.hasPreviousMediaItem()
                     hasNextItem = viewModel.player.hasNextMediaItem()
-                    mediaItemCount = viewModel.player.mediaItemCount
                     currentPosition = 0L
                     currentDuration = 0L
                 }
             }
         viewModel.player.addListener(listener)
+        isPlaying = viewModel.player.isPlaying
+        isBuffering = viewModel.player.playbackState == Player.STATE_BUFFERING
         onDispose { viewModel.player.removeListener(listener) }
     }
 
@@ -577,20 +590,19 @@ fun PlayerScreen(
         if (!videoPlayerState.controlsVisible && !shouldShrinkVideo) return@LaunchedEffect
         while (true) {
             val pos = viewModel.player.currentPosition
-            if (pos >= 0L && pos != C.TIME_UNSET) {
+            if (pos >= 0L) {
                 currentPosition = pos
             }
             val buf = viewModel.player.bufferedPosition
-            if (buf >= 0L && buf != C.TIME_UNSET) {
+            if (buf >= 0L) {
                 bufferedPosition = buf
             }
             val dur = viewModel.player.duration
-            if (dur > 0L && dur != C.TIME_UNSET) {
+            if (dur > 0L) {
                 currentDuration = dur
             }
             hasPreviousItem = viewModel.player.hasPreviousMediaItem()
             hasNextItem = viewModel.player.hasNextMediaItem()
-            mediaItemCount = viewModel.player.mediaItemCount
             delay(300.milliseconds)
         }
     }
@@ -960,6 +972,7 @@ fun PlayerScreen(
                                     itemId = itemId,
                                     itemKind = itemKind,
                                     startFromBeginning = startFromBeginning,
+                                    initialPositionOverrideMs = initialPositionOverrideMs,
                                 )
                                 playerView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                 playerView.setShutterBackgroundColor(
@@ -1074,7 +1087,7 @@ fun PlayerScreen(
                             val duration = playerDuration
                             val targetMs = (fraction * duration).toLong()
                             currentPosition = targetMs
-                            viewModel.player.seekTo(targetMs)
+                            viewModel.onUserSeekTo(targetMs)
                         },
                         contentProgress = currentPosition.milliseconds,
                         contentDuration = playerDuration.milliseconds,
@@ -1104,32 +1117,38 @@ fun PlayerScreen(
                     )
 
                     val isEpisode = itemKind.equals("Episode", ignoreCase = true)
+                    val showQueueControls =
+                        isEpisode ||
+                            uiState.seriesId != null ||
+                            (syncPlayState.isActive && syncPlayState.queue.size > 1)
+                    val effectiveHasPrev =
+                        if (syncPlayState.isActive) uiState.hasPreviousItem
+                        else (uiState.hasPreviousItem || hasPreviousItem)
+                    val effectiveHasNext =
+                        if (syncPlayState.isActive) uiState.hasNextItem
+                        else (uiState.hasNextItem || hasNextItem)
                     PlayerCenterControls(
                         isPlaying = isPlaying,
-                        isBuffering = isBuffering,
+                        isBuffering = isCenterLoading,
                         onPlayPause = {
                             videoPlayerState.resetTimeout()
-                            if (isPlaying) viewModel.player.pause() else viewModel.player.play()
+                            viewModel.onUserTogglePlayPause()
                         },
                         onSeekRelative = { deltaMs ->
                             videoPlayerState.resetTimeout()
-                            val duration = playerDuration
-                            val newPos =
-                                (viewModel.player.currentPosition + deltaMs).coerceIn(0L, duration)
-                            currentPosition = newPos
-                            viewModel.player.seekTo(newPos)
+                            currentPosition = viewModel.onUserSeekRelative(deltaMs)
                         },
-                        hasPreviousItem = uiState.hasPreviousItem || hasPreviousItem,
-                        hasNextItem = uiState.hasNextItem || hasNextItem,
+                        hasPreviousItem = effectiveHasPrev,
+                        hasNextItem = effectiveHasNext,
                         onPreviousItem =
-                            if (isEpisode) {
+                            if (showQueueControls) {
                                 {
                                     videoPlayerState.resetTimeout()
                                     viewModel.skipToPreviousItem()
                                 }
                             } else null,
                         onNextItem =
-                            if (isEpisode) {
+                            if (showQueueControls) {
                                 {
                                     videoPlayerState.resetTimeout()
                                     viewModel.skipToNextItem()
@@ -1146,17 +1165,18 @@ fun PlayerScreen(
                     !videoPlayerState.isControlsLocked &&
                     !isPanelOpen
 
-            val isCenterButtonBuffering = isControlsOverlayVisible && isBuffering
+            val isCenterButtonBuffering = isControlsOverlayVisible && isCenterLoading
 
             AnimatedVisibility(
                 visible =
-                    (isBuffering || !uiState.fileLoaded) &&
+                    !isInPip &&
+                        isCenterLoading &&
                         !isAnyScrubbing &&
                         !(isExpandedWidth && isPanelOpen) &&
                         !isCenterButtonBuffering,
                 enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(200)),
-                modifier = Modifier.align(Alignment.Center).zIndex(6f),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier.align(Alignment.Center).zIndex(2f),
             ) {
                 CircularProgressIndicator(
                     color = MaterialTheme.colorScheme.primary,
@@ -1178,9 +1198,7 @@ fun PlayerScreen(
                         accumulatedSeekSeconds = seekBackSec
                         showDoubleTapSeekLeft = true
                     }
-                    val newPos =
-                        (viewModel.player.currentPosition - seekBackIncMs).coerceAtLeast(0L)
-                    viewModel.player.seekTo(newPos)
+                    currentPosition = viewModel.onUserSeekRelativeDebounced(-seekBackIncMs)
                     doubleTapJob?.cancel()
                     doubleTapJob = coroutineScope.launch {
                         delay(800.milliseconds)
@@ -1200,10 +1218,7 @@ fun PlayerScreen(
                         accumulatedSeekSeconds = seekForwardSec
                         showDoubleTapSeekRight = true
                     }
-                    val duration = playerDuration
-                    val newPos =
-                        (viewModel.player.currentPosition + seekForwardIncMs).coerceAtMost(duration)
-                    viewModel.player.seekTo(newPos)
+                    currentPosition = viewModel.onUserSeekRelativeDebounced(seekForwardIncMs)
                     doubleTapJob?.cancel()
                     doubleTapJob = coroutineScope.launch {
                         delay(800.milliseconds)
@@ -1290,12 +1305,10 @@ fun PlayerScreen(
                                                         currentPerformSeekRight()
                                                     } else {
                                                         // Center double tap: play / pause
-                                                        if (!isBuffering) {
+                                                        if (!isCenterLoading) {
                                                             currentHaptics.confirm()
                                                         }
-                                                        if (viewModel.player.isPlaying)
-                                                            viewModel.player.pause()
-                                                        else viewModel.player.play()
+                                                        viewModel.onUserTogglePlayPause()
                                                     }
                                                 }
                                             },
@@ -1355,6 +1368,11 @@ fun PlayerScreen(
                                                 ) {
                                                     coroutineScope.launch {
                                                         delay(400.milliseconds)
+                                                        if (
+                                                            viewModel.syncPlayState.value.isActive
+                                                        ) {
+                                                            return@launch
+                                                        }
                                                         quickSpeedTriggered = true
                                                         isQuickSpeedActive = true
                                                         currentHaptics.longPress()
@@ -1366,287 +1384,310 @@ fun PlayerScreen(
                                                     }
                                                 } else null
 
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val pressedChanges =
-                                                    event.changes.filter { it.pressed }
-                                                if (pressedChanges.isEmpty()) {
-                                                    quickSpeedJob?.cancel()
-                                                    if (quickSpeedTriggered) {
-                                                        isQuickSpeedActive = false
-                                                        viewModel.player.playbackParameters =
-                                                            PlaybackParameters(originalSpeed)
+                                            try {
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val pressedChanges =
+                                                        event.changes.filter { it.pressed }
+                                                    if (pressedChanges.isEmpty()) {
+                                                        quickSpeedJob?.cancel()
+                                                        if (quickSpeedTriggered) {
+                                                            isQuickSpeedActive = false
+                                                            viewModel.player.playbackParameters =
+                                                                PlaybackParameters(originalSpeed)
+                                                        }
+                                                        if (isHorizontalDrag) {
+                                                            currentHaptics.gestureEnd()
+                                                            currentPosition = gestureScrubPositionMs
+                                                            viewModel.onUserSeekTo(
+                                                                gestureScrubPositionMs,
+                                                            )
+                                                            isGestureScrubbing = false
+                                                            gestureScrubDeltaMs = 0L
+                                                        }
+                                                        if (isVerticalDrag) {
+                                                            isVerticalGestureActive = false
+                                                        }
+                                                        break
                                                     }
-                                                    if (isHorizontalDrag) {
-                                                        currentHaptics.gestureEnd()
-                                                        viewModel.player.seekTo(
-                                                            gestureScrubPositionMs,
-                                                        )
-                                                        isGestureScrubbing = false
-                                                        gestureScrubDeltaMs = 0L
-                                                    }
-                                                    if (isVerticalDrag) {
-                                                        isVerticalGestureActive = false
-                                                    }
-                                                    break
-                                                }
 
-                                                if (pressedChanges.size >= 2) {
-                                                    quickSpeedJob?.cancel()
-                                                    if (quickSpeedTriggered) {
-                                                        isQuickSpeedActive = false
-                                                        viewModel.player.playbackParameters =
-                                                            PlaybackParameters(originalSpeed)
-                                                    }
-                                                    isPinchGesture = true
-                                                    if (isHorizontalDrag) {
-                                                        isGestureScrubbing = false
-                                                        gestureScrubDeltaMs = 0L
-                                                        isHorizontalDrag = false
-                                                    }
-                                                    if (isVerticalDrag) {
-                                                        isVerticalGestureActive = false
-                                                    }
-                                                    isVerticalDrag = false
+                                                    if (pressedChanges.size >= 2) {
+                                                        quickSpeedJob?.cancel()
+                                                        if (quickSpeedTriggered) {
+                                                            isQuickSpeedActive = false
+                                                            viewModel.player.playbackParameters =
+                                                                PlaybackParameters(originalSpeed)
+                                                        }
+                                                        isPinchGesture = true
+                                                        if (isHorizontalDrag) {
+                                                            isGestureScrubbing = false
+                                                            gestureScrubDeltaMs = 0L
+                                                            isHorizontalDrag = false
+                                                        }
+                                                        if (isVerticalDrag) {
+                                                            isVerticalGestureActive = false
+                                                        }
+                                                        isVerticalDrag = false
 
-                                                    if (isZoomAllowed) {
-                                                        val zoomChange = event.calculateZoom()
-                                                        totalZoom *= zoomChange
-                                                        event.changes.forEach { it.consume() }
+                                                        if (isZoomAllowed) {
+                                                            val zoomChange = event.calculateZoom()
+                                                            totalZoom *= zoomChange
+                                                            event.changes.forEach { it.consume() }
 
-                                                        if (totalZoom > 1.15f) {
-                                                            if (
-                                                                currentResizeMode !=
-                                                                    PlayerResizeMode.ZOOM
-                                                            ) {
-                                                                onResizeModeChange(
-                                                                    PlayerResizeMode.ZOOM,
-                                                                )
-                                                                totalZoom = 1f
-                                                                triggerPinchZoomFeedback()
-                                                            }
-                                                        } else if (totalZoom < 0.85f) {
-                                                            if (
-                                                                currentResizeMode !=
-                                                                    PlayerResizeMode.FIT
-                                                            ) {
-                                                                onResizeModeChange(
-                                                                    PlayerResizeMode.FIT,
-                                                                )
-                                                                totalZoom = 1f
-                                                                triggerPinchZoomFeedback()
+                                                            if (totalZoom > 1.15f) {
+                                                                if (
+                                                                    currentResizeMode !=
+                                                                        PlayerResizeMode.ZOOM
+                                                                ) {
+                                                                    onResizeModeChange(
+                                                                        PlayerResizeMode.ZOOM,
+                                                                    )
+                                                                    totalZoom = 1f
+                                                                    triggerPinchZoomFeedback()
+                                                                }
+                                                            } else if (totalZoom < 0.85f) {
+                                                                if (
+                                                                    currentResizeMode !=
+                                                                        PlayerResizeMode.FIT
+                                                                ) {
+                                                                    onResizeModeChange(
+                                                                        PlayerResizeMode.FIT,
+                                                                    )
+                                                                    totalZoom = 1f
+                                                                    triggerPinchZoomFeedback()
+                                                                }
                                                             }
                                                         }
-                                                    }
-                                                } else if (!isPinchGesture) {
-                                                    val dragChange =
-                                                        event.changes.firstOrNull() ?: break
-                                                    if (dragChange.isConsumed) break
+                                                    } else if (!isPinchGesture) {
+                                                        val dragChange =
+                                                            event.changes.firstOrNull() ?: break
+                                                        if (dragChange.isConsumed) break
 
-                                                    val pan = event.calculatePan()
-                                                    totalDragY += pan.y
-                                                    totalDragX += pan.x
+                                                        val pan = event.calculatePan()
+                                                        totalDragY += pan.y
+                                                        totalDragX += pan.x
 
-                                                    if (!isVerticalDrag && !isHorizontalDrag) {
-                                                        if (
-                                                            isVBAllowed &&
-                                                                !isHorizontalEdgeTouch &&
-                                                                !isVerticalEdgeTouch &&
-                                                                abs(totalDragY) > 20f &&
-                                                                abs(totalDragY) >
-                                                                    abs(totalDragX) * 1.5f
-                                                        ) {
-                                                            quickSpeedJob?.cancel()
-                                                            if (quickSpeedTriggered) {
-                                                                isQuickSpeedActive = false
-                                                                viewModel.player
-                                                                    .playbackParameters =
-                                                                    PlaybackParameters(
-                                                                        originalSpeed,
-                                                                    )
+                                                        if (!isVerticalDrag && !isHorizontalDrag) {
+                                                            if (
+                                                                isVBAllowed &&
+                                                                    !isHorizontalEdgeTouch &&
+                                                                    !isVerticalEdgeTouch &&
+                                                                    abs(totalDragY) > 20f &&
+                                                                    abs(totalDragY) >
+                                                                        abs(totalDragX) * 1.5f
+                                                            ) {
+                                                                quickSpeedJob?.cancel()
+                                                                if (quickSpeedTriggered) {
+                                                                    isQuickSpeedActive = false
+                                                                    viewModel.player
+                                                                        .playbackParameters =
+                                                                        PlaybackParameters(
+                                                                            originalSpeed,
+                                                                        )
+                                                                }
+                                                                isVerticalDrag = true
+                                                                isVerticalGestureActive = true
+                                                                if (isRightSide) {
+                                                                    val maxVol =
+                                                                        audioManager
+                                                                            .getStreamMaxVolume(
+                                                                                AudioManager
+                                                                                    .STREAM_MUSIC,
+                                                                            )
+                                                                    val currentVol =
+                                                                        audioManager
+                                                                            .getStreamVolume(
+                                                                                AudioManager
+                                                                                    .STREAM_MUSIC,
+                                                                            )
+                                                                    continuousVolume =
+                                                                        if (isVolumeHudVisible) {
+                                                                            volumeLevel
+                                                                        } else if (maxVol > 0) {
+                                                                            currentVol.toFloat() /
+                                                                                maxVol.toFloat()
+                                                                        } else {
+                                                                            0f
+                                                                        }
+                                                                    lastSetVolumeInt = currentVol
+                                                                    volumeLevel = continuousVolume
+                                                                } else {
+                                                                    if (activity != null) {
+                                                                        val lp =
+                                                                            activity.window
+                                                                                .attributes
+                                                                        continuousBrightness =
+                                                                            if (
+                                                                                lp
+                                                                                    .screenBrightness <
+                                                                                    0f
+                                                                            ) {
+                                                                                try {
+                                                                                    Settings.System
+                                                                                        .getFloat(
+                                                                                            activity
+                                                                                                .contentResolver,
+                                                                                            Settings
+                                                                                                .System
+                                                                                                .SCREEN_BRIGHTNESS,
+                                                                                            128f,
+                                                                                        ) / 255f
+                                                                                } catch (
+                                                                                    _: Exception,) {
+                                                                                    0.5f
+                                                                                }
+                                                                            } else {
+                                                                                brightnessLevel
+                                                                            }
+                                                                        brightnessLevel =
+                                                                            continuousBrightness
+                                                                    }
+                                                                }
+                                                            } else if (
+                                                                isSeekAllowed &&
+                                                                    !isHorizontalEdgeTouch &&
+                                                                    !isVerticalEdgeTouch &&
+                                                                    abs(totalDragX) > 25f &&
+                                                                    abs(totalDragX) >
+                                                                        abs(totalDragY) * 1.5f
+                                                            ) {
+                                                                quickSpeedJob?.cancel()
+                                                                if (quickSpeedTriggered) {
+                                                                    isQuickSpeedActive = false
+                                                                    viewModel.player
+                                                                        .playbackParameters =
+                                                                        PlaybackParameters(
+                                                                            originalSpeed,
+                                                                        )
+                                                                }
+                                                                isHorizontalDrag = true
+                                                                currentHaptics.gestureStart()
+                                                                startPosition =
+                                                                    viewModel.player.currentPosition
+                                                                isGestureScrubbing = true
                                                             }
-                                                            isVerticalDrag = true
-                                                            isVerticalGestureActive = true
+                                                        }
+
+                                                        if (isVerticalDrag) {
+                                                            dragChange.consume()
+                                                            val deltaPercent =
+                                                                -pan.y / (size.height * 0.75f)
                                                             if (isRightSide) {
                                                                 val maxVol =
                                                                     audioManager.getStreamMaxVolume(
                                                                         AudioManager.STREAM_MUSIC,
                                                                     )
-                                                                val currentVol =
-                                                                    audioManager.getStreamVolume(
-                                                                        AudioManager.STREAM_MUSIC,
-                                                                    )
-                                                                continuousVolume =
-                                                                    if (isVolumeHudVisible) {
-                                                                        volumeLevel
-                                                                    } else if (maxVol > 0) {
-                                                                        currentVol.toFloat() /
-                                                                            maxVol.toFloat()
-                                                                    } else {
-                                                                        0f
-                                                                    }
-                                                                lastSetVolumeInt = currentVol
-                                                                volumeLevel = continuousVolume
-                                                            } else {
-                                                                if (activity != null) {
-                                                                    val lp =
-                                                                        activity.window.attributes
-                                                                    continuousBrightness =
-                                                                        if (
-                                                                            lp.screenBrightness < 0f
-                                                                        ) {
-                                                                            try {
-                                                                                Settings.System
-                                                                                    .getFloat(
-                                                                                        activity
-                                                                                            .contentResolver,
-                                                                                        Settings
-                                                                                            .System
-                                                                                            .SCREEN_BRIGHTNESS,
-                                                                                        128f,
-                                                                                    ) / 255f
-                                                                            } catch (_: Exception) {
-                                                                                0.5f
-                                                                            }
-                                                                        } else {
-                                                                            brightnessLevel
-                                                                        }
-                                                                    brightnessLevel =
-                                                                        continuousBrightness
-                                                                }
-                                                            }
-                                                        } else if (
-                                                            isSeekAllowed &&
-                                                                !isHorizontalEdgeTouch &&
-                                                                !isVerticalEdgeTouch &&
-                                                                abs(totalDragX) > 25f &&
-                                                                abs(totalDragX) >
-                                                                    abs(totalDragY) * 1.5f
-                                                        ) {
-                                                            quickSpeedJob?.cancel()
-                                                            if (quickSpeedTriggered) {
-                                                                isQuickSpeedActive = false
-                                                                viewModel.player
-                                                                    .playbackParameters =
-                                                                    PlaybackParameters(
-                                                                        originalSpeed,
-                                                                    )
-                                                            }
-                                                            isHorizontalDrag = true
-                                                            currentHaptics.gestureStart()
-                                                            startPosition =
-                                                                viewModel.player.currentPosition
-                                                            isGestureScrubbing = true
-                                                        }
-                                                    }
-
-                                                    if (isVerticalDrag) {
-                                                        dragChange.consume()
-                                                        val deltaPercent =
-                                                            -pan.y / (size.height * 0.75f)
-                                                        if (isRightSide) {
-                                                            val maxVol =
-                                                                audioManager.getStreamMaxVolume(
-                                                                    AudioManager.STREAM_MUSIC,
-                                                                )
-                                                            val newContinuousVolume =
-                                                                (continuousVolume + deltaPercent)
-                                                                    .coerceIn(
-                                                                        0f,
-                                                                        1f,
-                                                                    )
-                                                            if (
-                                                                (continuousVolume < 1f &&
-                                                                    newContinuousVolume == 1f) ||
-                                                                    (continuousVolume > 0f &&
-                                                                        newContinuousVolume == 0f)
-                                                            ) {
-                                                                currentHaptics.boundary()
-                                                            }
-                                                            continuousVolume = newContinuousVolume
-                                                            volumeLevel = continuousVolume
-                                                            val targetVol =
-                                                                kotlin.math
-                                                                    .round(
-                                                                        continuousVolume * maxVol,
-                                                                    )
-                                                                    .toInt()
-                                                            if (targetVol != lastSetVolumeInt) {
-                                                                audioManager.setStreamVolume(
-                                                                    AudioManager.STREAM_MUSIC,
-                                                                    targetVol,
-                                                                    0,
-                                                                )
-                                                                lastSetVolumeInt = targetVol
-                                                            }
-                                                            isVolumeHudVisible = true
-                                                            volumeJob?.cancel()
-                                                            volumeJob = coroutineScope.launch {
-                                                                delay(1200.milliseconds)
-                                                                isVolumeHudVisible = false
-                                                            }
-                                                        } else {
-                                                            if (activity != null) {
-                                                                val newContinuousBrightness =
-                                                                    (continuousBrightness +
+                                                                val newContinuousVolume =
+                                                                    (continuousVolume +
                                                                             deltaPercent)
                                                                         .coerceIn(
                                                                             0f,
                                                                             1f,
                                                                         )
                                                                 if (
-                                                                    (continuousBrightness < 1f &&
-                                                                        newContinuousBrightness ==
+                                                                    (continuousVolume < 1f &&
+                                                                        newContinuousVolume ==
                                                                             1f) ||
-                                                                        (continuousBrightness >
-                                                                            0f &&
-                                                                            newContinuousBrightness ==
+                                                                        (continuousVolume > 0f &&
+                                                                            newContinuousVolume ==
                                                                                 0f)
                                                                 ) {
                                                                     currentHaptics.boundary()
                                                                 }
-                                                                continuousBrightness =
-                                                                    newContinuousBrightness
-                                                                val lp = activity.window.attributes
-                                                                lp.screenBrightness =
-                                                                    continuousBrightness.coerceIn(
-                                                                        0.01f,
-                                                                        1f,
+                                                                continuousVolume =
+                                                                    newContinuousVolume
+                                                                volumeLevel = continuousVolume
+                                                                val targetVol =
+                                                                    kotlin.math
+                                                                        .round(
+                                                                            continuousVolume *
+                                                                                maxVol,
+                                                                        )
+                                                                        .toInt()
+                                                                if (targetVol != lastSetVolumeInt) {
+                                                                    audioManager.setStreamVolume(
+                                                                        AudioManager.STREAM_MUSIC,
+                                                                        targetVol,
+                                                                        0,
                                                                     )
-                                                                activity.window.attributes = lp
-                                                                brightnessLevel =
-                                                                    continuousBrightness
-                                                                if (isBrightnessRememberEnabled) {
-                                                                    prefs.setValue(
-                                                                        prefs.playerBrightness,
-                                                                        continuousBrightness,
-                                                                    )
+                                                                    lastSetVolumeInt = targetVol
                                                                 }
-                                                                isBrightnessHudVisible = true
-                                                                brightnessJob?.cancel()
-                                                                brightnessJob =
-                                                                    coroutineScope.launch {
-                                                                        delay(1200.milliseconds)
-                                                                        isBrightnessHudVisible =
-                                                                            false
+                                                                isVolumeHudVisible = true
+                                                                volumeJob?.cancel()
+                                                                volumeJob = coroutineScope.launch {
+                                                                    delay(1200.milliseconds)
+                                                                    isVolumeHudVisible = false
+                                                                }
+                                                            } else {
+                                                                if (activity != null) {
+                                                                    val newContinuousBrightness =
+                                                                        (continuousBrightness +
+                                                                                deltaPercent)
+                                                                            .coerceIn(
+                                                                                0f,
+                                                                                1f,
+                                                                            )
+                                                                    if (
+                                                                        (continuousBrightness <
+                                                                            1f &&
+                                                                            newContinuousBrightness ==
+                                                                                1f) ||
+                                                                            (continuousBrightness >
+                                                                                0f &&
+                                                                                newContinuousBrightness ==
+                                                                                    0f)
+                                                                    ) {
+                                                                        currentHaptics.boundary()
                                                                     }
+                                                                    continuousBrightness =
+                                                                        newContinuousBrightness
+                                                                    val lp =
+                                                                        activity.window.attributes
+                                                                    lp.screenBrightness =
+                                                                        continuousBrightness
+                                                                            .coerceIn(
+                                                                                0.01f,
+                                                                                1f,
+                                                                            )
+                                                                    activity.window.attributes = lp
+                                                                    brightnessLevel =
+                                                                        continuousBrightness
+                                                                    if (
+                                                                        isBrightnessRememberEnabled
+                                                                    ) {
+                                                                        prefs.setValue(
+                                                                            prefs.playerBrightness,
+                                                                            continuousBrightness,
+                                                                        )
+                                                                    }
+                                                                    isBrightnessHudVisible = true
+                                                                    brightnessJob?.cancel()
+                                                                    brightnessJob =
+                                                                        coroutineScope.launch {
+                                                                            delay(1200.milliseconds)
+                                                                            isBrightnessHudVisible =
+                                                                                false
+                                                                        }
+                                                                }
                                                             }
+                                                        } else if (isHorizontalDrag) {
+                                                            dragChange.consume()
+                                                            val duration = playerDuration
+                                                            val deltaMs =
+                                                                (totalDragX / size.width * 120_000L)
+                                                                    .toLong()
+                                                            val targetPos =
+                                                                (startPosition + deltaMs).coerceIn(
+                                                                    0L,
+                                                                    duration,
+                                                                )
+                                                            gestureScrubPositionMs = targetPos
+                                                            gestureScrubDeltaMs = deltaMs
                                                         }
-                                                    } else if (isHorizontalDrag) {
-                                                        dragChange.consume()
-                                                        val duration = playerDuration
-                                                        val deltaMs =
-                                                            (totalDragX / size.width * 120_000L)
-                                                                .toLong()
-                                                        val targetPos =
-                                                            (startPosition + deltaMs).coerceIn(
-                                                                0L,
-                                                                duration,
-                                                            )
-                                                        gestureScrubPositionMs = targetPos
-                                                        gestureScrubDeltaMs = deltaMs
                                                     }
                                                 }
+                                            } finally {
+                                                quickSpeedJob?.cancel()
                                             }
                                         }
                                     }
@@ -1722,7 +1763,8 @@ fun PlayerScreen(
                 ) {
                     QuickSpeedOverlay(
                         visible = isQuickSpeedActive,
-                        speed = "2\u00D7",
+                        speed =
+                            stringResource(PlayerR.string.playback_speed_multiplier_format, "2"),
                     )
                 }
 
@@ -1818,6 +1860,20 @@ fun PlayerScreen(
                         visible = showFloatingSkipButton,
                     )
                 }
+
+                // SyncPlay persistent waiting / transient group status pill
+                SyncPlayStatusBanner(
+                    syncPlayState = syncPlayState,
+                    notifications = viewModel.syncPlayNotifications,
+                    suppressDisplay = isPanelOpen,
+                    modifier =
+                        Modifier.align(Alignment.TopCenter)
+                            .padding(
+                                top = insets.calculateTopPadding() + 68.dp,
+                                end = videoPaddingEnd,
+                            )
+                            .zIndex(7f),
+                )
 
                 // Screen Lock Overlay
                 ScreenLockOverlay(
@@ -1930,12 +1986,27 @@ fun PlayerScreen(
                             isPipSupported = isPipSupported,
                             isCompactWidth = isCompactWidth,
                             sleepTimerStatus = uiState.sleepTimerStatus,
+                            syncPlayState = syncPlayState,
+                            onOpenSyncPlay = {
+                                openedPanelDirectly = true
+                                videoPlayerState.sidePanelType = PlayerSidePanelType.SYNC_PLAY
+                            },
                             isPlaying = isPlaying,
-                            isBuffering = isBuffering,
+                            isBuffering = isCenterLoading,
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
 
                         val isEpisode = itemKind.equals("Episode", ignoreCase = true)
+                        val showQueueControls =
+                            isEpisode ||
+                                uiState.seriesId != null ||
+                                (syncPlayState.isActive && syncPlayState.queue.size > 1)
+                        val effectiveHasPrev =
+                            if (syncPlayState.isActive) uiState.hasPreviousItem
+                            else (uiState.hasPreviousItem || hasPreviousItem)
+                        val effectiveHasNext =
+                            if (syncPlayState.isActive) uiState.hasNextItem
+                            else (uiState.hasNextItem || hasNextItem)
                         if (!isPortrait) {
                             // Landscape Center Controls: Rewind 10s, Play/Pause, Fast-Forward 10s
                             Column(
@@ -1947,39 +2018,31 @@ fun PlayerScreen(
                             ) {
                                 PlayerCenterControls(
                                     isPlaying = isPlaying,
-                                    isBuffering = isBuffering,
+                                    isBuffering = isCenterLoading,
                                     onPlayPause = {
                                         videoPlayerState.resetTimeout()
-                                        if (isPlaying) viewModel.player.pause()
-                                        else viewModel.player.play()
+                                        viewModel.onUserTogglePlayPause()
                                     },
                                     onSeekRelative = { deltaMs ->
                                         videoPlayerState.resetTimeout()
-                                        val duration = playerDuration
-                                        val newPos =
-                                            (viewModel.player.currentPosition + deltaMs).coerceIn(
-                                                0L,
-                                                duration,
-                                            )
-                                        currentPosition = newPos
-                                        viewModel.player.seekTo(newPos)
+                                        currentPosition = viewModel.onUserSeekRelative(deltaMs)
                                     },
                                     onPreviousItem =
-                                        if (isEpisode) {
+                                        if (showQueueControls) {
                                             {
                                                 videoPlayerState.resetTimeout()
                                                 viewModel.skipToPreviousItem()
                                             }
                                         } else null,
                                     onNextItem =
-                                        if (isEpisode) {
+                                        if (showQueueControls) {
                                             {
                                                 videoPlayerState.resetTimeout()
                                                 viewModel.skipToNextItem()
                                             }
                                         } else null,
-                                    hasPreviousItem = uiState.hasPreviousItem || hasPreviousItem,
-                                    hasNextItem = uiState.hasNextItem || hasNextItem,
+                                    hasPreviousItem = effectiveHasPrev,
+                                    hasNextItem = effectiveHasNext,
                                     isPortrait = false,
                                 )
                             }
@@ -1991,7 +2054,7 @@ fun PlayerScreen(
                                     val duration = playerDuration
                                     val targetMs = (fraction * duration).toLong()
                                     currentPosition = targetMs
-                                    viewModel.player.seekTo(targetMs)
+                                    viewModel.onUserSeekTo(targetMs)
                                 },
                                 contentProgress = currentPosition.milliseconds,
                                 contentDuration = playerDuration.milliseconds,
@@ -2031,7 +2094,7 @@ fun PlayerScreen(
                                         val duration = playerDuration
                                         val targetMs = (fraction * duration).toLong()
                                         currentPosition = targetMs
-                                        viewModel.player.seekTo(targetMs)
+                                        viewModel.onUserSeekTo(targetMs)
                                     },
                                     contentProgress = currentPosition.milliseconds,
                                     contentDuration = playerDuration.milliseconds,
@@ -2062,39 +2125,31 @@ fun PlayerScreen(
 
                                 PlayerCenterControls(
                                     isPlaying = isPlaying,
-                                    isBuffering = isBuffering,
+                                    isBuffering = isCenterLoading,
                                     onPlayPause = {
                                         videoPlayerState.resetTimeout()
-                                        if (isPlaying) viewModel.player.pause()
-                                        else viewModel.player.play()
+                                        viewModel.onUserTogglePlayPause()
                                     },
                                     onSeekRelative = { deltaMs ->
                                         videoPlayerState.resetTimeout()
-                                        val duration = playerDuration
-                                        val newPos =
-                                            (viewModel.player.currentPosition + deltaMs).coerceIn(
-                                                0L,
-                                                duration,
-                                            )
-                                        currentPosition = newPos
-                                        viewModel.player.seekTo(newPos)
+                                        currentPosition = viewModel.onUserSeekRelative(deltaMs)
                                     },
                                     onPreviousItem =
-                                        if (isEpisode) {
+                                        if (showQueueControls) {
                                             {
                                                 videoPlayerState.resetTimeout()
                                                 viewModel.skipToPreviousItem()
                                             }
                                         } else null,
                                     onNextItem =
-                                        if (isEpisode) {
+                                        if (showQueueControls) {
                                             {
                                                 videoPlayerState.resetTimeout()
                                                 viewModel.skipToNextItem()
                                             }
                                         } else null,
-                                    hasPreviousItem = uiState.hasPreviousItem || hasPreviousItem,
-                                    hasNextItem = uiState.hasNextItem || hasNextItem,
+                                    hasPreviousItem = effectiveHasPrev,
+                                    hasNextItem = effectiveHasNext,
                                     isPortrait = true,
                                     modifier =
                                         Modifier.graphicsLayer { alpha = centerControlsAlpha },

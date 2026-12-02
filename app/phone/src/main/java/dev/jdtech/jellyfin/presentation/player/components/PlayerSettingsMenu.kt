@@ -58,6 +58,7 @@ internal fun PlayerSettingsMenu(
     val context = LocalContext.current
     val currentLocale = LocalConfiguration.current.locales[0]
     val uiState by viewModel.uiState.collectAsState()
+    val syncPlayState by viewModel.syncPlayState.collectAsState()
 
     val noneString = stringResource(id = PlayerR.string.none)
     val audioTitle =
@@ -128,7 +129,8 @@ internal fun PlayerSettingsMenu(
             } else noneString
         }
 
-    val currentSpeedText = "${currentSpeed}×"
+    val currentSpeedText =
+        stringResource(PlayerR.string.playback_speed_multiplier_format, currentSpeed.toString())
     val zoomString = stringResource(id = PlayerR.string.aspect_ratio_zoom)
     val fillString = stringResource(id = PlayerR.string.aspect_ratio_fill)
     val fitString = stringResource(id = PlayerR.string.aspect_ratio_fit)
@@ -165,12 +167,23 @@ internal fun PlayerSettingsMenu(
         remember(onNavigate) { { onNavigate(PlayerSidePanelType.SLEEP_TIMER) } }
     val navigateToPlaybackInfo =
         remember(onNavigate) { { onNavigate(PlayerSidePanelType.PLAYBACK_INFO) } }
+    val navigateToSyncPlay = remember(onNavigate) { { onNavigate(PlayerSidePanelType.SYNC_PLAY) } }
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (syncPlayState.isActive) {
+            item {
+                PlayerNavigationItem(
+                    title = stringResource(id = PlayerR.string.syncplay_title),
+                    subtitle = syncPlayState.activeGroup?.groupName?.takeIf { it.isNotBlank() },
+                    iconRes = CoreR.drawable.ic_syncplay,
+                    onClick = navigateToSyncPlay,
+                )
+            }
+        }
         item {
             PlayerNavigationItem(
                 title = stringResource(id = PlayerR.string.video_quality),
@@ -196,10 +209,14 @@ internal fun PlayerSettingsMenu(
             )
         }
         item {
+            val isSpeedLocked = syncPlayState.isActive
             PlayerNavigationItem(
                 title = stringResource(id = PlayerR.string.playback_speed),
-                subtitle = currentSpeedText,
+                subtitle =
+                    if (isSpeedLocked) stringResource(id = PlayerR.string.syncplay_speed_locked)
+                    else currentSpeedText,
                 iconRes = PlayerR.drawable.ic_playback_speed,
+                enabled = !isSpeedLocked,
                 onClick = navigateToSpeed,
             )
         }
@@ -319,6 +336,12 @@ private fun TabletSettingsMenuPreview() {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            PlayerNavigationItem(
+                title = "SyncPlay",
+                subtitle = "Movie Night",
+                iconRes = CoreR.drawable.ic_syncplay,
+                onClick = {},
+            )
             PlayerNavigationItem(
                 title = "Video Quality",
                 subtitle = "Auto (1080p)",

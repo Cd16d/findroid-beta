@@ -25,12 +25,15 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
     implementation(projects.core)
     implementation(projects.core.ui)
     implementation(projects.data)
+    implementation(projects.settings)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.timber)
     implementation(libs.hilt.android)
@@ -38,5 +41,10 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.jellyfin.core)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

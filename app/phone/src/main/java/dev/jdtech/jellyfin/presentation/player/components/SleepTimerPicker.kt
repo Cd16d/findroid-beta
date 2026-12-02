@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerOverlayBackground
+import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerMode
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerStatus
@@ -105,8 +106,9 @@ fun SleepTimerPicker(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = CardShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border =
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -309,17 +311,17 @@ fun SleepTimerPicker(
     }
 }
 
-@Preview(name = "Phone Off", showBackground = true, backgroundColor = 0xFF141416, widthDp = 360)
+@Preview(name = "Phone Off", showBackground = true, backgroundColor = 0xFF0E0E10, widthDp = 360)
 @Preview(
     name = "Tablet Side Panel Off",
     showBackground = true,
-    backgroundColor = 0xFF141416,
+    backgroundColor = 0xFF0E0E10,
     widthDp = 432,
 )
 @Composable
 private fun SleepTimerPickerOffPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             SleepTimerPicker(
                 sleepTimerStatus = SleepTimerStatus(mode = SleepTimerMode.Off),
                 onSelectMode = {},
@@ -329,17 +331,17 @@ private fun SleepTimerPickerOffPreview() {
     }
 }
 
-@Preview(name = "Phone Active", showBackground = true, backgroundColor = 0xFF141416, widthDp = 360)
+@Preview(name = "Phone Active", showBackground = true, backgroundColor = 0xFF0E0E10, widthDp = 360)
 @Preview(
     name = "Tablet Side Panel Active",
     showBackground = true,
-    backgroundColor = 0xFF141416,
+    backgroundColor = 0xFF0E0E10,
     widthDp = 432,
 )
 @Composable
 private fun SleepTimerPickerActivePreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             SleepTimerPicker(
                 sleepTimerStatus =
                     SleepTimerStatus(

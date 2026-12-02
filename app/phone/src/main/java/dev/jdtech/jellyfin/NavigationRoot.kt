@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin
 
+import android.content.Intent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.tween
@@ -15,6 +16,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -33,9 +35,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
@@ -64,6 +70,11 @@ import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
 import dev.jdtech.jellyfin.navigation.setupEntries
 import dev.jdtech.jellyfin.navigation.truncateTo
+import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
+import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveDefaultSyncPlayGroupName
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.presentation.cast.CastNavigationHost
 import dev.jdtech.jellyfin.presentation.download.DownloadsScreen
 import dev.jdtech.jellyfin.presentation.download.ShowDownloadsScreen
@@ -89,6 +100,7 @@ import dev.jdtech.jellyfin.presentation.settings.SettingsServersScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsUsersScreen
 import dev.jdtech.jellyfin.presentation.settings.SmartDownloadsScreen
 import dev.jdtech.jellyfin.presentation.setup.permission.PermissionScreen
+import dev.jdtech.jellyfin.presentation.syncplay.SyncPlayBottomSheet
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.settings.R as SettingsR
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionAction
@@ -234,7 +246,49 @@ private fun MainNavigation(
     permissionApplicable: Boolean,
 ) {
     val context = LocalContext.current
-    val searchViewModel: SearchViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val viewModelStoreOwner = context as ViewModelStoreOwner
+    val searchViewModel: SearchViewModel = hiltViewModel(viewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
+    val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
+    val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
+    val syncPlayUsername by syncPlayViewModel.currentUsername.collectAsStateWithLifecycle()
+    val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
+
+    var showSyncPlaySheet by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, syncPlayViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                syncPlayViewModel.onAppForegrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(isOfflineMode) {
+        if (!isOfflineMode) {
+            syncPlayViewModel.refreshAccess()
+        }
+    }
+
+    LaunchedEffect(syncPlayViewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            syncPlayViewModel.navigationEvents.collect { event ->
+                when (event) {
+                    is SyncPlayNavigationEvent.LaunchPlayer -> {
+                        val intent = Intent(context, PlayerActivity::class.java)
+                        intent.putExtra("itemId", event.itemId.toString())
+                        intent.putExtra("itemKind", "")
+                        intent.putExtra("startFromBeginning", true)
+                        intent.putExtra("startPositionMs", event.startPositionMs)
+                        context.startActivity(intent)
+                    }
+                }
+            }
+        }
+    }
 
     val navigationItems = listOf(homeTab, mediaTab, searchTab, downloadsTab)
     val windowAdaptiveInfo = currentWindowAdaptiveInfo()
@@ -325,6 +379,7 @@ private fun MainNavigation(
         mainEntries(
             navigator = navigator,
             onUserClick = { isAccountMenuOpen = true },
+            onSyncPlayClick = { showSyncPlaySheet = true },
             permissionViewModel = permissionViewModel,
             permissionApplicable = permissionApplicable,
         )
@@ -334,6 +389,7 @@ private fun MainNavigation(
         isMenuOpen = isAccountMenuOpen,
         onCloseMenu = { isAccountMenuOpen = false },
         navigator = navigator,
+        onOpenSyncPlay = { showSyncPlaySheet = true },
     ) {
         CastNavigationHost(
             currentRoute = currentRoute,
@@ -397,6 +453,24 @@ private fun MainNavigation(
             }
         }
     }
+
+    if (showSyncPlaySheet) {
+        val defaultGroupName = resolveDefaultSyncPlayGroupName(syncPlayUsername)
+        SyncPlayBottomSheet(
+            state = syncPlayState,
+            defaultGroupName = defaultGroupName,
+            isOffline = isOfflineMode,
+            isCastConnected = castConnectionState == CastConnectionState.CONNECTED,
+            onDismissRequest = { showSyncPlaySheet = false },
+            onRefresh = syncPlayViewModel::refreshGroups,
+            onCreateGroup = syncPlayViewModel::createGroup,
+            onJoinGroup = syncPlayViewModel::joinGroup,
+            onLeaveGroup = syncPlayViewModel::leaveGroup,
+            onRejoinStream = syncPlayViewModel::rejoinActiveStream,
+            onReconnect = syncPlayViewModel::reconnectNow,
+            onClearError = syncPlayViewModel::clearError,
+        )
+    }
 }
 
 @Composable
@@ -436,6 +510,7 @@ private fun SetupNavigation(
 private fun EntryProviderScope<NavKey>.mainEntries(
     navigator: Navigator,
     onUserClick: () -> Unit,
+    onSyncPlayClick: () -> Unit,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
 ) {
@@ -463,6 +538,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             onUserClick = dropUnlessResumed { onUserClick() },
             onManageServers = dropUnlessResumed { navigator.navigate(SettingsServersRoute) },
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
+            onSyncPlayClick = onSyncPlayClick,
         )
     }
     entry<MediaRoute> {

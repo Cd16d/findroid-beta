@@ -28,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +38,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
 import dev.jdtech.jellyfin.core.R as CoreR
@@ -48,6 +51,11 @@ import dev.jdtech.jellyfin.film.presentation.home.HomeState
 import dev.jdtech.jellyfin.film.presentation.home.HomeViewModel
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconnected
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorWaiting
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
 import dev.jdtech.jellyfin.presentation.film.components.HomeCarousel
 import dev.jdtech.jellyfin.presentation.film.components.HomeHeader
@@ -66,14 +74,26 @@ fun HomeScreen(
     onUserClick: () -> Unit,
     onManageServers: () -> Unit,
     onItemClick: (item: FindroidItem) -> Unit,
+    onSyncPlayClick: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val syncPlayViewModel: SyncPlayViewModel? =
+        if (LocalInspectionMode.current) {
+            null
+        } else {
+            (context as? ViewModelStoreOwner)?.let { hiltViewModel(it) }
+        }
+    val syncPlayState =
+        syncPlayViewModel?.state?.collectAsStateWithLifecycle()?.value ?: SyncPlayState()
 
     LaunchedEffect(true) { viewModel.loadData() }
 
     HomeScreenLayout(
         state = state,
+        syncPlayState = syncPlayState,
+        onSyncPlayClick = onSyncPlayClick,
         onAction = { action ->
             when (action) {
                 is HomeAction.OnItemClick -> onItemClick(action.item)
@@ -92,6 +112,8 @@ fun HomeScreen(
 private fun HomeScreenLayout(
     state: HomeState,
     onAction: (HomeAction) -> Unit,
+    syncPlayState: SyncPlayState = SyncPlayState(),
+    onSyncPlayClick: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val safePadding = rememberSafePadding(handleStartInsets = false, handleBottomInsets = false)
@@ -265,6 +287,11 @@ private fun HomeScreenLayout(
                 onRetryClick = { onAction(HomeAction.OnRetryClick) },
                 onOfflineClick = { onAction(HomeAction.OnOfflineClick) },
                 onUserClick = { onAction(HomeAction.OnUserClick) },
+                isSyncPlayActive = syncPlayState.isActive,
+                isSyncPlayPlaying = syncPlayState.isIndicatorPlaying,
+                isSyncPlayWaiting = syncPlayState.isIndicatorWaiting,
+                isSyncPlayDisconnected = syncPlayState.isIndicatorDisconnected,
+                onSyncPlayClick = onSyncPlayClick,
             )
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,9 +35,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -78,6 +80,7 @@ import dev.jdtech.jellyfin.presentation.download.components.presets.AudioTrackBa
 import dev.jdtech.jellyfin.presentation.download.components.presets.CheckboxOptionRow
 import dev.jdtech.jellyfin.presentation.download.components.presets.PresetCard
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -119,7 +122,11 @@ fun DownloadPresetBottomSheet(
     initialDownloadExternalAudio: Boolean = false,
     initialRememberSetting: Boolean = false,
     onAddClick: () -> Unit = {},
-    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetState: SheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
 ) {
     val allPresets = remember(presets) { presets.ifEmpty { DownloadQualityPresets.defaultPresets } }
 
@@ -213,6 +220,7 @@ fun DownloadPresetBottomSheet(
         modifier = modifier,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         DownloadPresetBottomSheetLayout(
             presets = filteredPresets,
@@ -248,6 +256,7 @@ fun DownloadPresetBottomSheet(
     }
 }
 
+@Composable
 private fun formatAudioTrackName(
     stream: FindroidMediaStream,
     currentLocale: Locale,
@@ -256,14 +265,18 @@ private fun formatAudioTrackName(
     val langOrTitle =
         TrackFormatter.formatLanguageName(track.language, currentLocale)
             ?: track.label
-            ?: "Audio #${stream.index ?: 0}"
+            ?: stringResource(CoreR.string.download_audio_track_fallback, stream.index ?: 0)
     val details =
         listOfNotNull(
             TrackFormatter.formatCodec(track.codec),
             TrackFormatter.formatChannelLayout(track.channelLayout),
         )
     return if (details.isNotEmpty()) {
-        "$langOrTitle • ${details.joinToString(" • ")}"
+        stringResource(
+            CoreR.string.download_audio_track_format,
+            langOrTitle,
+            details.joinToString(" • "),
+        )
     } else {
         langOrTitle
     }
@@ -320,7 +333,18 @@ fun DownloadPresetBottomSheetLayout(
     val currentLocale = configuration.locales[0]
     var audioExpanded by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+    val safePadding = rememberBottomSheetSafePadding()
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = safePadding.start + 20.dp,
+                    end = safePadding.end + 20.dp,
+                    bottom = safePadding.bottom + 16.dp,
+                ),
+    ) {
         // Header
         Row(
             modifier = Modifier.fillMaxWidth(),

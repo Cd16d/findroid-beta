@@ -19,8 +19,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -31,6 +34,8 @@ import androidx.navigation3.ui.NavDisplay
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.presentation.components.AppScreensaver
 import dev.jdtech.jellyfin.presentation.components.KeepScreenOn
 import dev.jdtech.jellyfin.presentation.film.LibraryScreen
@@ -145,6 +150,27 @@ fun NavigationRoot(
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
     val permissionApplicable = permissionState.currentRequest != null
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel()
+    LaunchedEffect(syncPlayViewModel, setupComplete, lifecycleOwner) {
+        if (!setupComplete) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            syncPlayViewModel.navigationEvents.collect { event ->
+                when (event) {
+                    is SyncPlayNavigationEvent.LaunchPlayer -> {
+                        isScreensaverVisible = false
+                        val existing = backStack.lastOrNull()
+                        if (existing !is PlayerRoute) {
+                            navigate(
+                                PlayerRoute(itemId = event.itemId.toString(), itemKind = ""),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Box(
         modifier =
             Modifier.fillMaxSize().onPreviewKeyEvent { keyEvent ->
@@ -179,6 +205,7 @@ fun NavigationRoot(
                         onBack = onBack,
                         permissionViewModel = permissionViewModel,
                         permissionApplicable = permissionApplicable,
+                        syncPlayViewModel = syncPlayViewModel,
                     )
                 },
         )
@@ -211,6 +238,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     onBack: () -> Unit,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
+    syncPlayViewModel: SyncPlayViewModel,
 ) {
     entry<WelcomeRoute> {
         WelcomeScreen(
@@ -298,6 +326,12 @@ private fun EntryProviderScope<NavKey>.tvEntries(
             navigateToShow = resumedAction { itemId -> navigate(ShowRoute(itemId.toString())) },
             navigateToPlayer =
                 resumedAction { itemId, itemKind ->
+                    if (
+                        syncPlayViewModel.state.value.isActive &&
+                            (itemKind == BaseItemKind.MOVIE || itemKind == BaseItemKind.EPISODE)
+                    ) {
+                        syncPlayViewModel.startPlayback(itemId = itemId)
+                    }
                     navigate(
                         PlayerRoute(itemId = itemId.toString(), itemKind = itemKind.serialName),
                     )
@@ -328,6 +362,9 @@ private fun EntryProviderScope<NavKey>.tvEntries(
             movieId = UUID.fromString(key.itemId),
             navigateToPlayer =
                 resumedAction { itemId ->
+                    if (syncPlayViewModel.state.value.isActive) {
+                        syncPlayViewModel.startPlayback(itemId = itemId)
+                    }
                     navigate(
                         PlayerRoute(
                             itemId = itemId.toString(),
@@ -363,6 +400,9 @@ private fun EntryProviderScope<NavKey>.tvEntries(
             seasonId = UUID.fromString(key.seasonId),
             navigateToPlayer =
                 resumedAction { itemId ->
+                    if (syncPlayViewModel.state.value.isActive) {
+                        syncPlayViewModel.startPlayback(itemId = itemId)
+                    }
                     navigate(
                         PlayerRoute(
                             itemId = itemId.toString(),

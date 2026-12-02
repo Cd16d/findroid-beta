@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -356,10 +357,10 @@ fun PlayerEpisodeCard(
         shape = CentralShapes.GroupSingle,
         color =
             if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-            else MaterialTheme.colorScheme.surfaceVariant,
+            else MaterialTheme.colorScheme.surfaceContainerLowest,
         border =
             if (isCurrent) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-            else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)),
+            else BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
         onClick = onClick,
         enabled = !isUnavailable,
     ) {
@@ -504,11 +505,11 @@ fun PlayerEpisodeCard(
     }
 }
 
-@Preview(name = "Episode Card", showBackground = true, backgroundColor = 0xFF141416)
+@Preview(name = "Episode Card", showBackground = true, backgroundColor = 0xFF0E0E10)
 @Composable
 private fun PlayerEpisodeCardPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerEpisodeCard(
                     episode = dummyEpisode,
@@ -521,11 +522,11 @@ private fun PlayerEpisodeCardPreview() {
     }
 }
 
-@Preview(name = "Episode Card - Unavailable", showBackground = true, backgroundColor = 0xFF141416)
+@Preview(name = "Episode Card - Unavailable", showBackground = true, backgroundColor = 0xFF0E0E10)
 @Composable
 private fun PlayerEpisodeCardUnavailablePreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerEpisodeCard(
                     episode = dummyEpisode.copy(missing = true, canPlay = false),
@@ -541,12 +542,12 @@ private fun PlayerEpisodeCardUnavailablePreview() {
 @Preview(
     name = "Series Navigation Header (3 Tabs)",
     showBackground = true,
-    backgroundColor = 0xFF141416,
+    backgroundColor = 0xFF0E0E10,
 )
 @Composable
 private fun PlayerNavigationHeaderSelectorSeriesPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerNavigationHeaderSelector(
                     selectedTab = PlayerNavTab.EPISODES,
@@ -561,12 +562,12 @@ private fun PlayerNavigationHeaderSelectorSeriesPreview() {
 @Preview(
     name = "Movie Navigation Header (2 Tabs)",
     showBackground = true,
-    backgroundColor = 0xFF141416,
+    backgroundColor = 0xFF0E0E10,
 )
 @Composable
 private fun PlayerNavigationHeaderSelectorMoviePreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerNavigationHeaderSelector(
                     selectedTab = PlayerNavTab.INFO,
@@ -578,11 +579,11 @@ private fun PlayerNavigationHeaderSelectorMoviePreview() {
     }
 }
 
-@Preview(name = "Season Chips Rail", showBackground = true, backgroundColor = 0xFF141416)
+@Preview(name = "Season Chips Rail", showBackground = true, backgroundColor = 0xFF0E0E10)
 @Composable
 private fun PlayerSeasonChipsRailPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Row(
                 modifier = Modifier.padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

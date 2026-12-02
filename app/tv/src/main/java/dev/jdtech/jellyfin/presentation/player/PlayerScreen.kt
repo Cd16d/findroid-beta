@@ -51,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,7 +88,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.C
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -122,6 +121,8 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.presentation.TrickplayScrubber
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isSyncPlayBufferingOrWaiting
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.rememberSyncPlayBannerState
 import dev.jdtech.jellyfin.player.local.mpv.updateMpvResizeMode
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -153,6 +154,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.GroupStateType
 import timber.log.Timber
 
 // Base horizontal padding for the Season Episodes row aligned with player controls (24.dp)
@@ -180,7 +182,8 @@ fun PlayerScreen(
     onBack: () -> Unit = {},
 ) {
     val viewModel = hiltViewModel<PlayerViewModel>()
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncPlayState by viewModel.syncPlayState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -191,23 +194,41 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(Unit) { onDispose { viewModel.player.pause() } }
+    DisposableEffect(Unit) { onDispose { viewModel.onPlaybackFinishing() } }
 
     DisposableEffect(lifecycleOwner) {
-        var session: MediaSession? =
-            try {
-                MediaSession.Builder(context, viewModel.player)
-                    .setId("findroid_tv_${UUID.randomUUID()}")
-                    .build()
-            } catch (e: Exception) {
-                Timber.e(e, "Error creating MediaSession")
-                null
-            }
+        var session: MediaSession? = null
+        var wasBackgrounded = false
+
+        fun createMediaSession() {
+            session?.release()
+            session =
+                try {
+                    MediaSession.Builder(context, viewModel.mediaSessionPlayer)
+                        .setId("findroid_tv_${UUID.randomUUID()}")
+                        .build()
+                } catch (e: Exception) {
+                    Timber.e(e, "Error creating MediaSession")
+                    null
+                }
+        }
 
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                session?.release()
-                session = null
+            when (event) {
+                Lifecycle.Event.ON_START -> createMediaSession()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (wasBackgrounded) {
+                        wasBackgrounded = false
+                        viewModel.onActivityForegrounded()
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    session?.release()
+                    session = null
+                    wasBackgrounded = true
+                    viewModel.onActivityBackgrounded()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -215,6 +236,7 @@ fun PlayerScreen(
         onDispose {
             session?.release()
             session = null
+            wasBackgrounded = false
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
@@ -222,7 +244,7 @@ fun PlayerScreen(
     val prefs = remember(context) { AppPreferences(context) }
     val isAmbientModeEnabled by
         remember(prefs) { prefs.observe(prefs.playerAmbientMode) }
-            .collectAsState(initial = prefs.getValue(prefs.playerAmbientMode))
+            .collectAsStateWithLifecycle(initialValue = prefs.getValue(prefs.playerAmbientMode))
     var capturedPlayerView by remember { mutableStateOf<PlayerView?>(null) }
 
     val hideSeconds = remember { prefs.getValue(prefs.playerControlsTimeout).toInt() }
@@ -234,6 +256,7 @@ fun PlayerScreen(
     var isBuffering by remember {
         mutableStateOf(viewModel.player.playbackState == Player.STATE_BUFFERING)
     }
+    val effectiveIsBuffering = isBuffering || syncPlayState.isSyncPlayBufferingOrWaiting
     var videoAspectRatio by remember {
         mutableFloatStateOf(viewModel.player.videoSize.toAspectRatio())
     }
@@ -244,15 +267,15 @@ fun PlayerScreen(
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                     val pos = viewModel.player.currentPosition
-                    if (pos >= 0L && pos != C.TIME_UNSET) currentPosition = pos
+                    if (pos >= 0L) currentPosition = pos
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) bufferedPosition = buf
+                    if (buf >= 0L) bufferedPosition = buf
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     isBuffering = playbackState == Player.STATE_BUFFERING
                     val buf = viewModel.player.bufferedPosition
-                    if (buf >= 0L && buf != C.TIME_UNSET) bufferedPosition = buf
+                    if (buf >= 0L) bufferedPosition = buf
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -267,6 +290,8 @@ fun PlayerScreen(
                 }
             }
         viewModel.player.addListener(listener)
+        isPlaying = viewModel.player.isPlaying
+        isBuffering = viewModel.player.playbackState == Player.STATE_BUFFERING
         onDispose { viewModel.player.removeListener(listener) }
     }
 
@@ -274,9 +299,9 @@ fun PlayerScreen(
         var tick = 0
         while (true) {
             val pos = viewModel.player.currentPosition
-            if (pos >= 0L && pos != C.TIME_UNSET) currentPosition = pos
+            if (pos >= 0L) currentPosition = pos
             val buf = viewModel.player.bufferedPosition
-            if (buf >= 0L && buf != C.TIME_UNSET) bufferedPosition = buf
+            if (buf >= 0L) bufferedPosition = buf
             if (isPlaying) {
                 if (tick % 3 == 0) viewModel.updateCurrentSegment()
                 if (tick % 16 == 0 && tick > 0) viewModel.updatePlaybackProgress()
@@ -334,7 +359,11 @@ fun PlayerScreen(
 
     val isScreensaverEnabled = uiState.isScreensaverEnabled
 
-    if (isPlaying || (isScreensaverEnabled && isScreensaverVisible)) {
+    if (
+        isPlaying ||
+            syncPlayState.activeGroup?.state == GroupStateType.WAITING ||
+            (isScreensaverEnabled && isScreensaverVisible)
+    ) {
         KeepScreenOn()
     }
 
@@ -362,6 +391,7 @@ fun PlayerScreen(
     BackHandler(enabled = !isPanelOpen && !isScreensaverVisible && !isScrubbing) { onBack() }
 
     LaunchedEffect(isScrubbing) {
+        viewModel.onUserScrubbingChanged(isScrubbing)
         if (isScrubbing) {
             videoPlayerState.showControls(seconds = Int.MAX_VALUE)
         } else {
@@ -456,12 +486,10 @@ fun PlayerScreen(
 
     fun seekRelativeWithTrickplay(deltaMs: Long) {
         val currentPos = viewModel.player.currentPosition
-        val safeDuration = viewModel.player.duration.coerceAtLeast(0L)
         if (!isScrubbing) {
             scrubStartingPositionMs = currentPos
         }
-        val newPos = (currentPos + deltaMs).coerceIn(0L, safeDuration)
-        viewModel.player.seekTo(newPos)
+        val newPos = viewModel.onUserSeekRelativeDebounced(deltaMs)
         currentPosition = newPos
         scrubPositionMs = newPos
         isScrubbing = true
@@ -547,7 +575,7 @@ fun PlayerScreen(
                         }
                         Key.MediaPlay -> {
                             if (keyEvent.type == KeyEventType.KeyDown) {
-                                viewModel.player.play()
+                                viewModel.onUserPlay()
                                 videoPlayerState.showControls()
                             }
                             true
@@ -555,15 +583,14 @@ fun PlayerScreen(
                         Key.MediaPause,
                         Key.MediaStop -> {
                             if (keyEvent.type == KeyEventType.KeyDown) {
-                                viewModel.player.pause()
+                                viewModel.onUserPause()
                                 videoPlayerState.showControls()
                             }
                             true
                         }
                         Key.MediaPlayPause -> {
                             if (keyEvent.type == KeyEventType.KeyDown) {
-                                if (viewModel.player.isPlaying) viewModel.player.pause()
-                                else viewModel.player.play()
+                                viewModel.onUserTogglePlayPause()
                                 videoPlayerState.showControls()
                             }
                             true
@@ -701,7 +728,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = (isBuffering || !uiState.fileLoaded) && !isScrubbing && !isPanelOpen,
+            visible = (effectiveIsBuffering || !uiState.fileLoaded) && !isScrubbing && !isPanelOpen,
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.Center).zIndex(1f),
@@ -711,6 +738,40 @@ fun PlayerScreen(
                 strokeWidth = 4.dp,
                 modifier = Modifier.size(56.dp),
             )
+        }
+
+        val (isSyncPlayBannerVisible, syncPlayBannerText) =
+            rememberSyncPlayBannerState(
+                syncPlayState = syncPlayState,
+                notifications = viewModel.syncPlayNotifications,
+            )
+        AnimatedVisibility(
+            visible = !isPanelOpen && isSyncPlayBannerVisible,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp).zIndex(9f),
+        ) {
+            Row(
+                modifier =
+                    Modifier.clip(CircleShape)
+                        .background(PlayerOverlayBackground.copy(alpha = 0.85f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(id = CoreR.drawable.ic_syncplay),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = syncPlayBannerText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -783,7 +844,7 @@ fun PlayerScreen(
                         title = uiState.currentItemTitle,
                         subtitle = uiState.currentItemSubtitle,
                         isPlaying = isPlaying,
-                        isBuffering = isBuffering,
+                        isBuffering = effectiveIsBuffering,
                         contentCurrentPosition = currentPosition,
                         contentBufferedPosition = bufferedPosition,
                         player = viewModel.player,
@@ -808,7 +869,7 @@ fun PlayerScreen(
                             val safeDuration = viewModel.player.duration.coerceAtLeast(0L)
                             val targetMs =
                                 (safeDuration * seekFraction).toLong().coerceIn(0L, safeDuration)
-                            viewModel.player.seekTo(targetMs)
+                            viewModel.onUserSeekTo(targetMs)
                             currentPosition = targetMs
                             scrubPositionMs = targetMs
                         },
@@ -832,6 +893,15 @@ fun PlayerScreen(
                         hasNextItem = uiState.hasNextItem,
                         onPreviousItem = { viewModel.skipToPreviousItem() },
                         onNextItem = { viewModel.skipToNextItem() },
+                        onPlayPause = { viewModel.onUserTogglePlayPause() },
+                        onSeekRelative = { deltaMs ->
+                            currentPosition = viewModel.onUserSeekRelative(deltaMs)
+                        },
+                        isSyncPlayActive = syncPlayState.isActive,
+                        onOpenSyncPlay = {
+                            panelOpenedFromSettings = false
+                            sidePanel = PlayerSidePanelType.SYNC_PLAY
+                        },
                     )
                 },
             )
@@ -888,6 +958,18 @@ fun VideoPlayerControls(
     hasNextItem: Boolean = false,
     onPreviousItem: () -> Unit = { player.seekToPreviousMediaItem() },
     onNextItem: () -> Unit = { player.seekToNextMediaItem() },
+    onPlayPause: () -> Unit = { if (isPlaying) player.pause() else player.play() },
+    onSeekRelative: (Long) -> Unit = { deltaMs ->
+        val targetPos =
+            if (player.duration > 0L) {
+                (player.currentPosition + deltaMs).coerceIn(0L, player.duration)
+            } else {
+                (player.currentPosition + deltaMs).coerceAtLeast(0L)
+            }
+        player.seekTo(targetPos)
+    },
+    isSyncPlayActive: Boolean = false,
+    onOpenSyncPlay: () -> Unit = {},
 ) {
     var isShelfFocused by remember { mutableStateOf(false) }
 
@@ -978,9 +1060,7 @@ fun VideoPlayerControls(
                                 if (hasPreviousItem || player.hasPreviousMediaItem()) {
                                     onPreviousItem()
                                 } else {
-                                    player.seekTo(
-                                        (player.currentPosition - 10_000L).coerceAtLeast(0L),
-                                    )
+                                    onSeekRelative(-10_000L)
                                 }
                             },
                             modifier = mediaControlFocusModifier,
@@ -994,7 +1074,7 @@ fun VideoPlayerControls(
                                     else CoreR.drawable.ic_play,
                             ),
                         isPrimaryAction = true,
-                        onClick = { if (isPlaying) player.pause() else player.play() },
+                        onClick = onPlayPause,
                         modifier =
                             Modifier.focusRequester(playPauseFocusRequester)
                                 .then(mediaControlFocusModifier),
@@ -1044,15 +1124,7 @@ fun VideoPlayerControls(
                                     if (hasNextItem || player.hasNextMediaItem()) {
                                         onNextItem()
                                     } else {
-                                        val targetPos =
-                                            if (player.duration > 0L) {
-                                                (player.currentPosition + 10_000L).coerceAtMost(
-                                                    player.duration,
-                                                )
-                                            } else {
-                                                player.currentPosition + 10_000L
-                                            }
-                                        player.seekTo(targetPos)
+                                        onSeekRelative(10_000L)
                                     }
                                 },
                                 modifier = mediaControlFocusModifier,
@@ -1068,6 +1140,13 @@ fun VideoPlayerControls(
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (isSyncPlayActive) {
+                        VideoPlayerMediaButton(
+                            icon = painterResource(id = CoreR.drawable.ic_syncplay),
+                            onClick = onOpenSyncPlay,
+                            modifier = mediaControlFocusModifier,
+                        )
+                    }
                     VideoPlayerMediaButton(
                         icon =
                             painterResource(
@@ -1339,13 +1418,16 @@ private fun EpisodeShelfItemCard(
     val hasBlurHash = image?.blurHash != null
 
     val indexNumberEnd = episode.indexNumberEnd
-    val epNumberStr =
+    val epNumberText =
         if (indexNumberEnd != null && indexNumberEnd > episode.indexNumber) {
-            "${episode.indexNumber}-$indexNumberEnd"
+            stringResource(
+                id = PlayerR.string.episode_short_with_end,
+                episode.indexNumber,
+                indexNumberEnd,
+            )
         } else {
-            "${episode.indexNumber}"
+            stringResource(id = PlayerR.string.episode_short, episode.indexNumber)
         }
-    val epNumberText = "E$epNumberStr"
 
     ShelfCardContainer(
         isShelfTarget = isShelfTarget,
@@ -1353,7 +1435,12 @@ private fun EpisodeShelfItemCard(
         upFocusRequester = upFocusRequester,
         onClick = onClick,
         onFocusChanged = onFocusChanged,
-        label = "$epNumberText • ${episode.name}",
+        label =
+            stringResource(
+                id = PlayerR.string.player_episode_title_format,
+                epNumberText,
+                episode.name,
+            ),
         sublabel = if (isCurrent) stringResource(id = PlayerR.string.now_playing) else " ",
         border =
             ClickableSurfaceDefaults.border(

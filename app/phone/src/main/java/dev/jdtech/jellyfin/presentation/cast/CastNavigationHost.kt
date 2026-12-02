@@ -53,8 +53,7 @@ import dev.jdtech.jellyfin.SeasonRoute
 import dev.jdtech.jellyfin.ShowRoute
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
-import dev.jdtech.jellyfin.presentation.cast.components.CastBottomSheet
-import dev.jdtech.jellyfin.presentation.cast.components.CastButton
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.presentation.cast.components.CastPlayerContainer
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
@@ -86,7 +85,6 @@ interface CastNavigationScope {
 @Stable
 private class CastNavigationState(
     initialShowCastButton: Boolean,
-    initialIsCastButtonExpanded: Boolean,
     initialShowNavSuite: Boolean,
     initialShowTabletExpandedPlayer: Boolean,
     initialIsExpandedScreen: Boolean,
@@ -94,14 +92,29 @@ private class CastNavigationState(
     private val onCastButtonClick: () -> Unit,
     private val onOpenExpandedPlayer: () -> Unit,
     private val onCloseExpandedPlayer: () -> Unit,
-    private val scrollConnection: NestedScrollConnection,
 ) : CastNavigationScope {
     var showCastButton by mutableStateOf(initialShowCastButton)
-    var isCastButtonExpanded by mutableStateOf(initialIsCastButtonExpanded)
+    var isCastButtonExpanded by mutableStateOf(true)
     var showNavSuite by mutableStateOf(initialShowNavSuite)
     var showTabletExpandedPlayer by mutableStateOf(initialShowTabletExpandedPlayer)
     var isExpandedScreen by mutableStateOf(initialIsExpandedScreen)
     var showTabletMiniPlayer by mutableStateOf(initialShowTabletMiniPlayer)
+
+    private val scrollConnection: NestedScrollConnection =
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (consumed.y < -15f) {
+                    isCastButtonExpanded = false
+                } else if (consumed.y > 15f || available.y > 15f) {
+                    isCastButtonExpanded = true
+                }
+                return Offset.Zero
+            }
+        }
 
     @Composable
     override fun CastContentLayout(
@@ -144,12 +157,10 @@ fun CastNavigationHost(
     val viewModelStoreOwner = context as ViewModelStoreOwner
     val mainViewModel: MainViewModel = hiltViewModel(viewModelStoreOwner)
     val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
 
     var showCastSheet by remember { mutableStateOf(false) }
     var showCastExpandedPlayer by remember { mutableStateOf(false) }
-    var isCastButtonExpanded by remember { mutableStateOf(true) }
-
-    LaunchedEffect(currentRoute) { isCastButtonExpanded = true }
 
     LaunchedEffect(showCastExpandedPlayer) {
         mainViewModel.setCastPlayerOpen(showCastExpandedPlayer)
@@ -164,7 +175,9 @@ fun CastNavigationHost(
     LaunchedEffect(connectedDevice?.id) { showCastExpandedPlayer = false }
 
     LaunchedEffect(connectionState) {
-        if (connectionState != CastConnectionState.CONNECTED) {
+        if (connectionState == CastConnectionState.CONNECTED) {
+            syncPlayViewModel.onBeforeCastConnected()
+        } else {
             showCastExpandedPlayer = false
         }
     }
@@ -213,30 +226,12 @@ fun CastNavigationHost(
             }
         }
 
-    val castScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (consumed.y < -15f) {
-                    isCastButtonExpanded = false
-                } else if (consumed.y > 15f || available.y > 15f) {
-                    isCastButtonExpanded = true
-                }
-                return Offset.Zero
-            }
-        }
-    }
-
     val effectiveShowCastButton = showCastButton && connectionState != CastConnectionState.CONNECTED
     val effectiveShowTabletExpandedPlayer = showCastExpandedPlayer && isExpandedScreen
 
     val scope = remember {
         CastNavigationState(
             initialShowCastButton = effectiveShowCastButton,
-            initialIsCastButtonExpanded = isCastButtonExpanded,
             initialShowNavSuite = showNavSuite,
             initialShowTabletExpandedPlayer = effectiveShowTabletExpandedPlayer,
             initialIsExpandedScreen = isExpandedScreen,
@@ -244,16 +239,14 @@ fun CastNavigationHost(
             onCastButtonClick = { showCastSheet = true },
             onOpenExpandedPlayer = { showCastExpandedPlayer = true },
             onCloseExpandedPlayer = { showCastExpandedPlayer = false },
-            scrollConnection = castScrollConnection,
         )
     }
+
+    LaunchedEffect(currentRoute) { scope.isCastButtonExpanded = true }
 
     SideEffect {
         if (scope.showCastButton != effectiveShowCastButton) {
             scope.showCastButton = effectiveShowCastButton
-        }
-        if (scope.isCastButtonExpanded != isCastButtonExpanded) {
-            scope.isCastButtonExpanded = isCastButtonExpanded
         }
         if (scope.showNavSuite != showNavSuite) {
             scope.showNavSuite = showNavSuite

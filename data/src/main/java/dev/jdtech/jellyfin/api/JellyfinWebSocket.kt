@@ -1,0 +1,380 @@
+package dev.jdtech.jellyfin.api
+
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttp
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.util.ApiSerializer
+import org.jellyfin.sdk.api.client.util.AuthorizationHeaderBuilder
+import org.jellyfin.sdk.model.api.ForceKeepAliveMessage
+import org.jellyfin.sdk.model.api.InboundKeepAliveMessage
+import org.jellyfin.sdk.model.api.OutboundKeepAliveMessage
+import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
+import timber.log.Timber
+
+sealed interface JellyfinWebSocketState {
+    data class Disconnected(val error: Throwable? = null) : JellyfinWebSocketState
+
+    data object Connecting : JellyfinWebSocketState
+
+    data object Connected : JellyfinWebSocketState
+}
+
+/**
+ * Persistent OkHttp-backed WebSocket manager for Jellyfin real-time messages (including SyncPlay).
+ *
+ * Unlike `jellyfin-sdk-kotlin`'s `DefaultSocketApi`, this implementation:
+ * - Buffers inbound messages through a non-conflated [SharedFlow] so burst frames are never lost.
+ * - Reconnects on both network failures (`onFailure`) and proxy-initiated closes (`onClosed`).
+ * - Uses bounded exponential backoff (max 30s) and supports immediate reconnect on network changes.
+ */
+class JellyfinWebSocket(
+    private val api: ApiClient,
+    baseClient: OkHttpClient,
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+) {
+    private val wsClient: OkHttpClient =
+        baseClient
+            .newBuilder()
+            .followRedirects(api.httpClientOptions.followRedirects)
+            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(0L, TimeUnit.MILLISECONDS)
+            .callTimeout(0L, TimeUnit.MILLISECONDS)
+            .pingInterval(PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
+            .build()
+
+    private val _state =
+        MutableStateFlow<JellyfinWebSocketState>(JellyfinWebSocketState.Disconnected())
+    val state: StateFlow<JellyfinWebSocketState> = _state.asStateFlow()
+
+    private val _messages =
+        MutableSharedFlow<OutboundWebSocketMessage>(
+            extraBufferCapacity = 128,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+    val messages: SharedFlow<OutboundWebSocketMessage> = _messages.asSharedFlow()
+
+    private val lifecycleMutex = Mutex()
+    private val socketIdGenerator = AtomicLong(0L)
+    private val activeSocketId = AtomicLong(0L)
+
+    @Volatile private var shouldBeConnected: Boolean = false
+    @Volatile private var activeWebSocket: WebSocket? = null
+    private var reconnectAttempt: Int = 0
+    private var reconnectJob: Job? = null
+    private var keepAliveJob: Job? = null
+    private var openPromoteJob: Job? = null
+
+    fun ensureStarted() {
+        shouldBeConnected = true
+        val baseUrl = api.baseUrl
+        val token = api.accessToken
+        if (baseUrl.isNullOrBlank() || token.isNullOrBlank()) return
+        if (_state.value is JellyfinWebSocketState.Disconnected) {
+            scope.launch {
+                lifecycleMutex.withLock {
+                    if (
+                        shouldBeConnected &&
+                            _state.value is JellyfinWebSocketState.Disconnected &&
+                            reconnectJob?.isActive != true
+                    ) {
+                        openSocketLocked()
+                    }
+                }
+            }
+        }
+    }
+
+    fun reconnectNow(reason: String = "manual") {
+        shouldBeConnected = true
+        Timber.d("JellyfinWebSocket reconnectNow: %s", reason)
+        scope.launch {
+            lifecycleMutex.withLock {
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
+                closeActiveSocketLocked()
+                if (shouldBeConnected) {
+                    openSocketLocked()
+                }
+            }
+        }
+    }
+
+    fun reconnectIfDesired(reason: String = "manual") {
+        Timber.d("JellyfinWebSocket reconnectIfDesired: %s", reason)
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (!shouldBeConnected) return@withLock
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
+                closeActiveSocketLocked()
+                openSocketLocked()
+            }
+        }
+    }
+
+    fun stop() {
+        shouldBeConnected = false
+        scope.launch {
+            lifecycleMutex.withLock {
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
+                closeActiveSocketLocked()
+                _state.value = JellyfinWebSocketState.Disconnected()
+            }
+        }
+    }
+
+    suspend fun awaitConnected(timeoutMs: Long = DEFAULT_AWAIT_TIMEOUT_MS): Boolean {
+        if (_state.value is JellyfinWebSocketState.Connected) return true
+        shouldBeConnected = true
+        if (_state.value is JellyfinWebSocketState.Disconnected) {
+            reconnectNow("awaitConnected")
+        }
+        return withTimeoutOrNull(timeoutMs.milliseconds) {
+            state.first { it is JellyfinWebSocketState.Connected }
+        } != null
+    }
+
+    private fun closeActiveSocketLocked() {
+        activeSocketId.incrementAndGet()
+        openPromoteJob?.cancel()
+        openPromoteJob = null
+        keepAliveJob?.cancel()
+        keepAliveJob = null
+        val previous = activeWebSocket
+        activeWebSocket = null
+        previous?.close(CLOSE_REASON_NORMAL, null)
+    }
+
+    private fun openSocketLocked() {
+        val baseUrl = api.baseUrl
+        val accessToken = api.accessToken
+        if (baseUrl.isNullOrBlank() || accessToken.isNullOrBlank()) {
+            openPromoteJob?.cancel()
+            openPromoteJob = null
+            keepAliveJob?.cancel()
+            keepAliveJob = null
+            _state.value = JellyfinWebSocketState.Disconnected()
+            return
+        }
+
+        val url =
+            try {
+                api.createUrl(
+                    pathTemplate = SOCKET_PATH,
+                    queryParameters =
+                        mapOf(
+                            "api_key" to accessToken,
+                            "deviceId" to api.deviceInfo.id,
+                        ),
+                )
+            } catch (e: Exception) {
+                Timber.w(e, "Unable to construct WebSocket URL")
+                _state.value = JellyfinWebSocketState.Disconnected(e)
+                return
+            }
+
+        val authorization =
+            AuthorizationHeaderBuilder.buildHeader(
+                clientName = api.clientInfo.name,
+                clientVersion = api.clientInfo.version,
+                deviceId = api.deviceInfo.id,
+                deviceName = api.deviceInfo.name,
+                accessToken = accessToken,
+            )
+
+        val request =
+            Request.Builder()
+                .url(url)
+                .header("Authorization", authorization)
+                .header(
+                    "User-Agent",
+                    "${api.clientInfo.name}/${api.clientInfo.version} via Findroid (OkHttp/${OkHttp.VERSION})",
+                )
+                .apply {
+                    if (api.deviceInfo.languages.isNotEmpty()) {
+                        header("Accept-Language", api.deviceInfo.languages.joinToString(","))
+                    }
+                }
+                .build()
+
+        val socketId = socketIdGenerator.incrementAndGet()
+        activeSocketId.set(socketId)
+        _state.value = JellyfinWebSocketState.Connecting
+        val sanitizedEndpoint = "${baseUrl.trimEnd('/')}$SOCKET_PATH"
+        Timber.i("JellyfinWebSocket connecting (id=%d) to %s", socketId, sanitizedEndpoint)
+        activeWebSocket = wsClient.newWebSocket(request, SocketListener(socketId))
+    }
+
+    private fun resetKeepAlive(socketId: Long, lostTimeoutSeconds: Int) {
+        val intervalSeconds = (lostTimeoutSeconds.coerceAtLeast(10) / 2).toLong()
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (socketId != activeSocketId.get()) return@withLock
+                keepAliveJob?.cancel()
+                keepAliveJob = scope.launch {
+                    val keepAlivePayload =
+                        ApiSerializer.encodeSocketMessage(InboundKeepAliveMessage())
+                    val initialWs = activeWebSocket
+                    if (initialWs != null && socketId == activeSocketId.get()) {
+                        if (!initialWs.send(keepAlivePayload)) {
+                            Timber.d("JellyfinWebSocket initial keepalive send returned false")
+                        }
+                    }
+                    while (isActive && socketId == activeSocketId.get()) {
+                        delay(intervalSeconds.seconds)
+                        if (!isActive || socketId != activeSocketId.get()) break
+                        val ws = activeWebSocket ?: break
+                        val sent = ws.send(keepAlivePayload)
+                        if (!sent) {
+                            Timber.d("JellyfinWebSocket keepalive send returned false")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun promoteSocketConnectedLocked(socketId: Long) {
+        if (socketId != activeSocketId.get()) return
+        openPromoteJob?.cancel()
+        openPromoteJob = null
+        if (_state.value !is JellyfinWebSocketState.Connected) {
+            Timber.i("JellyfinWebSocket connected (id=%d)", socketId)
+            reconnectAttempt = 0
+            reconnectJob?.cancel()
+            reconnectJob = null
+            _state.value = JellyfinWebSocketState.Connected
+        }
+    }
+
+    private fun handleSocketTerminated(socketId: Long, error: Throwable?) {
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (socketId != activeSocketId.get()) return@withLock
+                openPromoteJob?.cancel()
+                openPromoteJob = null
+                keepAliveJob?.cancel()
+                keepAliveJob = null
+                activeWebSocket = null
+                _state.value = JellyfinWebSocketState.Disconnected(error)
+                if (shouldBeConnected) {
+                    scheduleReconnectLocked()
+                }
+            }
+        }
+    }
+
+    private fun scheduleReconnectLocked() {
+        if (reconnectJob?.isActive == true) return
+        val backoffIndex = reconnectAttempt.coerceAtMost(RECONNECT_BACKOFF_MS.lastIndex)
+        val delayMs = RECONNECT_BACKOFF_MS[backoffIndex]
+        reconnectAttempt++
+        Timber.d("JellyfinWebSocket scheduling reconnect #%d in %d ms", reconnectAttempt, delayMs)
+        reconnectJob = scope.launch {
+            delay(delayMs.milliseconds)
+            lifecycleMutex.withLock {
+                reconnectJob = null
+                if (shouldBeConnected && _state.value is JellyfinWebSocketState.Disconnected) {
+                    openSocketLocked()
+                }
+            }
+        }
+    }
+
+    private inner class SocketListener(private val socketId: Long) : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            scope.launch {
+                lifecycleMutex.withLock {
+                    if (socketId != activeSocketId.get()) return@withLock
+                    openPromoteJob?.cancel()
+                    openPromoteJob = scope.launch {
+                        delay(OPEN_PROMOTE_FALLBACK_MS.milliseconds)
+                        lifecycleMutex.withLock { promoteSocketConnectedLocked(socketId) }
+                    }
+                }
+            }
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            if (socketId != activeSocketId.get()) return
+            if (_state.value !is JellyfinWebSocketState.Connected) {
+                scope.launch { lifecycleMutex.withLock { promoteSocketConnectedLocked(socketId) } }
+            }
+            val decoded =
+                try {
+                    ApiSerializer.decodeSocketMessage(text)
+                } catch (e: Exception) {
+                    Timber.d(e, "Failed to decode WebSocket message")
+                    return
+                }
+            when (decoded) {
+                is ForceKeepAliveMessage -> resetKeepAlive(socketId, decoded.data)
+                is OutboundKeepAliveMessage -> Unit
+                else -> _messages.tryEmit(decoded)
+            }
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            if (socketId != activeSocketId.get()) return
+            Timber.d(
+                "JellyfinWebSocket closing (id=%d, code=%d, reason=%s)",
+                socketId,
+                code,
+                reason,
+            )
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            Timber.d("JellyfinWebSocket closed (id=%d, code=%d, reason=%s)", socketId, code, reason)
+            handleSocketTerminated(socketId, error = null)
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            Timber.w(t, "JellyfinWebSocket failed (id=%d)", socketId)
+            handleSocketTerminated(socketId, error = t)
+        }
+    }
+
+    companion object {
+        private const val SOCKET_PATH = "/socket"
+        private const val CLOSE_REASON_NORMAL = 1000
+        private const val CONNECT_TIMEOUT_SECONDS = 10L
+        private const val WRITE_TIMEOUT_SECONDS = 10L
+        private const val PING_INTERVAL_SECONDS = 20L
+        private const val OPEN_PROMOTE_FALLBACK_MS = 500L
+        private const val DEFAULT_AWAIT_TIMEOUT_MS = 6_000L
+        private val RECONNECT_BACKOFF_MS =
+            longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+    }
+}

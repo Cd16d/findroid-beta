@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -208,16 +210,6 @@ private fun SettingsServerNetworkLayout(
                         )
                     }
                 },
-                actions = {
-                    IconButton(
-                        onClick = { onAction(SettingsServerNetworkAction.RefreshAll) },
-                    ) {
-                        Icon(
-                            painter = painterResource(CoreR.drawable.ic_rotate_ccw),
-                            contentDescription = stringResource(SetupR.string.refresh_connections),
-                        )
-                    }
-                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -231,10 +223,9 @@ private fun SettingsServerNetworkLayout(
             // 1. Current server address
             item(key = "current_address") {
                 val activeUrl = state.activeAddressUrl
-                val isHttps = activeUrl?.startsWith("https", ignoreCase = true) == true
                 Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                     NetworkSectionLabel(
-                        iconRes = if (isHttps) CoreR.drawable.ic_lock else CoreR.drawable.ic_globe,
+                        iconRes = CoreR.drawable.ic_globe,
                         title = stringResource(SetupR.string.current_server_address),
                     )
                     Spacer(modifier = Modifier.height(MaterialTheme.spacings.small))
@@ -293,30 +284,10 @@ private fun SettingsServerNetworkLayout(
                                     if (state.isOffline || activeUrl == null)
                                         MaterialTheme.colorScheme.error
                                     else MaterialTheme.colorScheme.primary,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (!state.isOffline && activeUrl != null) {
-                                Spacer(modifier = Modifier.width(MaterialTheme.spacings.small))
-                                Surface(
-                                    shape = CentralShapes.Chip,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                ) {
-                                    Text(
-                                        text =
-                                            stringResource(
-                                                if (state.isActiveAddressLocal)
-                                                    SetupR.string.endpoint_local_badge
-                                                else SetupR.string.endpoint_external_badge,
-                                            ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier =
-                                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -365,14 +336,9 @@ private fun SettingsServerNetworkLayout(
             // 3. Local network card
             item(key = "local_network") {
                 val localAddr = state.localAddress
-                val localStatus =
-                    localAddr?.let { state.statuses[it.id] } ?: EndpointCheckStatus.UNKNOWN
-                val isLocalActive =
-                    localAddr != null && localAddr.id == state.currentAddressId && !state.isOffline
 
                 Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                     NetworkSectionLabel(
-                        iconRes = CoreR.drawable.ic_home,
                         title = stringResource(SetupR.string.local_network),
                     )
                     Spacer(modifier = Modifier.height(MaterialTheme.spacings.small))
@@ -418,87 +384,45 @@ private fun SettingsServerNetworkLayout(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
-                                modifier =
-                                    Modifier.size(32.dp).clip(CircleShape).clickable(
-                                        enabled = localAddr != null,
-                                    ) {
-                                        localAddr?.let {
-                                            onAction(
-                                                SettingsServerNetworkAction.ProbeSingle(it.id),
-                                            )
-                                        }
-                                    },
+                                modifier = Modifier.size(32.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                EndpointStatusIcon(status = localStatus)
-                            }
-                            Spacer(modifier = Modifier.width(MaterialTheme.spacings.small))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(MaterialTheme.spacings.small),
-                                ) {
-                                    Text(
-                                        text = stringResource(SetupR.string.local_endpoint),
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                    if (isLocalActive) {
-                                        ActiveEndpointChip()
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text =
-                                        localAddr?.address
-                                            ?: stringResource(
-                                                SetupR.string.local_endpoint_not_configured,
-                                            ),
-                                    style =
+                                Icon(
+                                    painter = painterResource(CoreR.drawable.ic_home),
+                                    contentDescription = null,
+                                    tint =
                                         if (localAddr != null) {
-                                            MaterialTheme.typography.bodyMedium.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                            )
+                                            MaterialTheme.colorScheme.onSurfaceVariant
                                         } else {
-                                            MaterialTheme.typography.bodyMedium
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                                alpha = 0.5f,
+                                            )
                                         },
-                                    color =
-                                        if (localAddr != null) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
-                            val editLocalLabel = stringResource(SetupR.string.edit_endpoint)
-                            val deleteLocalLabel = stringResource(CoreR.string.delete)
-                            val localActions = buildList {
-                                add(
-                                    SettingsPillAction(
-                                        iconRes = CoreR.drawable.ic_edit,
-                                        contentDescription = editLocalLabel,
-                                        onClick = {
-                                            dialogMode = NetworkEndpointDialogMode.EditLocal
-                                        },
-                                    ),
-                                )
-                                if (localAddr != null) {
-                                    add(
-                                        SettingsPillAction(
-                                            iconRes = CoreR.drawable.ic_trash,
-                                            contentDescription = deleteLocalLabel,
-                                            onClick = {
-                                                onAction(
-                                                    SettingsServerNetworkAction.ClearLocalEndpoint,
-                                                )
-                                            },
-                                            contentColor = MaterialTheme.colorScheme.error,
-                                        ),
-                                    )
-                                }
-                            }
-
                             Spacer(modifier = Modifier.width(MaterialTheme.spacings.small))
-                            SettingsActionPill(actions = localActions)
+                            Text(
+                                text =
+                                    localAddr?.address
+                                        ?: stringResource(
+                                            SetupR.string.local_endpoint_not_configured,
+                                        ),
+                                style =
+                                    if (localAddr != null) {
+                                        MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                    } else {
+                                        MaterialTheme.typography.bodyMedium
+                                    },
+                                color =
+                                    if (localAddr != null) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
 
@@ -513,27 +437,84 @@ private fun SettingsServerNetworkLayout(
                             modifier =
                                 Modifier.fillMaxWidth().padding(MaterialTheme.spacings.medium),
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    onAction(
-                                        SettingsServerNetworkAction.UseCurrentAddressAsLocal,
+                            if (localAddr == null) {
+                                OutlinedButton(
+                                    onClick = { dialogMode = NetworkEndpointDialogMode.EditLocal },
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(CoreR.drawable.ic_plus),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
                                     )
-                                },
-                                enabled =
-                                    state.activeAddressUrl != null ||
-                                        state.externalAddresses.isNotEmpty(),
-                                shape = CircleShape,
-                                modifier = Modifier.fillMaxWidth().height(44.dp),
-                            ) {
-                                Icon(
-                                    painter = painterResource(CoreR.drawable.ic_home),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(MaterialTheme.spacings.small))
-                                Text(
-                                    text = stringResource(SetupR.string.use_current_server_address),
-                                )
+                                    Spacer(modifier = Modifier.width(MaterialTheme.spacings.small))
+                                    Text(
+                                        text = stringResource(CoreR.string.add),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(MaterialTheme.spacings.small),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            dialogMode = NetworkEndpointDialogMode.EditLocal
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier.weight(1f).height(44.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(CoreR.drawable.ic_edit),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(
+                                            modifier = Modifier.width(MaterialTheme.spacings.small),
+                                        )
+                                        Text(
+                                            text = stringResource(SetupR.string.edit),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onAction(
+                                                SettingsServerNetworkAction.ClearLocalEndpoint,
+                                            )
+                                        },
+                                        shape = CircleShape,
+                                        colors =
+                                            ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error,
+                                            ),
+                                        border =
+                                            BorderStroke(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
+                                            ),
+                                        modifier = Modifier.weight(1f).height(44.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(CoreR.drawable.ic_trash),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(
+                                            modifier = Modifier.width(MaterialTheme.spacings.small),
+                                        )
+                                        Text(
+                                            text = stringResource(CoreR.string.delete),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -547,7 +528,6 @@ private fun SettingsServerNetworkLayout(
 
                 Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                     NetworkSectionLabel(
-                        iconRes = CoreR.drawable.ic_globe,
                         title = stringResource(SetupR.string.external_network),
                     )
                     Spacer(modifier = Modifier.height(MaterialTheme.spacings.small))
@@ -594,8 +574,6 @@ private fun SettingsServerNetworkLayout(
                                 val currentIndex by rememberUpdatedState(index)
                                 val status =
                                     state.statuses[address.id] ?: EndpointCheckStatus.UNKNOWN
-                                val isActiveEndpoint =
-                                    address.id == state.currentAddressId && !state.isOffline
                                 val targetShift =
                                     if (
                                         draggingIndex != null &&
@@ -698,30 +676,17 @@ private fun SettingsServerNetworkLayout(
                                             modifier = Modifier.width(MaterialTheme.spacings.small),
                                         )
 
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement =
-                                                    Arrangement.spacedBy(
-                                                        MaterialTheme.spacings.small,
-                                                    ),
-                                            ) {
-                                                Text(
-                                                    text = address.address,
-                                                    style =
-                                                        MaterialTheme.typography.bodyMedium.copy(
-                                                            fontFamily = FontFamily.Monospace,
-                                                        ),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                if (isActiveEndpoint) {
-                                                    ActiveEndpointChip()
-                                                }
-                                            }
-                                        }
+                                        Text(
+                                            text = address.address,
+                                            style =
+                                                MaterialTheme.typography.bodyMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
 
                                         val editExternalLabel =
                                             stringResource(SetupR.string.edit_endpoint)
@@ -935,6 +900,7 @@ private fun SettingsServerNetworkLayout(
             canMoveDown =
                 mode is NetworkEndpointDialogMode.EditExternal &&
                     mode.index < state.externalAddresses.lastIndex,
+            testBeforeSave = mode !is NetworkEndpointDialogMode.EditLocal,
             onTestUrl = onTestUrl,
             onMoveUp = {
                 if (mode is NetworkEndpointDialogMode.EditExternal) {
@@ -978,41 +944,27 @@ private fun SettingsServerNetworkLayout(
 
 @Composable
 private fun NetworkSectionLabel(
-    iconRes: Int,
     title: String,
     modifier: Modifier = Modifier,
+    iconRes: Int? = null,
 ) {
     Row(
         modifier = modifier.padding(start = MaterialTheme.spacings.medium),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (iconRes != null) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun ActiveEndpointChip(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = CentralShapes.Chip,
-        color = EmeraldGreen.copy(alpha = 0.16f),
-    ) {
-        Text(
-            text = stringResource(SetupR.string.active),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = EmeraldGreen,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }
@@ -1068,6 +1020,7 @@ private fun EndpointEditDialog(
     initialUrl: String,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    testBeforeSave: Boolean,
     onTestUrl: suspend (String) -> Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -1146,7 +1099,7 @@ private fun EndpointEditDialog(
                         showInvalidSyntax = true
                         return@Button
                     }
-                    if (unreachableConfirmed) {
+                    if (!testBeforeSave || unreachableConfirmed) {
                         onSave(trimmed)
                         return@Button
                     }
@@ -1224,7 +1177,6 @@ private fun SettingsServerNetworkLayoutPreview() {
                     externalAddresses = listOf(ext1, ext2),
                     statuses =
                         mapOf(
-                            local.id to EndpointCheckStatus.REACHABLE,
                             ext1.id to EndpointCheckStatus.REACHABLE,
                             ext2.id to EndpointCheckStatus.UNREACHABLE,
                         ),

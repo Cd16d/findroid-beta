@@ -23,6 +23,8 @@ android {
         register("beta") { initWith(getByName("release")) }
     }
 
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     buildFeatures { buildConfig = true }
 }
 
@@ -41,4 +43,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.libmpv)
     implementation(libs.timber)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

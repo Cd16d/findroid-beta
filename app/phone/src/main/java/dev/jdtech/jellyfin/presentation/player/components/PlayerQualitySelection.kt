@@ -20,12 +20,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -169,7 +172,7 @@ internal fun AutoQualityCard(
         if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerLowest
         }
     val borderColor =
         if (isSelected) {
@@ -318,6 +321,7 @@ internal fun AutoQualityCard(
  * @param onSelectResolution Callback when selecting this resolution tier.
  * @param onBitrateChanged Callback when changing the bitrate slider value.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ResolutionQualityCard(
     tier: ResolutionTier,
@@ -334,7 +338,7 @@ private fun ResolutionQualityCard(
         if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerLowest
         }
     val borderColor =
         if (isSelected) {
@@ -415,21 +419,35 @@ private fun ResolutionQualityCard(
             }
 
             AnimatedVisibility(visible = isSelected) {
+                val sliderState =
+                    remember(bitrates) {
+                        SliderState(
+                            value = currentIndex.toFloat(),
+                            steps = (bitrates.size - 2).coerceAtLeast(0),
+                            trackRange = 0f..(bitrates.size - 1).toFloat(),
+                        )
+                    }
+                LaunchedEffect(currentIndex, sliderState) {
+                    val target = currentIndex.toFloat()
+                    if (sliderState.value != target) {
+                        sliderState.value = target
+                    }
+                }
+
                 Column(
                     modifier =
                         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Slider(
-                        value = currentIndex.toFloat(),
+                        state = sliderState,
                         onValueChange = { floatVal ->
                             val idx = floatVal.roundToInt().coerceIn(0, bitrates.size - 1)
+                            sliderState.value = idx.toFloat()
                             if (idx != currentIndex) {
                                 onBitrateChanged(bitrates[idx])
                             }
                         },
-                        valueRange = 0f..(bitrates.size - 1).toFloat(),
-                        steps = (bitrates.size - 2).coerceAtLeast(0),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     )
 

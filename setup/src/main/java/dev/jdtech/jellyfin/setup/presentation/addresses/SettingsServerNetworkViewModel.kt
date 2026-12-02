@@ -51,8 +51,6 @@ sealed interface SettingsServerNetworkAction {
 
     data object ClearLocalEndpoint : SettingsServerNetworkAction
 
-    data object UseCurrentAddressAsLocal : SettingsServerNetworkAction
-
     data class AddExternalEndpoint(val url: String) : SettingsServerNetworkAction
 
     data class EditExternalEndpoint(val addressId: UUID, val url: String) :
@@ -159,7 +157,6 @@ constructor(
             is SettingsServerNetworkAction.ToggleAutoSwitch -> toggleAutoSwitch(action.enabled)
             is SettingsServerNetworkAction.SaveLocalEndpoint -> saveLocalEndpoint(action.url)
             is SettingsServerNetworkAction.ClearLocalEndpoint -> clearLocalEndpoint()
-            is SettingsServerNetworkAction.UseCurrentAddressAsLocal -> useCurrentAddressAsLocal()
             is SettingsServerNetworkAction.AddExternalEndpoint -> addExternalEndpoint(action.url)
             is SettingsServerNetworkAction.EditExternalEndpoint ->
                 editExternalEndpoint(action.addressId, action.url)
@@ -192,9 +189,8 @@ constructor(
         if (normalized.isEmpty()) return
 
         viewModelScope.launch(Dispatchers.IO) {
-            val saved = database.setLocalServerAddress(serverId, normalized)
+            database.setLocalServerAddress(serverId, normalized)
             serverConnectionManager.notifyConfigChanged(serverId)
-            probeAddress(saved)
         }
     }
 
@@ -218,18 +214,6 @@ constructor(
             }
             serverConnectionManager.notifyConfigChanged(serverId)
         }
-    }
-
-    private fun useCurrentAddressAsLocal() {
-        val serverId = targetServerId.ifBlank {
-            return
-        }
-        val currentUrl =
-            _state.value.activeAddressUrl
-                ?: _state.value.localAddress?.address
-                ?: _state.value.externalAddresses.firstOrNull()?.address
-                ?: return
-        saveLocalEndpoint(currentUrl)
     }
 
     private fun addExternalEndpoint(rawUrl: String) {
@@ -381,25 +365,23 @@ constructor(
     }
 
     private fun probeSingle(addressId: UUID) {
-        val target =
-            (_state.value.localAddress?.takeIf { it.id == addressId }
-                ?: _state.value.externalAddresses.firstOrNull { it.id == addressId }) ?: return
+        val target = _state.value.externalAddresses.firstOrNull { it.id == addressId } ?: return
         viewModelScope.launch { probeAddress(target) }
     }
 
     private fun probeAllEndpoints() {
-        val current = _state.value
-        val all = listOfNotNull(current.localAddress) + current.externalAddresses
-        if (all.isEmpty()) return
+        val external = _state.value.externalAddresses
+        if (external.isEmpty()) return
 
         viewModelScope.launch {
             _state.update { state ->
                 state.copy(
                     statuses =
-                        state.statuses + all.associate { it.id to EndpointCheckStatus.CHECKING },
+                        state.statuses +
+                            external.associate { it.id to EndpointCheckStatus.CHECKING },
                 )
             }
-            coroutineScope { all.map { addr -> async { probeAddress(addr) } }.awaitAll() }
+            coroutineScope { external.map { addr -> async { probeAddress(addr) } }.awaitAll() }
         }
     }
 

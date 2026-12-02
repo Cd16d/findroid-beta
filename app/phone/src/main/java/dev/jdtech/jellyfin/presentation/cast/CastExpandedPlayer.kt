@@ -22,7 +22,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,8 +110,8 @@ fun CastExpandedPlayer(
         val currentOnDismissCanceled by rememberUpdatedState(onDismissCanceled)
 
         val sheetState =
-            rememberModalBottomSheetState(
-                skipPartiallyExpanded = true,
+            rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
                 confirmValueChange = { targetValue ->
                     if (targetValue == SheetValue.Hidden) {
                         currentOnDismissStarted()
@@ -120,6 +120,7 @@ fun CastExpandedPlayer(
                     }
                     true
                 },
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
             )
 
         LaunchedEffect(sheetState) {

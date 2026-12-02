@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.text.TextOutput
@@ -46,17 +47,23 @@ import dev.jdtech.jellyfin.player.core.R as CoreR
 import dev.jdtech.jellyfin.player.core.domain.PlayMethodHelper
 import dev.jdtech.jellyfin.player.core.domain.PlaybackManager
 import dev.jdtech.jellyfin.player.core.domain.PlaylistManager
+import dev.jdtech.jellyfin.player.core.domain.models.AudioStreamInfo
 import dev.jdtech.jellyfin.player.core.domain.models.ExternalSubtitle
+import dev.jdtech.jellyfin.player.core.domain.models.MediaContentInfo
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackSessionInfo
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImages
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerMediaType
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerMode
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerStatus
+import dev.jdtech.jellyfin.player.core.domain.models.SyncPlayPlaybackInfo
 import dev.jdtech.jellyfin.player.core.domain.models.Track
+import dev.jdtech.jellyfin.player.core.domain.models.TranscodePlaybackInfo
 import dev.jdtech.jellyfin.player.core.domain.models.Trickplay
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
+import dev.jdtech.jellyfin.player.core.domain.models.VideoStreamInfo
 import dev.jdtech.jellyfin.player.core.domain.utils.NetworkSpeedUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils.getSegments
@@ -64,8 +71,16 @@ import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils.getSkipButtonTe
 import dev.jdtech.jellyfin.player.core.domain.utils.StreamUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
 import dev.jdtech.jellyfin.player.core.domain.utils.fetchTrickplay
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNotification
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeSync
 import dev.jdtech.jellyfin.player.local.audio.DialogueAudioProcessor
 import dev.jdtech.jellyfin.player.local.mpv.MPVPlayer
+import dev.jdtech.jellyfin.player.local.syncplay.SyncPlayForwardingPlayer
+import dev.jdtech.jellyfin.player.local.syncplay.SyncPlayPlaybackBridge
+import dev.jdtech.jellyfin.player.local.syncplay.SyncPlayPlayerCallbacks
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerBackend
@@ -75,7 +90,6 @@ import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
 import dev.jdtech.jellyfin.utils.getTranslatablePartName
 import java.io.File
 import java.io.IOException
-import java.util.ArrayList
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -91,6 +105,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -103,10 +119,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.PlayMethod
 import timber.log.Timber
 
-@OptIn(ExperimentalCoroutinesApi::class, UnstableApi::class)
+@kotlin.OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(UnstableApi::class)
 @HiltViewModel
 class PlayerViewModel
 @Inject
@@ -118,9 +136,16 @@ constructor(
     private val jellyfinApi: JellyfinApi,
     private val appPreferences: AppPreferences,
     private val savedStateHandle: SavedStateHandle,
+    private val syncPlayManager: SyncPlayManager,
+    private val syncPlayTimeSync: SyncPlayTimeSync,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel(), Player.Listener {
     val player: Player
+    val mediaSessionPlayer: Player
+    private val syncPlayBridge: SyncPlayPlaybackBridge
+
+    val syncPlayState: StateFlow<SyncPlayState> = syncPlayManager.state
+    val syncPlayNotifications: SharedFlow<SyncPlayNotification> = syncPlayManager.notifications
 
     private val _uiState =
         MutableStateFlow(
@@ -136,7 +161,9 @@ constructor(
                 showChapterMarkers = appPreferences.getValue(appPreferences.playerChapterMarkers),
                 maxTranscodeBitrateBps =
                     (appPreferences.getValue(appPreferences.castMaxBitrateKbps) * 1_000L)
-                        .coerceAtMost(Int.MAX_VALUE.toLong())
+                        .coerceAtMost(
+                            Int.MAX_VALUE.toLong(),
+                        )
                         .toInt(),
             ),
         )
@@ -205,6 +232,7 @@ constructor(
         get() = selectedAudioStreamIndex
 
     private var currentSource: FindroidSource? = null
+    private var currentSourceItemId: UUID? = null
     private var playSessionId: String? = null
     private var currentMediaSourceId: String? = null
     private var currentPlayMethod: PlayMethod = PlayMethod.DIRECT_PLAY
@@ -228,11 +256,13 @@ constructor(
 
     private val loadedExternalSubtitles = mutableListOf<LoadedExternalSubtitle>()
     private var currentPlayingMediaId: String? = null
+    private var suppressSameItemTransitionForMediaId: String? = null
+    private var endedReportedForMediaId: String? = null
     private var hasAttemptedDefaultSubtitleSelection = false
 
     private fun updateItemDuration() {
         val durationMs = player.duration
-        if (durationMs > 0L && durationMs != C.TIME_UNSET) {
+        if (durationMs > 0L) {
             lastKnownDurationMs = durationMs
         }
         itemDurationUs.set(if (durationMs == C.TIME_UNSET) C.TIME_UNSET else durationMs * 1000)
@@ -243,9 +273,13 @@ constructor(
     private var lastKnownPositionMs: Long = savedStateHandle["position"] ?: 0L
     private var lastKnownDurationMs: Long = 0L
     private var reloadStreamJob: Job? = null
+    private var reloadStreamGeneration: Long = 0L
     private var syncQueueJob: Job? = null
     private var sessionMeasuredSpeedBps: Int? = null
     private var currentMediaItemSegments: List<FindroidSegment> = emptyList()
+    private var savedPreSyncPlaySpeed: Float? = null
+    private var activeInitializeItemId: UUID? = null
+    private var hasStartedInitialLoad: Boolean = false
 
     // Segments preferences
     var segmentsSkipButton: Boolean = false
@@ -391,10 +425,10 @@ constructor(
                                     context: Context,
                                     enableFloatOutput: Boolean,
                                     enableAudioTrackPlaybackParams: Boolean,
-                                ): AudioSink? {
+                                ): AudioSink {
                                     return DefaultAudioSink.Builder(context)
                                         .setEnableFloatOutput(enableFloatOutput)
-                                        .setEnableAudioTrackPlaybackParams(
+                                        .setEnableAudioOutputPlaybackParameters(
                                             enableAudioTrackPlaybackParams,
                                         )
                                         .setAudioProcessors(arrayOf(dialogueAudioProcessor))
@@ -452,6 +486,7 @@ constructor(
                         .setPauseAtEndOfMediaItems(true)
                         .build()
                 }
+
                 PlayerBackend.MPV -> {
                     MPVPlayer.Builder(application)
                         .setAudioAttributes(audioAttributes, handleAudioFocus = true)
@@ -469,15 +504,139 @@ constructor(
                         .build()
                 }
             }
+
+        syncPlayBridge =
+            SyncPlayPlaybackBridge(
+                player = player,
+                syncPlayManager = syncPlayManager,
+                timeSync = syncPlayTimeSync,
+                scope = viewModelScope,
+                callbacks =
+                    object : SyncPlayPlayerCallbacks {
+                        override fun loadSyncPlayMediaItem(
+                            itemId: UUID,
+                            startPositionMs: Long,
+                            autoPlay: Boolean,
+                        ) {
+                            if (
+                                activeInitializeItemId == itemId &&
+                                    initializePlayerJob?.isActive == true
+                            ) {
+                                return
+                            }
+                            initializePlayer(
+                                itemId = itemId,
+                                itemKind = "",
+                                startFromBeginning = true,
+                                initialPositionOverrideMs = startPositionMs,
+                                autoPlay = autoPlay,
+                            )
+                        }
+
+                        override fun hasInitializedPlayback(): Boolean = hasStartedInitialLoad
+
+                        override fun isTranscodingStream(): Boolean =
+                            currentPlayMethod != PlayMethod.DIRECT_PLAY
+
+                        override fun onSyncPlaySessionEntered() {
+                            if (savedPreSyncPlaySpeed == null) {
+                                savedPreSyncPlaySpeed = _uiState.value.playbackSpeed
+                            }
+                            queueRunwayJob?.cancel()
+                            player.setPlaybackSpeed(1f)
+                            _uiState.update { it.copy(playbackSpeed = 1f) }
+                        }
+
+                        override fun onSyncPlaySessionExited() {
+                            val restoreSpeed =
+                                savedPreSyncPlaySpeed
+                                    ?: if (
+                                        appPreferences.getValue(
+                                            appPreferences.playerPlaybackSpeedRemember,
+                                        )
+                                    ) {
+                                        appPreferences.getValue(appPreferences.playerPlaybackSpeed)
+                                    } else {
+                                        1f
+                                    }
+                            savedPreSyncPlaySpeed = null
+                            player.setPlaybackSpeed(restoreSpeed)
+                            _uiState.update { it.copy(playbackSpeed = restoreSpeed) }
+                            updateQueueAvailability()
+                        }
+
+                        override fun onSyncPlayQueueChanged(
+                            hasPrevious: Boolean,
+                            hasNext: Boolean,
+                        ) {
+                            _uiState.update {
+                                it.copy(hasPreviousItem = hasPrevious, hasNextItem = hasNext)
+                            }
+                        }
+                    },
+            )
+
+        mediaSessionPlayer =
+            SyncPlayForwardingPlayer(
+                player = player,
+                isSyncPlayActive = { syncPlayManager.state.value.isActive },
+                onPlay = ::onUserPlay,
+                onPause = ::onUserPause,
+                onSeekTo = ::onUserSeekTo,
+                onSeekBack = {
+                    val backInc = player.seekBackIncrement.takeIf { it > 0L } ?: 10_000L
+                    onUserSeekRelativeDebounced(-backInc)
+                },
+                onSeekForward = {
+                    val forwardInc = player.seekForwardIncrement.takeIf { it > 0L } ?: 10_000L
+                    onUserSeekRelativeDebounced(forwardInc)
+                },
+                onNextItem = ::skipToNextItem,
+                onPreviousItem = ::skipToPreviousItem,
+            )
+
+        syncPlayBridge.start()
     }
 
     val isMpv: Boolean
         get() = player is MPVPlayer
 
-    fun initializePlayer(itemId: UUID, itemKind: String, startFromBeginning: Boolean) {
+    fun initializePlayer(
+        itemId: UUID,
+        itemKind: String,
+        startFromBeginning: Boolean,
+        initialPositionOverrideMs: Long? = null,
+        autoPlay: Boolean = true,
+    ) {
+        val syncStateBeforeInit = syncPlayManager.state.value
+        val activeSyncMedia = syncStateBeforeInit.activeGroupMedia
+        val effectiveItemId =
+            if (
+                syncStateBeforeInit.isActive &&
+                    itemKind.isBlank() &&
+                    activeSyncMedia != null &&
+                    activeSyncMedia.itemId != itemId &&
+                    !syncPlayManager.isQueueStartInFlightFor(
+                        itemId,
+                    )
+            ) {
+                activeSyncMedia.itemId
+            } else {
+                itemId
+            }
+        if (activeInitializeItemId == effectiveItemId && initializePlayerJob?.isActive == true) {
+            return
+        }
+        hasStartedInitialLoad = true
+        activeInitializeItemId = effectiveItemId
         currentMediaSourceId = null
         currentSource = null
+        currentSourceItemId = null
+        currentPlayingMediaId = null
+        suppressSameItemTransitionForMediaId = null
+        endedReportedForMediaId = null
         selectedAudioStreamIndex = null
+        _uiState.update { it.copy(fileLoaded = false) }
         player.addListener(this)
 
         val initialDialogueBoost =
@@ -490,8 +649,16 @@ constructor(
 
         if (appPreferences.getValue(appPreferences.playerPlaybackSpeedRemember)) {
             val savedSpeed = appPreferences.getValue(appPreferences.playerPlaybackSpeed)
-            player.setPlaybackSpeed(savedSpeed)
-            _uiState.update { it.copy(playbackSpeed = savedSpeed) }
+            if (syncPlayManager.state.value.isActive) {
+                if (savedPreSyncPlaySpeed == null) {
+                    savedPreSyncPlaySpeed = savedSpeed
+                }
+                player.setPlaybackSpeed(1f)
+                _uiState.update { it.copy(playbackSpeed = 1f) }
+            } else {
+                player.setPlaybackSpeed(savedSpeed)
+                _uiState.update { it.copy(playbackSpeed = savedSpeed) }
+            }
         }
 
         val rememberedQuality =
@@ -506,6 +673,7 @@ constructor(
                         val bps = parts.getOrNull(1)?.toIntOrNull() ?: 15_000_000
                         VideoQualityOption.createFixedOption(resName, bps)
                     }
+
                     else -> {
                         val tier =
                             VideoQualityOption.RESOLUTION_TIERS.firstOrNull { (name) ->
@@ -543,240 +711,333 @@ constructor(
         queueRunwayJob?.cancel()
         initializePlayerJob?.cancel()
         initializePlayerJob = viewModelScope.launch {
-            val selectedOption = _uiState.value.selectedQuality
+            try {
+                val selectedOption = _uiState.value.selectedQuality
 
-            // If Auto, measure network speed
-            val autoMeasuredBitrate =
-                if (selectedOption.isAuto) {
-                    _uiState.update { it.copy(isSpeedTesting = true) }
+                // If Auto, measure network speed
+                val autoMeasuredBitrate =
+                    if (selectedOption.isAuto) {
+                        _uiState.update { it.copy(isSpeedTesting = true) }
+                        try {
+                            NetworkSpeedUtils.measureNetworkSpeed(jellyfinApi)
+                        } finally {
+                            _uiState.update { it.copy(isSpeedTesting = false) }
+                        }
+                    } else null
+                sessionMeasuredSpeedBps = autoMeasuredBitrate
+
+                val maxTranscodeBitrateKbps =
+                    appPreferences.getValue(appPreferences.castMaxBitrateKbps)
+                val maxTranscodeBitrateBps =
+                    (maxTranscodeBitrateKbps * 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+                val speedBps = autoMeasuredBitrate ?: 15_000_000
+                val effectiveSpeedBps =
+                    if (maxTranscodeBitrateBps > 0) minOf(speedBps, maxTranscodeBitrateBps)
+                    else speedBps
+
+                val requestedBitrate: Int? =
+                    when {
+                        selectedOption.isOriginal -> null
+                        selectedOption.isAuto -> effectiveSpeedBps
+                        selectedOption.isFixed -> selectedOption.bitrateBps
+                        else -> null
+                    }
+
+                val effectiveBitrate =
+                    StreamUtils.computeEffectiveBitrate(
+                        settingMaxBitrateKbps = maxTranscodeBitrateKbps,
+                        requestedBitrate = requestedBitrate,
+                        isOriginal = selectedOption.isOriginal,
+                        isAuto = selectedOption.isAuto,
+                    )
+
+                val isExternalAudio =
+                    selectedAudioStreamIndex?.let { idx ->
+                        currentSource?.mediaStreams?.firstOrNull { it.index == idx }?.isExternal ==
+                            true
+                    } ?: false
+
+                val enableDirectPlay =
+                    (selectedOption.isOriginal || selectedOption.isAuto) && !isExternalAudio
+
+                val deviceProfile =
+                    DeviceCodecCapabilities.createDeviceProfile(
+                        maxBitrate = effectiveBitrate ?: 120_000_000,
+                        maxWidth = selectedOption.maxWidth,
+                        maxHeight = selectedOption.maxHeight,
+                    )
+
+                val window =
                     try {
-                        NetworkSpeedUtils.measureNetworkSpeed(jellyfinApi)
-                    } finally {
-                        _uiState.update { it.copy(isSpeedTesting = false) }
-                    }
-                } else null
-            sessionMeasuredSpeedBps = autoMeasuredBitrate
-
-            val maxTranscodeBitrateKbps = appPreferences.getValue(appPreferences.castMaxBitrateKbps)
-            val maxTranscodeBitrateBps =
-                (maxTranscodeBitrateKbps * 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-
-            val speedBps = autoMeasuredBitrate ?: 15_000_000
-            val effectiveSpeedBps =
-                if (maxTranscodeBitrateBps > 0) minOf(speedBps, maxTranscodeBitrateBps)
-                else speedBps
-
-            val requestedBitrate: Int? =
-                when {
-                    selectedOption.isOriginal -> null
-                    selectedOption.isAuto -> effectiveSpeedBps
-                    selectedOption.isFixed -> selectedOption.bitrateBps
-                    else -> null
-                }
-
-            val effectiveBitrate =
-                StreamUtils.computeEffectiveBitrate(
-                    settingMaxBitrateKbps = maxTranscodeBitrateKbps,
-                    requestedBitrate = requestedBitrate,
-                    isOriginal = selectedOption.isOriginal,
-                    isAuto = selectedOption.isAuto,
-                )
-
-            val isExternalAudio =
-                selectedAudioStreamIndex?.let { idx ->
-                    currentSource?.mediaStreams?.firstOrNull { it.index == idx }?.isExternal == true
-                } ?: false
-
-            val enableDirectPlay =
-                (selectedOption.isOriginal || selectedOption.isAuto) && !isExternalAudio
-
-            val deviceProfile =
-                DeviceCodecCapabilities.createDeviceProfile(
-                    maxBitrate = effectiveBitrate ?: 120_000_000,
-                    maxWidth = selectedOption.maxWidth,
-                    maxHeight = selectedOption.maxHeight,
-                )
-
-            val window =
-                try {
-                    val resolvedKind =
-                        BaseItemKind.fromNameOrNull(itemKind)
-                            ?: BaseItemKind.entries.firstOrNull {
-                                it.name.equals(itemKind, ignoreCase = true) ||
-                                    it.serialName.equals(itemKind, ignoreCase = true)
-                            }
-                            ?: repository.getItem(itemId)?.let { item ->
-                                when (item) {
-                                    is FindroidMovie -> BaseItemKind.MOVIE
-                                    is FindroidEpisode -> BaseItemKind.EPISODE
-                                    is FindroidShow -> BaseItemKind.SERIES
-                                    is FindroidSeason -> BaseItemKind.SEASON
-                                    else -> null
+                        val resolvedKind =
+                            BaseItemKind.fromNameOrNull(itemKind)
+                                ?: BaseItemKind.entries.firstOrNull {
+                                    it.name.equals(itemKind, ignoreCase = true) ||
+                                        it.serialName.equals(
+                                            itemKind,
+                                            ignoreCase = true,
+                                        )
                                 }
-                            }
-                            ?: BaseItemKind.fromName(itemKind)
+                                ?: repository.getItem(effectiveItemId)?.let { item ->
+                                    when (item) {
+                                        is FindroidMovie -> BaseItemKind.MOVIE
+                                        is FindroidEpisode -> BaseItemKind.EPISODE
+                                        is FindroidShow -> BaseItemKind.SERIES
+                                        is FindroidSeason -> BaseItemKind.SEASON
+                                        else -> null
+                                    }
+                                }
+                                ?: if (itemKind.isBlank()) {
+                                    BaseItemKind.VIDEO
+                                } else {
+                                    BaseItemKind.fromName(itemKind)
+                                }
 
-                    playlistManager.getInitialWindow(
-                        itemId = itemId,
-                        itemKind = resolvedKind,
-                        mediaSourceIndex = null,
-                        startFromBeginning = startFromBeginning,
-                        maxStreamingBitrate = effectiveBitrate,
-                        deviceProfile = deviceProfile,
-                        enableDirectPlay = enableDirectPlay,
-                    )
-                } catch (e: Exception) {
-                    if (e !is CancellationException) {
-                        Timber.e(e)
-                        Toast.makeText(application, e.localizedMessage, Toast.LENGTH_LONG).show()
-                    }
-                    null
-                }
-
-            if (window == null) {
-                Timber.e("No start item window, stopping player initialization")
-                return@launch
-            }
-            val startItem = window.currentItem
-            currentMediaSourceId = startItem.mediaSourceId
-
-            val sources =
-                try {
-                    repository.getMediaSources(
-                        itemId = itemId,
-                        includePath = true,
-                        maxStreamingBitrate = effectiveBitrate,
-                        audioStreamIndex = selectedAudioStreamIndex,
-                        mediaSourceId = currentMediaSourceId ?: currentSource?.id,
-                        deviceProfile = deviceProfile,
-                        enableDirectPlay = enableDirectPlay,
-                    )
-                } catch (e: Exception) {
-                    Timber.e(e, "Error fetching media sources in initializePlayer")
-                    emptyList()
-                }
-
-            val firstSource = sources.firstOrNull()
-            currentSource = firstSource
-            playSessionId = firstSource?.playSessionId ?: startItem.playSessionId
-            currentMediaSourceId = firstSource?.id ?: startItem.mediaSourceId
-
-            val isDirectPlay = (firstSource?.supportsDirectPlay == true) && enableDirectPlay
-            currentPlayMethod =
-                PlayMethodHelper.determinePlayMethod(
-                    supportsDirectPlay = firstSource?.supportsDirectPlay == true,
-                    enableDirectPlay = enableDirectPlay,
-                    transcodingUrl = firstSource?.transcodingUrl,
-                )
-
-            val effectiveAutoLabel =
-                if (selectedOption.isAuto) {
-                    resolveAutoLabel(
-                        source = firstSource,
-                        effectiveSpeedBps = effectiveSpeedBps,
-                        isDirectPlay = isDirectPlay,
-                    )
-                } else null
-
-            val targetUri =
-                firstSource?.let { source ->
-                    if (
-                        currentPlayMethod != PlayMethod.DIRECT_PLAY ||
-                            !source.transcodingUrl.isNullOrBlank()
-                    ) {
-                        StreamUtils.buildStreamUrl(
-                            baseUrl = repository.getBaseUrl(),
-                            itemId = itemId,
-                            mediaSourceId = source.id,
-                            transcodingUrl = source.transcodingUrl,
-                            audioStreamIndex = selectedAudioStreamIndex,
+                        playlistManager.getInitialWindow(
+                            itemId = effectiveItemId,
+                            itemKind = resolvedKind,
+                            mediaSourceIndex = null,
+                            startFromBeginning = startFromBeginning,
+                            maxStreamingBitrate = effectiveBitrate,
+                            deviceProfile = deviceProfile,
+                            enableDirectPlay = enableDirectPlay,
                         )
-                    } else {
-                        source.path.takeIf { it.isNotBlank() }
+                    } catch (e: Exception) {
+                        if (e !is CancellationException) {
+                            Timber.e(e)
+                            Toast.makeText(application, e.localizedMessage, Toast.LENGTH_LONG)
+                                .show()
+                        }
+                        null
                     }
-                } ?: startItem.mediaSourceUri
-            val initialSubtitles =
-                if ((currentPlayMethod != PlayMethod.DIRECT_PLAY) && (firstSource != null)) {
-                    firstSource.mediaStreams
-                        .asSequence()
-                        .filter {
-                            (it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE) &&
-                                (!it.path.isNullOrBlank())
+
+                if (window == null) {
+                    Timber.e("No start item window, stopping player initialization")
+                    return@launch
+                }
+                val startItem = window.currentItem
+                currentMediaSourceId = startItem.mediaSourceId
+
+                if (syncPlayManager.state.value.isActive) {
+                    syncPlayTimeSync.awaitInitialCalibration(timeoutMs = 2_500L)
+                    val postCalibrationState = syncPlayManager.state.value
+                    if (postCalibrationState.isActive) {
+                        val isGroupItem =
+                            postCalibrationState.activeGroupMedia?.itemId == startItem.itemId ||
+                                syncPlayManager.isQueueStartInFlightFor(
+                                    startItem.itemId,
+                                )
+                        if (!isGroupItem) {
+                            val localStartPos =
+                                initialPositionOverrideMs
+                                    ?: if (playbackPosition == 0L) {
+                                        startItem.playbackPosition
+                                    } else {
+                                        playbackPosition
+                                    }
+                            appScope.launch {
+                                syncPlayManager.startPlaybackForItem(
+                                    itemId = startItem.itemId,
+                                    startPositionMs = localStartPos,
+                                )
+                            }
                         }
-                        .map { mediaStream ->
-                            ExternalSubtitle(
-                                title = mediaStream.title,
-                                language = mediaStream.language,
-                                uri = mediaStream.path!!.toUri(),
-                                mimeType =
-                                    when (mediaStream.codec.lowercase()) {
-                                        "subrip",
-                                        "srt" -> MimeTypes.APPLICATION_SUBRIP
-                                        "webvtt",
-                                        "vtt" -> MimeTypes.TEXT_VTT
-                                        "ass",
-                                        "ssa" -> MimeTypes.TEXT_SSA
-                                        else -> MimeTypes.TEXT_VTT
-                                    },
-                                isForced = mediaStream.isForced ?: false,
-                                isHearingImpaired = mediaStream.isHearingImpaired ?: false,
-                                isDefault = mediaStream.isDefault ?: false,
-                                codec = mediaStream.codec,
-                                displayTitle = mediaStream.displayTitle,
-                                index = mediaStream.index,
+                    }
+                }
+
+                val sources =
+                    try {
+                        repository.getMediaSources(
+                            itemId = effectiveItemId,
+                            includePath = true,
+                            maxStreamingBitrate = effectiveBitrate,
+                            audioStreamIndex = selectedAudioStreamIndex,
+                            mediaSourceId = currentMediaSourceId ?: currentSource?.id,
+                            deviceProfile = deviceProfile,
+                            enableDirectPlay = enableDirectPlay,
+                        )
+                    } catch (e: Exception) {
+                        Timber.e(e, "Error fetching media sources in initializePlayer")
+                        emptyList()
+                    }
+
+                val firstSource = sources.firstOrNull()
+                currentSource = firstSource
+                currentSourceItemId = if (firstSource != null) effectiveItemId else null
+                playSessionId = firstSource?.playSessionId ?: startItem.playSessionId
+                currentMediaSourceId = firstSource?.id ?: startItem.mediaSourceId
+
+                val isDirectPlay = (firstSource?.supportsDirectPlay == true) && enableDirectPlay
+                currentPlayMethod =
+                    PlayMethodHelper.determinePlayMethod(
+                        supportsDirectPlay = firstSource?.supportsDirectPlay == true,
+                        enableDirectPlay = enableDirectPlay,
+                        transcodingUrl = firstSource?.transcodingUrl,
+                    )
+
+                val effectiveAutoLabel =
+                    if (selectedOption.isAuto) {
+                        resolveAutoLabel(
+                            source = firstSource,
+                            effectiveSpeedBps = effectiveSpeedBps,
+                            isDirectPlay = isDirectPlay,
+                        )
+                    } else null
+
+                val targetUri =
+                    firstSource?.let { source ->
+                        if (
+                            currentPlayMethod != PlayMethod.DIRECT_PLAY ||
+                                !source.transcodingUrl.isNullOrBlank()
+                        ) {
+                            StreamUtils.buildStreamUrl(
+                                baseUrl = repository.getBaseUrl(),
+                                itemId = effectiveItemId,
+                                mediaSourceId = source.id,
+                                transcodingUrl = source.transcodingUrl,
+                                audioStreamIndex = selectedAudioStreamIndex,
                             )
+                        } else {
+                            source.path.takeIf { it.isNotBlank() }
                         }
-                        .toList()
-                } else {
-                    startItem.externalSubtitles
+                    } ?: startItem.mediaSourceUri
+                val initialSubtitles =
+                    if ((currentPlayMethod != PlayMethod.DIRECT_PLAY) && (firstSource != null)) {
+                        firstSource.mediaStreams
+                            .asSequence()
+                            .filter {
+                                (it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE) &&
+                                    (!it.path.isNullOrBlank())
+                            }
+                            .map { mediaStream ->
+                                ExternalSubtitle(
+                                    title = mediaStream.title,
+                                    language = mediaStream.language,
+                                    uri = mediaStream.path!!.toUri(),
+                                    mimeType =
+                                        when (mediaStream.codec.lowercase()) {
+                                            "subrip",
+                                            "srt" -> MimeTypes.APPLICATION_SUBRIP
+
+                                            "webvtt",
+                                            "vtt" -> MimeTypes.TEXT_VTT
+
+                                            "ass",
+                                            "ssa" -> MimeTypes.TEXT_SSA
+
+                                            else -> MimeTypes.TEXT_VTT
+                                        },
+                                    isForced = mediaStream.isForced ?: false,
+                                    isHearingImpaired = mediaStream.isHearingImpaired ?: false,
+                                    isDefault = mediaStream.isDefault ?: false,
+                                    codec = mediaStream.codec,
+                                    displayTitle = mediaStream.displayTitle,
+                                    index = mediaStream.index,
+                                )
+                            }
+                            .toList()
+                    } else {
+                        startItem.externalSubtitles
+                    }
+                val updatedStartItem =
+                    startItem.copy(
+                        mediaSourceId = currentMediaSourceId ?: startItem.mediaSourceId,
+                        mediaSourceUri = targetUri,
+                        externalSubtitles = initialSubtitles,
+                        playSessionId = playSessionId ?: startItem.playSessionId,
+                    )
+
+                val streams = firstSource?.mediaStreams ?: emptyList()
+                val infoData =
+                    firstSource?.let { buildPlaybackInfoData(it, streams) } ?: PlaybackInfoData()
+
+                _uiState.update {
+                    it.copy(
+                        autoResolvedQualityLabel = effectiveAutoLabel,
+                        mediaStreams = streams,
+                        playbackInfoData = infoData,
+                    )
                 }
-            val updatedStartItem =
-                startItem.copy(mediaSourceUri = targetUri, externalSubtitles = initialSubtitles)
+                updateAvailableAudioTracks()
+                autoSelectDefaultSubtitleIfNeeded(player.currentTracks)
 
-            val streams = firstSource?.mediaStreams ?: emptyList()
-            val infoData =
-                firstSource?.let { buildPlaybackInfoData(it, streams) } ?: PlaybackInfoData()
+                val currentSyncState = syncPlayManager.state.value
+                val isSyncPlayActive = currentSyncState.isActive
+                val initialQueue = mutableListOf<PlayerItem>()
+                var activeIndex = 0
+                if (!isSyncPlayActive) {
+                    window.previousItem?.let { prev ->
+                        initialQueue.add(prev)
+                        activeIndex = 1
+                    }
+                }
+                initialQueue.add(updatedStartItem)
+                if (!isSyncPlayActive) {
+                    window.nextItem?.let { next -> initialQueue.add(next) }
+                }
 
-            _uiState.update {
-                it.copy(
-                    autoResolvedQualityLabel = effectiveAutoLabel,
-                    mediaStreams = streams,
-                    playbackInfoData = infoData,
+                items = initialQueue.toMutableList()
+                currentMediaItemIndex = activeIndex
+
+                val isGroupItem =
+                    isSyncPlayActive &&
+                        (currentSyncState.activeGroupMedia?.itemId == updatedStartItem.itemId ||
+                            syncPlayManager.isQueueStartInFlightFor(
+                                updatedStartItem.itemId,
+                            ))
+                if (isGroupItem) {
+                    syncPlayBridge.prepareForGroupItemAttach(updatedStartItem.itemId)
+                }
+                val liveSyncPos =
+                    if (isGroupItem) {
+                        syncPlayBridge.getLiveExpectedPositionMs()
+                            ?: syncPlayManager.getLiveActiveGroupPositionMs(updatedStartItem.itemId)
+                    } else null
+                val startPosition =
+                    liveSyncPos
+                        ?: initialPositionOverrideMs
+                        ?: if (playbackPosition == 0L) {
+                            updatedStartItem.playbackPosition
+                        } else {
+                            playbackPosition
+                        }
+                val effectiveAutoPlay =
+                    when {
+                        isSyncPlayActive && isGroupItem -> syncPlayBridge.shouldBePlaying()
+                        isSyncPlayActive -> false
+                        else -> autoPlay
+                    }
+                lastKnownPositionMs = startPosition
+
+                (player as? MPVPlayer)?.setInitialSeekExact(isSyncPlayActive)
+                (player as? ExoPlayer)?.setSeekParameters(
+                    if (isSyncPlayActive) SeekParameters.EXACT else SeekParameters.DEFAULT,
                 )
-            }
-            updateAvailableAudioTracks()
-            autoSelectDefaultSubtitleIfNeeded(player.currentTracks)
 
-            val initialQueue = mutableListOf<PlayerItem>()
-            var activeIndex = 0
-            window.previousItem?.let { prev ->
-                initialQueue.add(prev)
-                activeIndex = 1
-            }
-            initialQueue.add(updatedStartItem)
-            window.nextItem?.let { next -> initialQueue.add(next) }
-
-            items = initialQueue.toMutableList()
-            currentMediaItemIndex = activeIndex
-
-            val startPosition =
-                if (playbackPosition == 0L) {
-                    updatedStartItem.playbackPosition
+                player.setMediaItems(
+                    initialQueue.map { it.toMediaItem() },
+                    activeIndex,
+                    startPosition,
+                )
+                currentPlayingMediaId = updatedStartItem.itemId.toString()
+                updateQueueAvailability(updatedStartItem.itemId)
+                player.prepare()
+                if (effectiveAutoPlay) {
+                    player.play()
                 } else {
-                    playbackPosition
+                    player.playWhenReady = false
                 }
-            lastKnownPositionMs = startPosition
-
-            player.setMediaItems(initialQueue.map { it.toMediaItem() }, activeIndex, startPosition)
-            currentPlayingMediaId = updatedStartItem.itemId.toString()
-            updateQueueAvailability(updatedStartItem.itemId)
-            player.prepare()
-            player.play()
-            if (updatedStartItem.mediaType == PlayerMediaType.EPISODE) {
-                ensureQueueRunway(updatedStartItem.itemId)
+                loadItemMetadata(updatedStartItem.itemId)
+                if (!isSyncPlayActive && updatedStartItem.mediaType == PlayerMediaType.EPISODE) {
+                    ensureQueueRunway(updatedStartItem.itemId)
+                }
+            } finally {
+                if (activeInitializeItemId == effectiveItemId) {
+                    activeInitializeItemId = null
+                }
             }
         }
-        loadItemMetadata(itemId)
     }
 
     fun loadItemMetadata(itemId: UUID) {
@@ -842,17 +1103,16 @@ constructor(
                             isOriginal = selectedOption.isOriginal,
                             isAuto = selectedOption.isAuto,
                         )
+                    val itemSource = currentSource?.takeIf { currentSourceItemId == itemId }
                     val isExternalAudio =
                         selectedAudioStreamIndex?.let { idx ->
-                            currentSource
-                                ?.mediaStreams
-                                ?.firstOrNull { it.index == idx }
-                                ?.isExternal == true
+                            itemSource?.mediaStreams?.firstOrNull { it.index == idx }?.isExternal ==
+                                true
                         } ?: false
                     val enableDirectPlay =
                         (selectedOption.isOriginal || selectedOption.isAuto) && !isExternalAudio
                     val activeSource =
-                        currentSource
+                        itemSource
                             ?: run {
                                 val deviceProfile =
                                     DeviceCodecCapabilities.createDeviceProfile(
@@ -876,6 +1136,7 @@ constructor(
                                     }
                                 val firstSource = mediaSources.firstOrNull()
                                 currentSource = firstSource
+                                currentSourceItemId = if (firstSource != null) itemId else null
                                 playSessionId = firstSource?.playSessionId
                                 currentMediaSourceId = firstSource?.id
                                 currentPlayMethod =
@@ -896,7 +1157,8 @@ constructor(
                             }
 
                     if (
-                        currentPlayMethod != PlayMethod.DIRECT_PLAY &&
+                        reloadStreamJob?.isActive != true &&
+                            currentPlayMethod != PlayMethod.DIRECT_PLAY &&
                             activeSource != null &&
                             !activeSource.transcodingUrl.isNullOrBlank()
                     ) {
@@ -911,8 +1173,11 @@ constructor(
                             )
                         if (
                             currentItemObj != null &&
-                                currentItemObj.mediaSourceUri != expectedStreamUrl &&
-                                expectedStreamUrl.isNotBlank()
+                                expectedStreamUrl.isNotBlank() &&
+                                streamUrlsDifferIgnoringSession(
+                                    currentItemObj.mediaSourceUri,
+                                    expectedStreamUrl,
+                                )
                         ) {
                             reloadMediaStream()
                         }
@@ -938,12 +1203,9 @@ constructor(
                         when (item) {
                             is FindroidMovie -> item.people
                             is FindroidEpisode -> {
-                                if (item.people.isNotEmpty()) {
-                                    item.people
-                                } else {
-                                    show?.people ?: emptyList()
-                                }
+                                item.people.ifEmpty { show?.people ?: emptyList() }
                             }
+
                             else -> emptyList()
                         }
                     val streams = activeSource?.mediaStreams ?: emptyList()
@@ -1152,7 +1414,10 @@ constructor(
                 val isSelected = streamIdx == currentActiveIndex
                 val isDefault =
                     stream.isDefault == true ||
-                        stream.title.contains("default", ignoreCase = true) ||
+                        stream.title.contains(
+                            "default",
+                            ignoreCase = true,
+                        ) ||
                         stream.displayTitle?.contains("default", ignoreCase = true) == true
                 Track(
                     id = streamIdx,
@@ -1254,7 +1519,7 @@ constructor(
         val playerPos = player.currentPosition
         val currentPositionMs =
             when {
-                playerPos > 0L && playerPos != C.TIME_UNSET -> playerPos
+                playerPos > 0L -> playerPos
                 lastKnownPositionMs > 0L -> lastKnownPositionMs
                 else -> playerPos.coerceAtLeast(0L)
             }
@@ -1263,19 +1528,24 @@ constructor(
         val playerDuration = player.duration
         val durationMs =
             when {
-                playerDuration > 0L && playerDuration != C.TIME_UNSET -> playerDuration
+                playerDuration > 0L -> playerDuration
                 lastKnownDurationMs > 0L -> lastKnownDurationMs
                 else -> playerDuration
             }
-        if (durationMs > 0L && durationMs != C.TIME_UNSET) {
+        if (durationMs > 0L) {
             lastKnownDurationMs = durationMs
         }
 
+        val currentReloadGen = ++reloadStreamGeneration
         reloadStreamJob?.cancel()
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayBridge.onLocalStreamReloadStarted(currentPositionMs)
+        }
         reloadStreamJob = viewModelScope.launch {
             if (_uiState.value.selectedQuality.isAuto) {
                 _uiState.update { it.copy(isSpeedTesting = true) }
             }
+            var streamSwapDispatched = false
             try {
                 val selectedOption = _uiState.value.selectedQuality
 
@@ -1287,6 +1557,7 @@ constructor(
                             selectedOption.isAuto -> "auto"
                             selectedOption.isFixed ->
                                 "${selectedOption.resolutionName}_${selectedOption.bitrateBps}"
+
                             else -> "original"
                         }
                     appPreferences.setValue(appPreferences.playerDefaultQuality, prefKey)
@@ -1356,6 +1627,7 @@ constructor(
                     )
                 val newSource = sources.firstOrNull() ?: return@launch
                 currentSource = newSource
+                currentSourceItemId = itemId
                 playSessionId = newSource.playSessionId
                 currentMediaSourceId = newSource.id
 
@@ -1425,10 +1697,13 @@ constructor(
                                         when (mediaStream.codec.lowercase()) {
                                             "subrip",
                                             "srt" -> MimeTypes.APPLICATION_SUBRIP
+
                                             "webvtt",
                                             "vtt" -> MimeTypes.TEXT_VTT
+
                                             "ass",
                                             "ssa" -> MimeTypes.TEXT_SSA
+
                                             else -> MimeTypes.TEXT_VTT
                                         },
                                     isForced = mediaStream.isForced ?: false,
@@ -1445,8 +1720,10 @@ constructor(
                     }
                 val updatedItem =
                     currentItemObj.copy(
+                        mediaSourceId = newSource.id,
                         mediaSourceUri = newStreamUrl,
                         externalSubtitles = updatedSubtitles,
+                        playSessionId = newSource.playSessionId,
                     )
 
                 val currentItemIndex = items.indexOf(currentItemObj)
@@ -1488,16 +1765,40 @@ constructor(
                         baseMediaItem
                     }
 
-                player.setMediaItem(finalMediaItem, currentPositionMs)
+                val isSyncPlayActive = syncPlayManager.state.value.isActive
+                val waitingForReloadHandshake =
+                    isSyncPlayActive && syncPlayBridge.isWaitingForReloadReady()
+                val targetResumePosMs =
+                    if (isSyncPlayActive) {
+                        syncPlayBridge.getReloadTargetPositionMs(currentPositionMs)
+                    } else {
+                        currentPositionMs
+                    }
+                val shouldResumePlay =
+                    when {
+                        waitingForReloadHandshake -> false
+                        isSyncPlayActive -> syncPlayBridge.shouldBePlaying()
+                        else -> playWhenReady
+                    }
+
+                (player as? MPVPlayer)?.setInitialSeekExact(isSyncPlayActive)
+                (player as? ExoPlayer)?.setSeekParameters(
+                    if (isSyncPlayActive) SeekParameters.EXACT else SeekParameters.DEFAULT,
+                )
+
+                streamSwapDispatched = true
+                suppressSameItemTransitionForMediaId = itemId.toString()
+                syncPlayBridge.onLocalStreamSwapDispatched()
+                player.setMediaItem(finalMediaItem, targetResumePosMs)
                 player.prepare()
-                if (playWhenReady) player.play()
+                if (shouldResumePlay) player.play() else player.playWhenReady = false
 
                 targetInternalTrackIndex?.let { switchToTrack(C.TRACK_TYPE_AUDIO, it) }
 
                 if (!playbackManager.isReporting) {
                     playbackManager.startSession(
                         itemId = itemId,
-                        positionMs = currentPositionMs,
+                        positionMs = targetResumePosMs,
                         playMethod = currentPlayMethod,
                         mediaSourceId = currentMediaSourceId,
                         playSessionId = playSessionId,
@@ -1506,7 +1807,7 @@ constructor(
                 } else {
                     playbackManager.switchStreamSession(
                         itemId = itemId,
-                        positionMs = currentPositionMs,
+                        positionMs = targetResumePosMs,
                         newPlaySessionId = playSessionId,
                         newMediaSourceId = currentMediaSourceId,
                         newPlayMethod = currentPlayMethod,
@@ -1522,6 +1823,9 @@ constructor(
             } catch (e: Exception) {
                 Timber.e(e, "Error reloading media stream")
             } finally {
+                if (!streamSwapDispatched && currentReloadGen == reloadStreamGeneration) {
+                    syncPlayBridge.onLocalStreamReloadAborted()
+                }
                 _uiState.update { it.copy(isSpeedTesting = false) }
             }
         }
@@ -1607,12 +1911,45 @@ constructor(
         }
     }
 
+    private fun streamUrlsDifferIgnoringSession(urlA: String, urlB: String): Boolean {
+        if (urlA == urlB) return false
+        return try {
+            val uriA = urlA.toUri()
+            val uriB = urlB.toUri()
+            if (
+                uriA.scheme != uriB.scheme ||
+                    uriA.authority != uriB.authority ||
+                    uriA.path != uriB.path
+            ) {
+                return true
+            }
+            fun normalizedQuery(uri: Uri): List<Pair<String, String?>> =
+                uri.queryParameterNames
+                    .asSequence()
+                    .mapNotNull { key ->
+                        key.lowercase().takeUnless { it == "playsessionid" || it == "api_key" }
+                    }
+                    .distinct()
+                    .sorted()
+                    .map { lowerKey ->
+                        val origKey =
+                            uri.queryParameterNames.first { it.equals(lowerKey, ignoreCase = true) }
+                        lowerKey to uri.getQueryParameter(origKey)
+                    }
+                    .toList()
+            normalizedQuery(uriA) != normalizedQuery(uriB)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     private fun resolveAutoLabel(
         source: FindroidSource?,
         effectiveSpeedBps: Int,
         isDirectPlay: Boolean,
     ): String {
-        if (isDirectPlay) return "Original • Direct Play"
+        if (isDirectPlay)
+            return application.getString(CoreR.string.quality_auto_original_direct_play)
         val videoStream =
             source?.mediaStreams?.firstOrNull {
                 it.type == org.jellyfin.sdk.model.api.MediaStreamType.VIDEO
@@ -1630,7 +1967,11 @@ constructor(
             chosenTier.bitratesBps.asSequence().filter { it <= effectiveSpeedBps }.maxOrNull()
                 ?: chosenTier.bitratesBps.minOrNull()
                 ?: chosenTier.defaultBitrateBps
-        return "${chosenTier.name} • ${VideoQualityOption.formatBitrate(chosenBitrate)}"
+        return application.getString(
+            CoreR.string.quality_auto_tier_format,
+            chosenTier.name,
+            VideoQualityOption.formatBitrate(chosenBitrate),
+        )
     }
 
     private fun buildPlaybackInfoData(
@@ -1649,17 +1990,12 @@ constructor(
 
         val playMethodStr =
             when (currentPlayMethod) {
-                PlayMethod.DIRECT_PLAY -> "Direct Play"
-                PlayMethod.DIRECT_STREAM -> "Direct Stream"
-                PlayMethod.TRANSCODE -> "Transcode"
+                PlayMethod.DIRECT_PLAY -> application.getString(CoreR.string.quality_direct_play)
+                PlayMethod.DIRECT_STREAM ->
+                    application.getString(CoreR.string.play_method_direct_stream)
+                PlayMethod.TRANSCODE -> application.getString(CoreR.string.play_method_transcode)
             }
         val isTranscoding = currentPlayMethod == PlayMethod.TRANSCODE
-        val streamType =
-            when (currentPlayMethod) {
-                PlayMethod.DIRECT_PLAY -> "Direct (http)"
-                PlayMethod.DIRECT_STREAM -> "Direct Stream (remux)"
-                PlayMethod.TRANSCODE -> "HLS (https)"
-            }
 
         val containerExt =
             source.container?.uppercase() ?: source.name.substringAfterLast('.', "MKV").uppercase()
@@ -1679,7 +2015,10 @@ constructor(
                 "${videoStream.width}x${videoStream.height}"
             } else ""
 
-        val frameRateText = videoStream?.frameRate?.let { String.format(Locale.US, "%.2f fps", it) }
+        val frameRateText =
+            videoStream?.frameRate?.let {
+                application.getString(CoreR.string.playback_info_framerate_format, it)
+            }
 
         val rangeType = videoStream?.videoRangeType
         val dynamicRange =
@@ -1692,16 +2031,29 @@ constructor(
         val audioChannels =
             when {
                 !audioStream?.channelLayout.isNullOrBlank() -> audioStream.channelLayout
-                audioStream?.channels != null -> "${audioStream.channels} Ch"
+                audioStream?.channels != null ->
+                    application.getString(
+                        CoreR.string.playback_info_channels_format,
+                        audioStream.channels,
+                    )
+
                 else -> null
             }
 
-        val audioSampleRateText = audioStream?.sampleRate?.let { "$it Hz" }
+        val audioSampleRateText =
+            audioStream?.sampleRate?.let {
+                application.getString(CoreR.string.playback_info_sample_rate_format, it)
+            }
 
         val videoProfile =
             listOfNotNull(
                     videoStream?.profile,
-                    videoStream?.level?.let { "Lv $it" },
+                    videoStream?.level?.let {
+                        application.getString(
+                            CoreR.string.playback_info_level_format,
+                            it.toString(),
+                        )
+                    },
                 )
                 .asSequence()
                 .filter { it.isNotBlank() }
@@ -1717,7 +2069,9 @@ constructor(
         val transcodeVideoCodec =
             when (currentPlayMethod) {
                 PlayMethod.TRANSCODE -> uri?.getQueryParameter("VideoCodec")?.uppercase() ?: "H264"
-                PlayMethod.DIRECT_STREAM -> "Copy"
+                PlayMethod.DIRECT_STREAM ->
+                    application.getString(CoreR.string.playback_info_codec_copy)
+
                 PlayMethod.DIRECT_PLAY -> null
             }
 
@@ -1726,14 +2080,26 @@ constructor(
                 PlayMethod.TRANSCODE -> {
                     val aCodec = uri?.getQueryParameter("AudioCodec")?.uppercase() ?: "AAC"
                     val aChannels = uri?.getQueryParameter("AudioChannels")
-                    if (aChannels != null) "$aCodec ($aChannels Ch)" else aCodec
+                    if (aChannels != null) {
+                        application.getString(
+                            CoreR.string.playback_info_audio_codec_channels_format,
+                            aCodec,
+                            aChannels,
+                        )
+                    } else {
+                        aCodec
+                    }
                 }
+
                 PlayMethod.DIRECT_STREAM -> {
                     val aCodec = uri?.getQueryParameter("AudioCodec")
                     if (aCodec != null && !aCodec.equals("copy", ignoreCase = true)) {
                         aCodec.uppercase()
-                    } else "Copy"
+                    } else {
+                        application.getString(CoreR.string.playback_info_codec_copy)
+                    }
                 }
+
                 PlayMethod.DIRECT_PLAY -> null
             }
 
@@ -1765,32 +2131,56 @@ constructor(
                 if (total > 0) VideoQualityOption.formatBitrate(total) else null
             } else null
 
-        return PlaybackInfoData(
-            playerBackend = "$backendName ($playMethodStr)",
-            playMethod = playMethodStr,
-            streamType = streamType,
-            playerResolution = videoRes,
-            videoResolution = videoRes,
-            isTranscoding = isTranscoding || currentPlayMethod == PlayMethod.DIRECT_STREAM,
-            transcodeVideoCodec = transcodeVideoCodec,
-            transcodeAudioCodec = transcodeAudioCodec,
-            transcodeResolution = transcodeResolution,
-            transcodeProgressRatio = null,
-            transcodeProgressText = null,
-            transcodeSpeed = null,
-            transcodeBitrate = transcodeBitrate,
-            transcodeReasons = transcodeReasons,
-            container = containerExt,
-            sizeText = sizeText.takeIf { it.isNotBlank() },
-            bitrateText = bitrateText.takeIf { it.isNotBlank() },
-            videoCodec = videoStream?.codec?.uppercase(),
-            videoProfile = videoProfile,
-            videoFrameRate = frameRateText,
-            videoBitDepth = "${videoStream?.bitDepth ?: 8} Bit",
-            dynamicRange = dynamicRange,
-            audioCodec = audioStream?.codec?.uppercase(),
-            audioChannels = audioChannels,
-            audioSampleRate = audioSampleRateText,
+        return applySyncPlayInfo(
+            PlaybackInfoData(
+                playback =
+                    PlaybackSessionInfo(
+                        playerBackend = backendName,
+                        streamType = playMethodStr,
+                        playerResolution = videoRes,
+                        videoResolution = videoRes,
+                    ),
+                transcode =
+                    if (isTranscoding || currentPlayMethod == PlayMethod.DIRECT_STREAM) {
+                        TranscodePlaybackInfo(
+                            videoCodec = transcodeVideoCodec,
+                            audioCodec = transcodeAudioCodec,
+                            resolution = transcodeResolution,
+                            bitrate = transcodeBitrate,
+                            reasons = transcodeReasons,
+                        )
+                    } else {
+                        null
+                    },
+                media =
+                    MediaContentInfo(
+                        container = containerExt,
+                        sizeText = sizeText.takeIf { it.isNotBlank() },
+                        bitrateText = bitrateText.takeIf { it.isNotBlank() },
+                        video =
+                            videoStream?.let { stream ->
+                                VideoStreamInfo(
+                                    codec = stream.codec.uppercase(),
+                                    profile = videoProfile,
+                                    frameRate = frameRateText,
+                                    bitDepth =
+                                        application.getString(
+                                            CoreR.string.playback_info_bit_depth_format,
+                                            stream.bitDepth ?: 8,
+                                        ),
+                                    dynamicRange = dynamicRange,
+                                )
+                            },
+                        audio =
+                            audioStream?.let { stream ->
+                                AudioStreamInfo(
+                                    codec = stream.codec.uppercase(),
+                                    channels = audioChannels,
+                                    sampleRate = audioSampleRateText,
+                                )
+                            },
+                    ),
+            ),
         )
     }
 
@@ -1813,45 +2203,65 @@ constructor(
                     "ContainerNotSupported" -> CoreR.string.transcode_reason_container_not_supported
                     "VideoCodecNotSupported" ->
                         CoreR.string.transcode_reason_video_codec_not_supported
+
                     "AudioCodecNotSupported" ->
                         CoreR.string.transcode_reason_audio_codec_not_supported
+
                     "SubtitleCodecNotSupported" ->
                         CoreR.string.transcode_reason_subtitle_codec_not_supported
+
                     "AudioProfileNotSupported" ->
                         CoreR.string.transcode_reason_audio_profile_not_supported
+
                     "AudioChannelsNotSupported" ->
                         CoreR.string.transcode_reason_audio_channels_not_supported
+
                     "AudioBitrateExceedsLimit" ->
                         CoreR.string.transcode_reason_audio_bitrate_exceeds_limit
+
                     "AudioSampleRateNotSupported" ->
                         CoreR.string.transcode_reason_audio_sample_rate_not_supported
+
                     "AudioBitDepthNotSupported" ->
                         CoreR.string.transcode_reason_audio_bit_depth_not_supported
+
                     "VideoProfileNotSupported" ->
                         CoreR.string.transcode_reason_video_profile_not_supported
+
                     "VideoLevelNotSupported" ->
                         CoreR.string.transcode_reason_video_level_not_supported
+
                     "VideoResolutionNotSupported" ->
                         CoreR.string.transcode_reason_video_resolution_not_supported
+
                     "VideoBitrateExceedsLimit" ->
                         CoreR.string.transcode_reason_video_bitrate_exceeds_limit
+
                     "VideoFramerateExceedsLimit" ->
                         CoreR.string.transcode_reason_video_framerate_exceeds_limit
+
                     "RefFramesNotSupported" ->
                         CoreR.string.transcode_reason_ref_frames_not_supported
+
                     "AnamorphicVideoNotSupported" ->
                         CoreR.string.transcode_reason_anamorphic_video_not_supported
+
                     "InterlacedVideoNotSupported" ->
                         CoreR.string.transcode_reason_interlaced_video_not_supported
+
                     "VideoRangeTypeNotSupported" ->
                         CoreR.string.transcode_reason_video_range_type_not_supported
+
                     "ContainerBitrateExceedsLimit" ->
                         CoreR.string.transcode_reason_container_bitrate_exceeds_limit
+
                     "DeviceProfileNotSatisfied" ->
                         CoreR.string.transcode_reason_device_profile_not_satisfied
+
                     "AudioIsExternal" -> CoreR.string.transcode_reason_audio_is_external
                     "SecondaryAudioNotSupported" ->
                         CoreR.string.transcode_reason_secondary_audio_not_supported
+
                     "DirectPlayError" -> CoreR.string.transcode_reason_direct_play_error
                     else -> null
                 }
@@ -1869,11 +2279,12 @@ constructor(
 
     fun resetPlaybackStatsHistory() {
         _uiState.update { state ->
+            val currentInfo = state.playbackInfoData
             state.copy(
                 playbackInfoData =
-                    state.playbackInfoData.copy(
-                        transcodeSpeedHistory = emptyList(),
-                        bufferHealthHistory = emptyList(),
+                    currentInfo.copy(
+                        transcode = currentInfo.transcode?.copy(speedHistory = emptyList()),
+                        nerdStats = currentInfo.nerdStats.copy(bufferHealthHistory = emptyList()),
                     ),
             )
         }
@@ -1896,11 +2307,14 @@ constructor(
             when (player.playbackState) {
                 Player.STATE_BUFFERING ->
                     application.getString(CoreR.string.playback_status_buffering)
+
                 Player.STATE_READY ->
                     if (currentPlay) application.getString(CoreR.string.playback_status_playing)
                     else application.getString(CoreR.string.playback_status_paused)
+
                 Player.STATE_IDLE,
                 Player.STATE_ENDED -> application.getString(CoreR.string.playback_status_idle)
+
                 else -> application.getString(CoreR.string.playback_status_idle)
             }
 
@@ -1912,7 +2326,11 @@ constructor(
             }
 
         val currentBufferSecs = (player.totalBufferedDuration / 1000f).coerceAtLeast(0f)
-        val bufferHealthText = String.format(Locale.US, "%.1f s", currentBufferSecs)
+        val bufferHealthText =
+            application.getString(
+                CoreR.string.playback_info_buffer_health_format,
+                currentBufferSecs,
+            )
         val audioOutputText =
             if (isMpv) {
                 when (appPreferences.getPlayerMpvAo()) {
@@ -1926,15 +2344,20 @@ constructor(
 
         _uiState.update { state ->
             val cur = state.playbackInfoData
-            val newBufHistory = (cur.bufferHealthHistory + currentBufferSecs).takeLast(60)
+            val newBufHistory = (cur.nerdStats.bufferHealthHistory + currentBufferSecs).takeLast(60)
             state.copy(
                 playbackInfoData =
-                    cur.copy(
-                        droppedFrames = droppedCount,
-                        bufferHealth = bufferHealthText,
-                        playbackStatus = statusText,
-                        audioOutput = audioOutputText,
-                        bufferHealthHistory = newBufHistory,
+                    applySyncPlayInfo(
+                        cur.copy(
+                            nerdStats =
+                                cur.nerdStats.copy(
+                                    droppedFrames = droppedCount,
+                                    bufferHealth = bufferHealthText,
+                                    playbackStatus = statusText,
+                                    audioOutput = audioOutputText,
+                                    bufferHealthHistory = newBufHistory,
+                                ),
+                        ),
                     ),
             )
         }
@@ -1951,14 +2374,20 @@ constructor(
                 }
                 val playMethodStr =
                     when (currentPlayMethod) {
-                        PlayMethod.DIRECT_PLAY -> "Direct Play"
-                        PlayMethod.DIRECT_STREAM -> "Direct Stream"
-                        PlayMethod.TRANSCODE -> "Transcode"
+                        PlayMethod.DIRECT_PLAY ->
+                            application.getString(CoreR.string.quality_direct_play)
+
+                        PlayMethod.DIRECT_STREAM ->
+                            application.getString(CoreR.string.play_method_direct_stream)
+
+                        PlayMethod.TRANSCODE ->
+                            application.getString(CoreR.string.play_method_transcode)
                     }
                 val backendName = if (isMpv) "MPV" else "ExoPlayer"
 
                 _uiState.update { state ->
                     val currentInfo = state.playbackInfoData
+                    val existingTranscode = currentInfo.transcode ?: TranscodePlaybackInfo()
                     val completion = transInfo.completionPercentage
                     val fps = transInfo.framerate
                     val origFps =
@@ -1970,10 +2399,10 @@ constructor(
 
                     val progressRatio =
                         completion?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) }
-                            ?: currentInfo.transcodeProgressRatio
+                            ?: existingTranscode.progressRatio
                     val progressText =
                         completion?.let { String.format(Locale.US, "%.1f%%", it) }
-                            ?: currentInfo.transcodeProgressText
+                            ?: existingTranscode.progressText
 
                     val speedText =
                         if (fps != null && fps > 0) {
@@ -1981,69 +2410,119 @@ constructor(
                                 val ratio = fps / origFps
                                 String.format(Locale.US, "%.2f×", ratio)
                             } else null
-                        } else currentInfo.transcodeSpeed
+                        } else existingTranscode.speed
 
                     val bitrateText =
                         transInfo.bitrate?.let { VideoQualityOption.formatBitrate(it) }
-                            ?: currentInfo.transcodeBitrate
+                            ?: existingTranscode.bitrate
 
                     val resText =
                         if (currentPlayMethod == PlayMethod.DIRECT_STREAM) {
-                            currentInfo.videoResolution
+                            currentInfo.playback.videoResolution
                         } else if (transInfo.width != null && transInfo.height != null) {
                             "${transInfo.width}x${transInfo.height}"
-                        } else currentInfo.transcodeResolution
+                        } else existingTranscode.resolution
 
                     val vCodec =
                         if (
                             currentPlayMethod == PlayMethod.DIRECT_STREAM || transInfo.isVideoDirect
                         ) {
-                            "Copy"
+                            application.getString(CoreR.string.playback_info_codec_copy)
                         } else {
-                            transInfo.videoCodec?.uppercase() ?: currentInfo.transcodeVideoCodec
+                            transInfo.videoCodec?.uppercase() ?: existingTranscode.videoCodec
                         }
 
                     val aCodec =
                         if (transInfo.isAudioDirect) {
-                            "Copy"
+                            application.getString(CoreR.string.playback_info_codec_copy)
                         } else {
                             transInfo.audioCodec?.uppercase()?.let {
-                                if (transInfo.audioChannels != null)
-                                    "$it (${transInfo.audioChannels} Ch)"
-                                else it
-                            } ?: currentInfo.transcodeAudioCodec
+                                if (transInfo.audioChannels != null) {
+                                    application.getString(
+                                        CoreR.string.playback_info_audio_codec_channels_format,
+                                        it,
+                                        transInfo.audioChannels.toString(),
+                                    )
+                                } else {
+                                    it
+                                }
+                            } ?: existingTranscode.audioCodec
                         }
 
                     val reasons =
                         if (transInfo.transcodeReasons.isNotEmpty()) {
                             parseTranscodeReasonKeys(transInfo.transcodeReasons.map { it.name })
-                        } else currentInfo.transcodeReasons
+                        } else existingTranscode.reasons
 
                     val newSpeedHistory =
                         if (fps != null && fps > 0) {
-                            (currentInfo.transcodeSpeedHistory + fps).takeLast(60)
-                        } else currentInfo.transcodeSpeedHistory
+                            (existingTranscode.speedHistory + fps).takeLast(60)
+                        } else existingTranscode.speedHistory
 
                     state.copy(
                         playbackInfoData =
                             currentInfo.copy(
-                                playerBackend = "$backendName ($playMethodStr)",
-                                playMethod = playMethodStr,
-                                isTranscoding = true,
-                                transcodeProgressRatio = progressRatio,
-                                transcodeProgressText = progressText,
-                                transcodeSpeed = speedText,
-                                transcodeBitrate = bitrateText,
-                                transcodeResolution = resText,
-                                transcodeVideoCodec = vCodec,
-                                transcodeAudioCodec = aCodec,
-                                transcodeReasons = reasons,
-                                transcodeSpeedHistory = newSpeedHistory,
+                                playback =
+                                    currentInfo.playback.copy(
+                                        playerBackend = backendName,
+                                        streamType = playMethodStr,
+                                    ),
+                                transcode =
+                                    existingTranscode.copy(
+                                        progressRatio = progressRatio,
+                                        progressText = progressText,
+                                        speed = speedText,
+                                        bitrate = bitrateText,
+                                        resolution = resText,
+                                        videoCodec = vCodec,
+                                        audioCodec = aCodec,
+                                        reasons = reasons,
+                                        speedHistory = newSpeedHistory,
+                                    ),
                             ),
                     )
                 }
             }
         }
+    }
+
+    private fun applySyncPlayInfo(info: PlaybackInfoData): PlaybackInfoData {
+        val syncState = syncPlayManager.state.value
+        if (!syncState.isActive) {
+            return if (info.syncPlay == null) info else info.copy(syncPlay = null)
+        }
+        val telemetry = syncPlayManager.telemetry.value
+        val syncedWith =
+            application.getString(
+                if (telemetry.isCalibrated) {
+                    CoreR.string.playback_info_syncplay_synced_server
+                } else {
+                    CoreR.string.playback_info_syncplay_synced_device
+                },
+            )
+        val timeOffset = String.format(Locale.US, "%.2f ms", telemetry.offsetMs)
+        val timeDiff = String.format(Locale.US, "%.2f ms", telemetry.driftMs)
+        val syncMethod =
+            when (telemetry.correctionMode) {
+                SyncPlayCorrectionMode.SPEED_TO_SYNC ->
+                    String.format(
+                        Locale.US,
+                        "SpeedToSync (×%.2f)",
+                        telemetry.playbackSpeed,
+                    )
+
+                SyncPlayCorrectionMode.SKIP_TO_SYNC -> "SkipToSync"
+                SyncPlayCorrectionMode.NONE -> application.getString(CoreR.string.none)
+            }
+        return info.copy(
+            syncPlay =
+                SyncPlayPlaybackInfo(
+                    syncedWith = syncedWith,
+                    timeOffset = timeOffset,
+                    timeDiff = timeDiff,
+                    syncMethod = syncMethod,
+                ),
+        )
     }
 
     private fun formatFileSize(sizeBytes: Long): String {
@@ -2074,6 +2553,21 @@ constructor(
 
     fun playEpisode(episode: FindroidEpisode) {
         if (episode.missing || !episode.canPlay) return
+        val syncState = syncPlayManager.state.value
+        if (syncState.isActive) {
+            viewModelScope.launch {
+                val existingEntry = syncState.queue.firstOrNull { it.itemId == episode.id }
+                if (existingEntry != null) {
+                    syncPlayManager.requestSetPlaylistItem(existingEntry.playlistItemId)
+                } else {
+                    syncPlayManager.startPlaybackForItem(
+                        itemId = episode.id,
+                        startPositionMs = 0L,
+                    )
+                }
+            }
+            return
+        }
         initializePlayer(
             itemId = episode.id,
             itemKind = BaseItemKind.EPISODE.serialName,
@@ -2149,7 +2643,9 @@ constructor(
                 .setLabel(
                     externalSubtitle.title.ifBlank {
                         externalSubtitle.displayTitle?.ifBlank { null }
-                            ?: application.getString(CoreR.string.external)
+                            ?: application.getString(
+                                CoreR.string.external,
+                            )
                     },
                 )
                 .setMimeType(externalSubtitle.mimeType)
@@ -2179,15 +2675,16 @@ constructor(
 
     private fun releasePlayer() {
         stopPlaybackProgressJob()
-        if (player.currentMediaItem?.mediaId == null) return
-        val position = player.currentPosition
-        val duration = player.duration
+        if (player.currentMediaItem?.mediaId != null) {
+            val position = player.currentPosition
+            val duration = player.duration
 
-        appScope.launch {
-            playbackManager.stopSession(
-                positionMs = position,
-                durationMs = duration,
-            )
+            appScope.launch {
+                playbackManager.stopSession(
+                    positionMs = position,
+                    durationMs = duration,
+                )
+            }
         }
 
         _uiState.value.currentTrickplay?.release()
@@ -2214,12 +2711,12 @@ constructor(
                 delay(1_000L.milliseconds)
                 if (player.isPlaying) {
                     val pos = player.currentPosition
-                    if (pos > 0L && pos != C.TIME_UNSET) {
+                    if (pos > 0L) {
                         lastKnownPositionMs = pos
                         savedStateHandle["position"] = pos
                     }
                     val dur = player.duration
-                    if (dur > 0L && dur != C.TIME_UNSET) {
+                    if (dur > 0L) {
                         lastKnownDurationMs = dur
                     }
                     updateCurrentSegment()
@@ -2243,7 +2740,7 @@ constructor(
 
     fun updatePlaybackProgress() {
         val currentPos = player.currentPosition
-        if (currentPos < 0L || currentPos == C.TIME_UNSET) {
+        if (currentPos < 0L) {
             return
         }
         lastKnownPositionMs = currentPos
@@ -2293,7 +2790,11 @@ constructor(
             Timber.tag("SegmentInfo").d("currentSegment: %s", currentSegment)
 
             val isAutoSkipConfigured =
-                segmentsAutoSkip && segmentsAutoSkipTypes.contains(currentSegment.type.toString())
+                segmentsAutoSkip &&
+                    !syncPlayManager.state.value.isActive &&
+                    segmentsAutoSkipTypes.contains(
+                        currentSegment.type.toString(),
+                    )
             val isSkipButtonConfigured =
                 segmentsSkipButton &&
                     segmentsSkipButtonTypes.contains(currentSegment.type.toString())
@@ -2331,10 +2832,23 @@ constructor(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        updateItemDuration()
         val newMediaId = mediaItem?.mediaId
+        if (
+            newMediaId != null &&
+                newMediaId == suppressSameItemTransitionForMediaId &&
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+        ) {
+            suppressSameItemTransitionForMediaId = null
+            updateItemDuration()
+            return
+        }
+        if (newMediaId != null && newMediaId != suppressSameItemTransitionForMediaId) {
+            suppressSameItemTransitionForMediaId = null
+        }
+        updateItemDuration()
         if (newMediaId != null && newMediaId != currentPlayingMediaId) {
             currentPlayingMediaId = newMediaId
+            endedReportedForMediaId = null
             val nextItem = items.firstOrNull { it.itemId.toString() == newMediaId }
             lastKnownPositionMs = nextItem?.playbackPosition ?: 0L
             lastKnownDurationMs = 0L
@@ -2362,7 +2876,10 @@ constructor(
         }
         if (
             reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
-                !appPreferences.getValue(appPreferences.playerAutoplayNext)
+                !syncPlayManager.state.value.isActive &&
+                !appPreferences.getValue(
+                    appPreferences.playerAutoplayNext,
+                )
         ) {
             player.pause()
             eventsChannel.trySend(PlayerEvents.NavigateBack)
@@ -2375,9 +2892,13 @@ constructor(
             try {
                 val item =
                     items.firstOrNull { it.itemId.toString() == targetMediaId } ?: return@launch
-                currentMediaSourceId = item.mediaSourceId
-                currentSource = null
-                selectedAudioStreamIndex = null
+                if (currentSourceItemId != item.itemId) {
+                    currentMediaSourceId = item.mediaSourceId
+                    currentSource = null
+                    currentSourceItemId = null
+                    selectedAudioStreamIndex = null
+                    currentPlayMethod = PlayMethod.DIRECT_PLAY
+                }
                 val parentIndexNumber = item.parentIndexNumber
                 val indexNumber = item.indexNumber
                 val indexNumberEnd = item.indexNumberEnd
@@ -2397,7 +2918,12 @@ constructor(
                             } else {
                                 ""
                             }
-                        val epTitle = "$baseStr$partSuffix • ${item.name}"
+                        val epTitle =
+                            application.getString(
+                                CoreR.string.player_episode_title_format,
+                                "$baseStr$partSuffix",
+                                item.name,
+                            )
                         val seriesName = item.seriesName?.takeIf { it.isNotBlank() }
                         if (seriesName != null) {
                             seriesName to epTitle
@@ -2441,7 +2967,10 @@ constructor(
 
                 playlistManager.setCurrentMediaItemIndex(item.itemId)
                 updateQueueAvailability(item.itemId)
-                if (item.mediaType == PlayerMediaType.EPISODE) {
+                if (
+                    !syncPlayManager.state.value.isActive &&
+                        item.mediaType == PlayerMediaType.EPISODE
+                ) {
                     ensureQueueRunway(item.itemId)
                 }
             } catch (e: Exception) {
@@ -2451,9 +2980,23 @@ constructor(
     }
 
     private fun updateQueueAvailability(currentItemId: UUID? = null) {
+        val syncState = syncPlayManager.state.value
+        if (syncState.isActive) {
+            val hasPrev = syncState.playingItemIndex > 0
+            val hasNext = syncState.playingItemIndex in 0 until (syncState.queue.size - 1)
+            _uiState.update { it.copy(hasPreviousItem = hasPrev, hasNextItem = hasNext) }
+            return
+        }
         val activeId =
             currentItemId
-                ?: currentPlayingMediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?: currentPlayingMediaId?.let {
+                    runCatching {
+                        UUID.fromString(
+                            it,
+                        )
+                    }
+                        .getOrNull()
+                }
         val hasPrev =
             player.hasPreviousMediaItem() || playlistManager.hasPreviousInPlaylist(activeId)
         val hasNext = player.hasNextMediaItem() || playlistManager.hasNextInPlaylist(activeId)
@@ -2466,6 +3009,11 @@ constructor(
      */
     private fun ensureQueueRunway(anchorItemId: UUID): Job {
         queueRunwayJob?.cancel()
+        if (syncPlayManager.state.value.isActive) {
+            val completedJob = Job().apply { complete() }
+            queueRunwayJob = completedJob
+            return completedJob
+        }
         val job = viewModelScope.launch {
             try {
                 val selectedOption = _uiState.value.selectedQuality
@@ -2570,6 +3118,10 @@ constructor(
 
     /** Seeks to the previous episode immediately, or awaits an in-flight backward runway fetch. */
     fun skipToPreviousItem() {
+        if (syncPlayManager.state.value.isActive) {
+            viewModelScope.launch { syncPlayManager.requestPreviousItem() }
+            return
+        }
         if (player.hasPreviousMediaItem()) {
             player.seekToPreviousMediaItem()
             return
@@ -2597,6 +3149,10 @@ constructor(
 
     /** Seeks to the next episode immediately, or awaits an in-flight forward runway fetch. */
     fun skipToNextItem() {
+        if (syncPlayManager.state.value.isActive) {
+            viewModelScope.launch { syncPlayManager.requestNextItem() }
+            return
+        }
         if (player.hasNextMediaItem()) {
             player.seekToNextMediaItem()
             return
@@ -2623,49 +3179,87 @@ constructor(
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        syncPlayBridge.onPlayWhenReadyChanged(playWhenReady, reason)
         // Report playback stopped for current item and transition to the next one
         if (
             !playWhenReady &&
                 reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
-                player.playbackState == ExoPlayer.STATE_READY
+                player.playbackState == Player.STATE_READY
         ) {
-            viewModelScope.launch {
-                val mediaId = player.currentMediaItem?.mediaId ?: return@launch
-                val position = player.currentPosition
-                val duration = player.duration
-                playbackManager.reportStop(
-                    itemId = UUID.fromString(mediaId),
-                    positionMs = position,
-                    durationMs = duration,
-                    mediaSourceId = currentMediaSourceId,
-                    playSessionId = playSessionId,
-                )
-                if (appPreferences.getValue(appPreferences.playerAutoplayNext)) {
-                    skipToNextItem()
-                    player.play()
-                } else {
-                    eventsChannel.send(PlayerEvents.NavigateBack)
-                }
-            }
+            handleMediaItemEnded(
+                navigateBackOnLastItem =
+                    !appPreferences.getValue(appPreferences.playerAutoplayNext),
+            )
         }
     }
 
     override fun onPlaybackStateChanged(state: Int) {
         when (state) {
-            ExoPlayer.STATE_READY -> {
+            Player.STATE_READY -> {
                 updateItemDuration()
                 _uiState.update { it.copy(fileLoaded = true) }
             }
+
             Player.STATE_BUFFERING -> {}
             Player.STATE_IDLE -> {}
-            ExoPlayer.STATE_ENDED -> {
-                if (_uiState.value.sleepTimerStatus.mode is SleepTimerMode.EndOfMedia) {
-                    setSleepTimer(SleepTimerMode.Off)
+            Player.STATE_ENDED -> handleMediaItemEnded(navigateBackOnLastItem = true)
+        }
+        syncPlayBridge.onPlaybackStateChanged(state)
+        Timber.d("Changed player state to $state")
+    }
+
+    private fun handleMediaItemEnded(navigateBackOnLastItem: Boolean) {
+        val mediaId = player.currentMediaItem?.mediaId ?: currentPlayingMediaId ?: return
+        if (endedReportedForMediaId == mediaId) return
+        endedReportedForMediaId = mediaId
+
+        val rawPos = player.currentPosition
+        val position = if (rawPos >= 0L) rawPos else lastKnownPositionMs
+        val rawDur = player.duration
+        val duration = if (rawDur > 0L) rawDur else lastKnownDurationMs
+        val itemUuid = runCatching { UUID.fromString(mediaId) }.getOrNull()
+
+        viewModelScope.launch {
+            if (itemUuid != null) {
+                playbackManager.reportStop(
+                    itemId = itemUuid,
+                    positionMs = position,
+                    durationMs = duration,
+                    mediaSourceId = currentMediaSourceId,
+                    playSessionId = playSessionId,
+                )
+            }
+            val isEndOfMediaSleepTimer =
+                _uiState.value.sleepTimerStatus.mode is SleepTimerMode.EndOfMedia
+            if (isEndOfMediaSleepTimer) {
+                setSleepTimer(SleepTimerMode.Off)
+            }
+            val syncState = syncPlayManager.state.value
+            if (syncState.isActive) {
+                when {
+                    isEndOfMediaSleepTimer -> {
+                        leaveSyncPlayGroup()
+                        player.pause()
+                        eventsChannel.send(PlayerEvents.NavigateBack)
+                    }
+
+                    syncState.playingItemIndex in 0 until (syncState.queue.size - 1) -> {
+                        syncPlayManager.requestNextItem()
+                    }
+
+                    else -> {
+                        syncPlayManager.detachPlayer()
+                        player.pause()
+                        eventsChannel.send(PlayerEvents.NavigateBack)
+                    }
                 }
-                eventsChannel.trySend(PlayerEvents.NavigateBack)
+            } else if (!navigateBackOnLastItem) {
+                skipToNextItem()
+                player.play()
+            } else {
+                eventsChannel.send(PlayerEvents.NavigateBack)
             }
         }
-        Timber.d("Changed player state to $state")
     }
 
     override fun onPositionDiscontinuity(
@@ -2673,8 +3267,9 @@ constructor(
         newPosition: Player.PositionInfo,
         reason: Int,
     ) {
+        syncPlayBridge.onPositionDiscontinuity(reason)
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-            if (newPosition.positionMs > 0L && newPosition.positionMs != C.TIME_UNSET) {
+            if (newPosition.positionMs > 0L) {
                 lastKnownPositionMs = newPosition.positionMs
                 savedStateHandle["position"] = newPosition.positionMs
             }
@@ -2687,6 +3282,7 @@ constructor(
     override fun onAudioSessionIdChanged(audioSessionId: Int) {}
 
     override fun onCleared() {
+        syncPlayBridge.release()
         queueRunwayJob?.cancel()
         stopPlaybackProgressJob()
         Timber.d("Clearing Player ViewModel")
@@ -2759,7 +3355,9 @@ constructor(
                             else null
                         }
                     }
-                        .getOrNull() ?: uri.lastPathSegment ?: "External Subtitle"
+                        .getOrNull()
+                        ?: uri.lastPathSegment
+                        ?: application.getString(CoreR.string.external_subtitle_default_name)
 
                 val supportedExtensions = setOf(".srt", ".vtt", ".ass", ".ssa", ".sub")
                 if (supportedExtensions.none { rawFileName.endsWith(it, ignoreCase = true) }) {
@@ -2828,9 +3426,14 @@ constructor(
                     when {
                         rawFileName.endsWith(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
                         rawFileName.endsWith(".ass", ignoreCase = true) ||
-                            rawFileName.endsWith(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
+                            rawFileName.endsWith(
+                                ".ssa",
+                                ignoreCase = true,
+                            ) -> MimeTypes.TEXT_SSA
+
                         rawFileName.endsWith(".sub", ignoreCase = true) ->
                             MimeTypes.APPLICATION_SUBRIP
+
                         else -> MimeTypes.APPLICATION_SUBRIP
                     }
                 val externalId = "external_${cacheFile.name}"
@@ -2876,11 +3479,27 @@ constructor(
                                     .setSubtitleConfigurations(updatedConfigs)
                                     .build()
                             val currentPos = player.currentPosition
-                            val playWhenReady = player.playWhenReady
+                            val wasPlayWhenReady = player.playWhenReady
+                            val isSyncPlayActive = syncPlayManager.state.value.isActive
+                            suppressSameItemTransitionForMediaId = targetMediaId
+                            if (isSyncPlayActive) {
+                                syncPlayBridge.onLocalStreamReloadStarted(currentPos)
+                            }
+                            val targetResumePosMs =
+                                if (isSyncPlayActive) {
+                                    syncPlayBridge.getReloadTargetPositionMs(currentPos)
+                                } else {
+                                    currentPos
+                                }
+                            val waitingForReloadHandshake =
+                                isSyncPlayActive && syncPlayBridge.isWaitingForReloadReady()
+                            if (isSyncPlayActive) {
+                                syncPlayBridge.onLocalStreamSwapDispatched()
+                            }
                             player.replaceMediaItem(player.currentMediaItemIndex, updatedMediaItem)
-                            player.seekTo(player.currentMediaItemIndex, currentPos)
+                            player.seekTo(player.currentMediaItemIndex, targetResumePosMs)
                             player.prepare()
-                            player.playWhenReady = playWhenReady
+                            player.playWhenReady = !waitingForReloadHandshake && wasPlayWhenReady
                         }
                     }
                     _uiState.update { it.copy(isExternalSubtitleLoaded = true) }
@@ -2892,6 +3511,7 @@ constructor(
     }
 
     fun selectSpeed(speed: Float) {
+        if (syncPlayManager.state.value.isActive) return
         player.setPlaybackSpeed(speed)
         _uiState.update { it.copy(playbackSpeed = speed) }
         if (appPreferences.getValue(appPreferences.playerPlaybackSpeedRemember)) {
@@ -2909,6 +3529,7 @@ constructor(
                     it.copy(sleepTimerStatus = SleepTimerStatus(SleepTimerMode.Off, 0L))
                 }
             }
+
             is SleepTimerMode.EndOfMedia -> {
                 val initialDuration = if (player.duration > 0) player.duration else 0L
                 val initialPosition = maxOf(0L, player.currentPosition)
@@ -2916,7 +3537,10 @@ constructor(
                 _uiState.update {
                     it.copy(
                         sleepTimerStatus =
-                            SleepTimerStatus(SleepTimerMode.EndOfMedia, initialRemaining),
+                            SleepTimerStatus(
+                                SleepTimerMode.EndOfMedia,
+                                initialRemaining,
+                            ),
                     )
                 }
                 sleepTimerJob = viewModelScope.launch {
@@ -2928,12 +3552,16 @@ constructor(
                         _uiState.update {
                             it.copy(
                                 sleepTimerStatus =
-                                    SleepTimerStatus(SleepTimerMode.EndOfMedia, remaining),
+                                    SleepTimerStatus(
+                                        SleepTimerMode.EndOfMedia,
+                                        remaining,
+                                    ),
                             )
                         }
                     }
                 }
             }
+
             is SleepTimerMode.Duration -> {
                 val totalSeconds = mode.totalMinutes * 60L
                 _uiState.update { it.copy(sleepTimerStatus = SleepTimerStatus(mode, totalSeconds)) }
@@ -2949,13 +3577,22 @@ constructor(
                     _uiState.update {
                         it.copy(sleepTimerStatus = SleepTimerStatus(SleepTimerMode.Off, 0L))
                     }
-                    player.pause()
+                    if (syncPlayManager.state.value.isActive) {
+                        leaveSyncPlayGroup()
+                        player.pause()
+                        eventsChannel.trySend(PlayerEvents.NavigateBack)
+                    } else {
+                        player.pause()
+                    }
                 }
             }
         }
     }
 
     override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+        if (syncPlayManager.state.value.isActive || syncPlayBridge.isSyncSpeedOverrideActive) {
+            return
+        }
         _uiState.update { it.copy(playbackSpeed = playbackParameters.speed) }
         if (appPreferences.getValue(appPreferences.playerPlaybackSpeedRemember)) {
             appPreferences.setValue(appPreferences.playerPlaybackSpeed, playbackParameters.speed)
@@ -2966,7 +3603,7 @@ constructor(
         if (shouldSkipToNextEpisode(segment)) {
             skipToNextItem()
         } else {
-            player.seekTo(segment.endTicks)
+            onUserSeekTo(segment.endTicks)
         }
         activeSegment = null
         _uiState.update { it.copy(currentSegment = null) }
@@ -2985,6 +3622,7 @@ constructor(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         super.onIsPlayingChanged(isPlaying)
+        syncPlayBridge.onIsPlayingChanged(isPlaying)
         eventsChannel.trySend(PlayerEvents.IsPlayingChanged(isPlaying))
 
         if (isPlaying) {
@@ -3011,6 +3649,150 @@ constructor(
                 updatePlaybackProgress()
             }
         }
+    }
+
+    fun onUserPlay() {
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayBridge.onUserPlay()
+        } else {
+            player.play()
+        }
+    }
+
+    fun onUserPause() {
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayBridge.onUserPause()
+        } else {
+            player.pause()
+        }
+    }
+
+    fun onUserTogglePlayPause() {
+        val syncState = syncPlayManager.state.value
+        if (syncState.isActive) {
+            when {
+                syncState.activeGroup?.state == GroupStateType.WAITING ->
+                    syncPlayBridge.onUserPlay()
+
+                player.playWhenReady -> syncPlayBridge.onUserPause()
+                else -> syncPlayBridge.onUserPlay()
+            }
+        } else {
+            if (player.playWhenReady) player.pause() else player.play()
+        }
+    }
+
+    fun onUserSeekTo(positionMs: Long) {
+        val duration = player.duration
+        val clampedMs =
+            if (duration > 0L) {
+                positionMs.coerceIn(0L, duration)
+            } else {
+                positionMs.coerceAtLeast(0L)
+            }
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayBridge.onUserSeekImmediate(clampedMs)
+        } else {
+            player.seekTo(clampedMs)
+        }
+    }
+
+    fun onUserSeekRelative(deltaMs: Long): Long {
+        if (syncPlayManager.state.value.isActive) {
+            return onUserSeekRelativeDebounced(deltaMs)
+        }
+        val currentPos = player.currentPosition.takeIf { it >= 0L } ?: 0L
+        val duration = player.duration
+        val targetMs =
+            if (duration > 0L) {
+                (currentPos + deltaMs).coerceIn(0L, duration)
+            } else {
+                (currentPos + deltaMs).coerceAtLeast(0L)
+            }
+        onUserSeekTo(targetMs)
+        return targetMs
+    }
+
+    fun onUserSeekDebounced(positionMs: Long) {
+        val duration = player.duration
+        val clampedMs =
+            if (duration > 0L) {
+                positionMs.coerceIn(0L, duration)
+            } else {
+                positionMs.coerceAtLeast(0L)
+            }
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayBridge.onUserSeekDebounced(clampedMs)
+        } else {
+            player.seekTo(clampedMs)
+        }
+    }
+
+    fun onUserSeekRelativeDebounced(deltaMs: Long): Long {
+        val basePos =
+            if (syncPlayManager.state.value.isActive) {
+                syncPlayBridge.getEffectiveSeekBasePositionMs()
+            } else {
+                player.currentPosition.takeIf { it >= 0L } ?: 0L
+            }
+        val duration = player.duration
+        val targetMs =
+            if (duration > 0L) {
+                (basePos + deltaMs).coerceIn(0L, duration)
+            } else {
+                (basePos + deltaMs).coerceAtLeast(0L)
+            }
+        onUserSeekDebounced(targetMs)
+        return targetMs
+    }
+
+    fun onUserScrubbingChanged(isScrubbing: Boolean) {
+        syncPlayBridge.onUserScrubbingChanged(isScrubbing)
+    }
+
+    fun onActivityBackgrounded() {
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayBridge.onActivityBackgrounded()
+        } else {
+            playWhenReady = player.playWhenReady
+            player.playWhenReady = false
+        }
+        updatePlaybackProgress()
+    }
+
+    fun onActivityForegrounded() {
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayBridge.onActivityForegrounded()
+        } else {
+            player.playWhenReady = playWhenReady
+        }
+    }
+
+    fun onPlaybackFinishing() {
+        player.pause()
+        if (syncPlayManager.state.value.isActive) {
+            syncPlayManager.detachPlayer()
+        }
+    }
+
+    fun onPipTransitionStarted() {
+        syncPlayBridge.onPipTransitionStarted()
+    }
+
+    fun leaveSyncPlayGroup() {
+        appScope.launch { syncPlayManager.leaveGroup() }
+    }
+
+    fun refreshSyncPlayGroup() {
+        viewModelScope.launch { syncPlayManager.refreshActiveGroup() }
+    }
+
+    fun updateSyncPlayExtraTimeOffsetMs(offsetMs: Long) {
+        syncPlayManager.updateExtraTimeOffsetMs(offsetMs)
+    }
+
+    fun reconnectSyncPlay() {
+        syncPlayManager.reconnectNow()
     }
 
     private companion object {

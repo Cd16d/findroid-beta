@@ -330,4 +330,12 @@
     <string name="offline_search_downloads_only">Offline · Searching downloads only</string>
     <string name="try_again">Try again</string>
     <string name="go_to_downloads">Go to Downloads</string>
+    <string name="download_audio_track_fallback">Audio #%1$d</string>
+    <string name="download_audio_track_format">%1$s • %2$s</string>
+    <string name="episode_number_with_end">Episode %1$d-%2$d</string>
+    <string name="season_episode_header">%1$s - %2$s</string>
+    <string name="season_download_progress_format">%1$s • %2$s</string>
+    <string name="filter_rating_unrated">Unrated</string>
+    <string name="filter_rating_star_format">★ %1$.1f</string>
+    <string name="filter_range_format">%1$s – %2$s</string>
 </resources>

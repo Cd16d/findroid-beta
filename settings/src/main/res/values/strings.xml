@@ -194,6 +194,7 @@
     <string name="downloads_storage_ask_every_time">Ask every time</string>
     <string name="codecs_supported_ratio">%1$d/%2$d supported</string>
     <string name="kbps">kbps</string>
+    <string name="gb">GB</string>
     <string name="settings_category_chromecast">Chromecast</string>
     <string name="pref_cast_enabled">Enable Chromecast</string>
     <string name="pref_cast_enabled_summary">Enable Google Cast device discovery and casting</string>
@@ -228,4 +229,27 @@
     <string name="permission_local_network_rationale">Findroid requires local network permission to discover Jellyfin servers and Cast devices on your network.</string>
     <string name="permission_status_granted">Granted</string>
     <string name="permission_status_denied">Denied</string>
+    <string name="settings_category_syncplay">SyncPlay</string>
+    <string name="settings_category_syncplay_summary">Auto-open player, clock sync, drift correction, and latency offset</string>
+    <string name="pref_syncplay_auto_open_player">Auto-open player</string>
+    <string name="pref_syncplay_auto_open_player_summary">Automatically open the player when another group member starts playback</string>
+    <string name="pref_syncplay_sync_correction">Sync correction</string>
+    <string name="pref_syncplay_sync_correction_summary">Enable active playback synchronization by speeding up content or skipping to estimated position. Disable in case of heavy stuttering.</string>
+    <string name="pref_syncplay_speed_to_sync">Enable SpeedToSync</string>
+    <string name="pref_syncplay_speed_to_sync_summary">Sync correction method that speeds up or slows down playback. Sync correction must be enabled.</string>
+    <string name="pref_syncplay_min_delay_speed_to_sync">Min SpeedToSync delay</string>
+    <string name="pref_syncplay_min_delay_speed_to_sync_summary">Minimum playback delay (in ms) after which SpeedToSync attempts to correct playback position.</string>
+    <string name="pref_syncplay_max_delay_speed_to_sync">Max SpeedToSync delay</string>
+    <string name="pref_syncplay_max_delay_speed_to_sync_summary">Maximum playback delay (in ms) after which SkipToSync is used instead of SpeedToSync.</string>
+    <string name="pref_syncplay_speed_to_sync_duration">SpeedToSync duration</string>
+    <string name="pref_syncplay_speed_to_sync_duration_summary">Milliseconds used by SpeedToSync to correct playback position.</string>
+    <string name="pref_syncplay_skip_to_sync">Enable SkipToSync</string>
+    <string name="pref_syncplay_skip_to_sync_summary">Sync correction method that skips to the estimated position. Sync correction must be enabled.</string>
+    <string name="pref_syncplay_min_delay_skip_to_sync">Min SkipToSync delay</string>
+    <string name="pref_syncplay_min_delay_skip_to_sync_summary">Minimum playback delay (in ms) after which SkipToSync attempts to correct playback position.</string>
+    <string name="settings_syncplay_time_sync_group">Time synchronization</string>
+    <string name="pref_syncplay_extra_time_offset">Extra time offset</string>
+    <string name="pref_syncplay_extra_time_offset_summary">Manually shift the time offset (in ms) with the selected time sync device. Modify with caution.</string>
+    <string name="pref_syncplay_reset_defaults">Reset to Jellyfin defaults</string>
+    <string name="pref_syncplay_reset_defaults_summary">Restore default SyncPlay drift correction and timing values</string>
 </resources>

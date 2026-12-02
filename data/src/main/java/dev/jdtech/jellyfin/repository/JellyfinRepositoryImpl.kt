@@ -1298,6 +1298,11 @@ class JellyfinRepositoryImpl(
     override suspend fun setCurrentUser(userId: UUID) {
         val server = getCurrentServer() ?: return
         val user = database.getUser(userId) ?: return
+        val isSwitchingUser = jellyfinApi.userId != null && jellyfinApi.userId != user.id
+
+        if (isSwitchingUser) {
+            jellyfinApi.runBeforeSessionSwitch()
+        }
 
         jellyfinApi.apply {
             api.update(accessToken = user.accessToken)
@@ -1310,6 +1315,10 @@ class JellyfinRepositoryImpl(
 
         server.currentUserId = user.id
         database.updateServer(server)
+
+        if (isSwitchingUser) {
+            jellyfinApi.notifySessionChanged()
+        }
     }
 
     override suspend fun canTranscode(): Boolean =

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -38,7 +39,13 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerMode
 import dev.jdtech.jellyfin.player.core.domain.models.SleepTimerStatus
 import dev.jdtech.jellyfin.player.core.presentation.formatDuration
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import java.util.UUID
+import org.jellyfin.sdk.model.api.GroupStateType
 
 private val GlassPillShape = CircleShape
 private val GlassBackgroundColor = PlayerOverlayBackground.copy(alpha = 0.6f)
@@ -62,6 +69,8 @@ private val GlassBorderStroke = BorderStroke(1.dp, Color.White.copy(alpha = 0.15
  * @param isCompactWidth Whether the layout width is compact (< 600dp).
  * @param sleepTimerStatus Current status of the sleep timer.
  * @param onOpenSleepTimer Callback to open the sleep timer sheet/panel.
+ * @param syncPlayState Current [SyncPlayState] for displaying the top bar SyncPlay pill.
+ * @param onOpenSyncPlay Callback to open the SyncPlay sheet/panel.
  * @param isPlaying Whether media is currently playing.
  * @param isBuffering Whether media is currently buffering.
  */
@@ -81,6 +90,8 @@ fun PlayerTopBar(
     isCompactWidth: Boolean = false,
     sleepTimerStatus: SleepTimerStatus = SleepTimerStatus(),
     onOpenSleepTimer: (() -> Unit)? = null,
+    syncPlayState: SyncPlayState = SyncPlayState(),
+    onOpenSyncPlay: (() -> Unit)? = null,
     isPlaying: Boolean = true,
     isBuffering: Boolean = false,
 ) {
@@ -144,11 +155,25 @@ fun PlayerTopBar(
                 }
             }
 
-            // Right Section: Standalone Sleep Timer Pill (when active) + Unified Actions Glass Pill
+            // Right Section: SyncPlay Pill + Sleep Timer Pill (when active) + Actions Glass Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (syncPlayState.isActive && onOpenSyncPlay != null) {
+                    val activeGroup = syncPlayState.activeGroup
+                    val participantCount = syncPlayState.totalSessionCount
+                    SyncPlayTopBarPill(
+                        participantCount = participantCount,
+                        isWaiting =
+                            activeGroup?.state == GroupStateType.WAITING ||
+                                syncPlayState.isCommandPending,
+                        isReconnecting =
+                            syncPlayState.connectionStatus != SyncPlayConnectionStatus.CONNECTED,
+                        onClick = onOpenSyncPlay,
+                    )
+                }
+
                 // Sleep Timer Standalone Pill
                 if (sleepTimerStatus.isActive) {
                     val isTimerPaused =
@@ -189,7 +214,7 @@ fun PlayerTopBar(
                                     sleepTimerStatus.remainingSeconds <= 0L &&
                                         sleepTimerStatus.mode is SleepTimerMode.EndOfMedia
                                 ) {
-                                    "--:--"
+                                    stringResource(PlayerR.string.sleep_timer_placeholder)
                                 } else {
                                     formatDuration(sleepTimerStatus.remainingSeconds * 1000L)
                                 }
@@ -448,6 +473,46 @@ private fun PlayerTopBarWithSleepTimerPausedPreview() {
                     mode = SleepTimerMode.EndOfMedia,
                     remainingSeconds = 1432L,
                 ),
+            isCompactWidth = false,
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun PlayerTopBarWithSyncPlayPreview() {
+    FindroidTheme(darkTheme = true) {
+        PlayerTopBar(
+            title = "S01E01 - Pilot",
+            subtitle = "Breaking Bad",
+            onBack = {},
+            onOpenSubtitles = {},
+            onOpenAudio = {},
+            onEnterPip = {},
+            onOpenSettings = {},
+            onToggleOrientation = {},
+            syncPlayState =
+                SyncPlayState(
+                    connectionStatus = SyncPlayConnectionStatus.CONNECTED,
+                    activeGroup =
+                        SyncPlayGroup(
+                            groupId = UUID.randomUUID(),
+                            groupName = "Movie Night",
+                            state = GroupStateType.PLAYING,
+                            participants = listOf("Alice", "Bob", "David", "David"),
+                        ),
+                    participants =
+                        listOf(
+                            SyncPlayParticipant(username = "Alice", sessionCount = 1),
+                            SyncPlayParticipant(username = "Bob", sessionCount = 1),
+                            SyncPlayParticipant(
+                                username = "David",
+                                isCurrentUser = true,
+                                sessionCount = 2,
+                            ),
+                        ),
+                ),
+            onOpenSyncPlay = {},
             isCompactWidth = false,
         )
     }

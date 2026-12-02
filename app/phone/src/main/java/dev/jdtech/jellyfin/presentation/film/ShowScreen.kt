@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
 import dev.jdtech.jellyfin.PlayerActivity
@@ -51,6 +52,7 @@ import dev.jdtech.jellyfin.film.presentation.show.ShowViewModel
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.presentation.components.SpoilerMask
 import dev.jdtech.jellyfin.presentation.components.rememberSpoilerState
 import dev.jdtech.jellyfin.presentation.components.spoilerCardGesture
@@ -86,6 +88,8 @@ fun ShowScreen(
 
     val castSessionViewModel: CastSessionViewModel = hiltViewModel()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(true) { viewModel.loadShow(showId = showId) }
 
@@ -100,6 +104,18 @@ fun ShowScreen(
                             BaseItemKind.SERIES.serialName,
                             action.startFromBeginning,
                         )
+                    } else if (syncPlayState.isActive && state.nextUp != null) {
+                        val nextUp = state.nextUp!!
+                        syncPlayViewModel.startPlaybackFromTicks(
+                            itemId = nextUp.id,
+                            playbackPositionTicks = nextUp.playbackPositionTicks,
+                            startFromBeginning = action.startFromBeginning,
+                        )
+                        val intent = Intent(context, PlayerActivity::class.java)
+                        intent.putExtra("itemId", nextUp.id.toString())
+                        intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)
+                        intent.putExtra("startFromBeginning", action.startFromBeginning)
+                        context.startActivity(intent)
                     } else {
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", showId.toString())

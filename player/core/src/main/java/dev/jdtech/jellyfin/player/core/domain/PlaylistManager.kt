@@ -39,12 +39,10 @@ import timber.log.Timber
  * player-ready [PlayerItem] instances and handles sequence navigation.
  */
 class PlaylistManager @Inject internal constructor(private val repository: JellyfinRepository) {
-    private var startItem: FindroidItem? = null
     private var items: MutableList<FindroidItem> = mutableListOf()
     private val playerItems: MutableList<PlayerItem> = mutableListOf()
     private var seriesId: UUID? = null
     private var currentSeasonIndex: Int? = null
-    private var currentSeasonId: UUID? = null
     private var cachedSeasons: List<FindroidSeason>? = null
     private val loadedSeasonIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
     private val hydratedEpisodeIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
@@ -142,11 +140,17 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
             when (itemKind) {
                 BaseItemKind.MOVIE -> {
                     seriesId = null
-                    currentSeasonId = null
                     currentSeasonIndex = null
                     val movie = repository.getMovie(itemId)
                     items = movie.toPlaylist().toMutableList()
                     movie
+                }
+                BaseItemKind.VIDEO -> {
+                    seriesId = null
+                    currentSeasonIndex = null
+                    val video = repository.getItem(itemId) ?: return null
+                    items = video.toPlaylist().toMutableList()
+                    video
                 }
                 BaseItemKind.SERIES -> {
                     val nextUpEpisode = repository.getNextUp(itemId).firstOrNull()
@@ -163,7 +167,6 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
                         }
 
                     seriesId = itemId
-                    currentSeasonId = season.id
                     currentSeasonIndex = season.indexNumber
                     loadedSeasonIds.add(season.id)
 
@@ -188,7 +191,6 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
                 BaseItemKind.SEASON -> {
                     val season = repository.getSeason(itemId)
                     seriesId = season.seriesId
-                    currentSeasonId = season.id
                     currentSeasonIndex = season.indexNumber
                     loadedSeasonIds.add(season.id)
 
@@ -214,7 +216,6 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
                     val episode = repository.getEpisode(itemId)
                     hydratedEpisodeIds.add(episode.id)
                     seriesId = episode.seriesId
-                    currentSeasonId = episode.seasonId
                     currentSeasonIndex = episode.parentIndexNumber
                     loadedSeasonIds.add(episode.seasonId)
 
@@ -243,7 +244,6 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
             return null
         }
 
-        startItem = initialItem
         playerItems.clear()
 
         currentItemIndex = items.indexOfFirst { it.id == initialItem.id }
@@ -602,7 +602,6 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
             val currentItem = items[idx]
             if (currentItem is FindroidEpisode) {
                 currentSeasonIndex = currentItem.parentIndexNumber
-                currentSeasonId = currentItem.seasonId
             }
         }
     }

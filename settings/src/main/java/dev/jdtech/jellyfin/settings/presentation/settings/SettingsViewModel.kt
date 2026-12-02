@@ -66,6 +66,9 @@ constructor(
     private val eventsChannel = Channel<SettingsEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
 
+    private var currentIndexes: List<Int> = emptyList()
+    private var currentDeviceType: DeviceType = DeviceType.PHONE
+
     private var initialStorageDeviceOrder: List<Int>?
         get() = savedStateHandle.get<ArrayList<Int>>(KEY_INITIAL_STORAGE_DEVICE_ORDER)
         set(value) {
@@ -808,6 +811,250 @@ constructor(
                                                 ),
                                         )
                                     else null,
+                                    PreferenceGroup(
+                                        preferences =
+                                            listOf(
+                                                PreferenceCategory(
+                                                    nameStringResource =
+                                                        R.string.settings_category_syncplay,
+                                                    descriptionStringRes =
+                                                        R.string.settings_category_syncplay_summary,
+                                                    iconDrawableId = R.drawable.ic_syncplay,
+                                                    onClick = {
+                                                        viewModelScope.launch {
+                                                            eventsChannel.send(
+                                                                SettingsEvent.NavigateToSettings(
+                                                                    listOf(
+                                                                        R.string
+                                                                            .settings_category_player,
+                                                                        it.nameStringResource,
+                                                                    ),
+                                                                ),
+                                                            )
+                                                        }
+                                                    },
+                                                    nestedPreferenceGroups =
+                                                        listOf(
+                                                            PreferenceGroup(
+                                                                preferences =
+                                                                    listOf(
+                                                                        PreferenceSwitch(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_auto_open_player,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_auto_open_player_summary,
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayAutoOpenPlayer,
+                                                                        ),
+                                                                    ),
+                                                            ),
+                                                            PreferenceGroup(
+                                                                preferences =
+                                                                    listOf(
+                                                                        PreferenceSwitch(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_sync_correction,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_sync_correction_summary,
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayEnableSyncCorrection,
+                                                                        ),
+                                                                    ),
+                                                            ),
+                                                            PreferenceGroup(
+                                                                preferences =
+                                                                    listOf(
+                                                                        PreferenceSwitch(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_speed_to_sync,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_speed_to_sync_summary,
+                                                                            dependencies =
+                                                                                listOf(
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSyncCorrection,
+                                                                                ),
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayEnableSpeedToSync,
+                                                                        ),
+                                                                        PreferenceLongInput(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_min_delay_speed_to_sync,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_min_delay_speed_to_sync_summary,
+                                                                            dependencies =
+                                                                                listOf(
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSyncCorrection,
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSpeedToSync,
+                                                                                ),
+                                                                            supportedDeviceTypes =
+                                                                                listOf(
+                                                                                    DeviceType
+                                                                                        .PHONE,
+                                                                                ),
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayMinDelaySpeedToSyncMs,
+                                                                            suffixRes = R.string.ms,
+                                                                        ),
+                                                                        PreferenceLongInput(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_max_delay_speed_to_sync,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_max_delay_speed_to_sync_summary,
+                                                                            dependencies =
+                                                                                listOf(
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSyncCorrection,
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSpeedToSync,
+                                                                                ),
+                                                                            supportedDeviceTypes =
+                                                                                listOf(
+                                                                                    DeviceType
+                                                                                        .PHONE,
+                                                                                ),
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayMaxDelaySpeedToSyncMs,
+                                                                            suffixRes = R.string.ms,
+                                                                        ),
+                                                                        PreferenceLongInput(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_speed_to_sync_duration,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_speed_to_sync_duration_summary,
+                                                                            dependencies =
+                                                                                listOf(
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSyncCorrection,
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSpeedToSync,
+                                                                                ),
+                                                                            supportedDeviceTypes =
+                                                                                listOf(
+                                                                                    DeviceType
+                                                                                        .PHONE,
+                                                                                ),
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlaySpeedToSyncDurationMs,
+                                                                            suffixRes = R.string.ms,
+                                                                        ),
+                                                                    ),
+                                                            ),
+                                                            PreferenceGroup(
+                                                                preferences =
+                                                                    listOf(
+                                                                        PreferenceSwitch(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_skip_to_sync,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_skip_to_sync_summary,
+                                                                            dependencies =
+                                                                                listOf(
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSyncCorrection,
+                                                                                ),
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayEnableSkipToSync,
+                                                                        ),
+                                                                        PreferenceLongInput(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_min_delay_skip_to_sync,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_min_delay_skip_to_sync_summary,
+                                                                            dependencies =
+                                                                                listOf(
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSyncCorrection,
+                                                                                    appPreferences
+                                                                                        .syncPlayEnableSkipToSync,
+                                                                                ),
+                                                                            supportedDeviceTypes =
+                                                                                listOf(
+                                                                                    DeviceType
+                                                                                        .PHONE,
+                                                                                ),
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayMinDelaySkipToSyncMs,
+                                                                            suffixRes = R.string.ms,
+                                                                        ),
+                                                                    ),
+                                                            ),
+                                                            PreferenceGroup(
+                                                                nameStringResource =
+                                                                    R.string
+                                                                        .settings_syncplay_time_sync_group,
+                                                                preferences =
+                                                                    listOf(
+                                                                        PreferenceLongInput(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_extra_time_offset,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_extra_time_offset_summary,
+                                                                            supportedDeviceTypes =
+                                                                                listOf(
+                                                                                    DeviceType
+                                                                                        .PHONE,
+                                                                                ),
+                                                                            backendPreference =
+                                                                                appPreferences
+                                                                                    .syncPlayExtraTimeOffsetMs,
+                                                                            suffixRes = R.string.ms,
+                                                                            allowNegative = true,
+                                                                        ),
+                                                                    ),
+                                                            ),
+                                                            PreferenceGroup(
+                                                                preferences =
+                                                                    listOf(
+                                                                        PreferenceCategory(
+                                                                            nameStringResource =
+                                                                                R.string
+                                                                                    .pref_syncplay_reset_defaults,
+                                                                            descriptionStringRes =
+                                                                                R.string
+                                                                                    .pref_syncplay_reset_defaults_summary,
+                                                                            supportedDeviceTypes =
+                                                                                listOf(
+                                                                                    DeviceType.TV,
+                                                                                ),
+                                                                            onClick = {
+                                                                                resetSyncPlayDefaults()
+                                                                            },
+                                                                        ),
+                                                                    ),
+                                                            ),
+                                                        ),
+                                                ),
+                                            ),
+                                    ),
                                 ),
                         ),
                     ),
@@ -932,7 +1179,8 @@ constructor(
                                                         maxValue = 100,
                                                         step = 5,
                                                         zeroLabelRes = R.string.downloads_unlimited,
-                                                        suffix = " GB",
+                                                        suffix =
+                                                            " ${context.getString(R.string.gb)}",
                                                     ),
                                                     PreferenceSwitch(
                                                         nameStringResource =
@@ -1128,6 +1376,8 @@ constructor(
             })
 
     fun loadPreferences(indexes: List<Int> = emptyList(), deviceType: DeviceType) {
+        currentIndexes = indexes
+        currentDeviceType = deviceType
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
             var preferences = topLevelPreferences
@@ -1149,6 +1399,7 @@ constructor(
             }
 
             val isDownloadSettings = indexes.contains(R.string.title_download)
+            val isSyncPlaySettings = indexes.lastOrNull() == R.string.settings_category_syncplay
             if (!isDownloadSettings) {
                 initialStorageDeviceOrder = null
             }
@@ -1364,6 +1615,7 @@ constructor(
                     isDownloadSettings = isDownloadSettings,
                     isSmartDownloadsActive =
                         appPreferences.getValue(appPreferences.smartDownloadNextEpisode),
+                    isSyncPlaySettings = isSyncPlaySettings,
                 )
             }
         }
@@ -1371,6 +1623,7 @@ constructor(
 
     fun onAction(action: SettingsAction) {
         when (action) {
+            is SettingsAction.OnResetSyncPlayDefaults -> resetSyncPlayDefaults()
             is SettingsAction.OnUpdate -> {
                 when (action.preference) {
                     is PreferenceSwitch ->
@@ -1417,6 +1670,50 @@ constructor(
             }
             else -> Unit
         }
+    }
+
+    private fun resetSyncPlayDefaults() {
+        appPreferences.setValue(
+            appPreferences.syncPlayAutoOpenPlayer,
+            appPreferences.syncPlayAutoOpenPlayer.defaultValue,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayEnableSyncCorrection,
+            Constants.SYNCPLAY_DEFAULT_ENABLE_SYNC_CORRECTION,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayEnableSpeedToSync,
+            Constants.SYNCPLAY_DEFAULT_ENABLE_SPEED_TO_SYNC,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayEnableSkipToSync,
+            Constants.SYNCPLAY_DEFAULT_ENABLE_SKIP_TO_SYNC,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayMinDelaySpeedToSyncMs,
+            Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SPEED_TO_SYNC_MS,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayMaxDelaySpeedToSyncMs,
+            Constants.SYNCPLAY_DEFAULT_MAX_DELAY_SPEED_TO_SYNC_MS,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayMinDelaySkipToSyncMs,
+            Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SKIP_TO_SYNC_MS,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlaySpeedToSyncDurationMs,
+            Constants.SYNCPLAY_DEFAULT_SPEED_TO_SYNC_DURATION_MS,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayMaxSpeedAdjustment,
+            Constants.SYNCPLAY_DEFAULT_MAX_SPEED_ADJUSTMENT,
+        )
+        appPreferences.setValue(
+            appPreferences.syncPlayExtraTimeOffsetMs,
+            Constants.SYNCPLAY_DEFAULT_EXTRA_TIME_OFFSET_MS,
+        )
+        loadPreferences(currentIndexes, currentDeviceType)
     }
 
     companion object {

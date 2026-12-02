@@ -66,6 +66,7 @@ fun SettingsLongInputDialog(
         onUpdate = { value -> value.toLongOrNull()?.let { value -> onUpdate(value) } },
         onDismissRequest = onDismissRequest,
         suffix = suffix,
+        allowNegative = preference.allowNegative,
     )
 }
 
@@ -76,6 +77,7 @@ fun SettingsNumberInputDialog(
     onUpdate: (String) -> Unit,
     onDismissRequest: () -> Unit,
     suffix: String? = null,
+    allowNegative: Boolean = false,
 ) {
     var textFieldValue by remember {
         mutableStateOf(
@@ -85,8 +87,8 @@ fun SettingsNumberInputDialog(
 
     val focusRequester = remember { FocusRequester() }
 
-    // Only digits pattern
-    val pattern = remember { Regex("^\\d+\$") }
+    val pattern =
+        remember(allowNegative) { if (allowNegative) Regex("^-?\\d*$") else Regex("^\\d+$") }
 
     LaunchedEffect(true) { focusRequester.requestFocus() }
 
@@ -123,7 +125,11 @@ fun SettingsNumberInputDialog(
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 suffix = { suffix?.let { Text(text = it) } },
                 keyboardOptions =
-                    KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    KeyboardOptions(
+                        keyboardType =
+                            if (allowNegative) KeyboardType.Text else KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
                 keyboardActions = KeyboardActions(onDone = { onUpdate(textFieldValue.text) }),
                 singleLine = true,
             )

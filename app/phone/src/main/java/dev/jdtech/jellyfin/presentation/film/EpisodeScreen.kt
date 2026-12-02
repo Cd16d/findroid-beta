@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
 import dev.jdtech.jellyfin.PlayerActivity
@@ -54,6 +55,7 @@ import dev.jdtech.jellyfin.film.presentation.episode.EpisodeViewModel
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.presentation.components.SpoilerMask
 import dev.jdtech.jellyfin.presentation.film.components.ActorsRow
 import dev.jdtech.jellyfin.presentation.film.components.ExtraInfoCard
@@ -90,6 +92,7 @@ fun EpisodeScreen(
 
     val castSessionViewModel: CastSessionViewModel = hiltViewModel()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
+    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
 
     LaunchedEffect(true) { viewModel.loadEpisode(episodeId = episodeId) }
 
@@ -125,6 +128,11 @@ fun EpisodeScreen(
                             action.startFromBeginning,
                         )
                     } else {
+                        syncPlayViewModel.startPlaybackFromTicks(
+                            itemId = episodeId,
+                            playbackPositionTicks = state.episode?.playbackPositionTicks ?: 0L,
+                            startFromBeginning = action.startFromBeginning,
+                        )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", episodeId.toString())
                         intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)
@@ -207,9 +215,10 @@ private fun EpisodeScreenLayout(
                                 if (episode.indexNumber > 0) {
                                     if (indexEnd != null && indexEnd > episode.indexNumber) {
                                         stringResource(
-                                            CoreR.string.episode_number,
+                                            CoreR.string.episode_number_with_end,
                                             episode.indexNumber,
-                                        ) + "-$indexEnd"
+                                            indexEnd,
+                                        )
                                     } else {
                                         stringResource(
                                             CoreR.string.episode_number,
@@ -221,7 +230,11 @@ private fun EpisodeScreenLayout(
                                 }
                             val headerText =
                                 if (episodeNumberText != null) {
-                                    "$seasonName - $episodeNumberText"
+                                    stringResource(
+                                        CoreR.string.season_episode_header,
+                                        seasonName,
+                                        episodeNumberText,
+                                    )
                                 } else {
                                     seasonName
                                 }

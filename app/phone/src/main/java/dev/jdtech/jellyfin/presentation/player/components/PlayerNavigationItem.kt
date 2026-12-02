@@ -70,7 +70,7 @@ fun PlayerNavigationItem(
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val alpha = if (enabled) 1f else 0.38f
-    val backgroundColor = MaterialTheme.colorScheme.surfaceVariant
+    val backgroundColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val arrangementSpacing = 12.dp
     val iconSize = 20.dp
     val titleStyle = MaterialTheme.typography.bodyMedium

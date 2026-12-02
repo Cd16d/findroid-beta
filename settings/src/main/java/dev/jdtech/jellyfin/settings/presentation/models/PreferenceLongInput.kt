@@ -16,5 +16,6 @@ data class PreferenceLongInput(
     val backendPreference: PreferenceBackend<Long>,
     @param:StringRes val prefixRes: Int? = null,
     @param:StringRes val suffixRes: Int? = null,
+    val allowNegative: Boolean = false,
     val value: Long = -1L,
 ) : Preference

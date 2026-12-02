@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerOverlayBackground
+import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.drawCustomRoundRect
 import dev.jdtech.jellyfin.presentation.components.SelectableTrackItem
@@ -131,7 +132,7 @@ fun PlaybackSpeedPicker(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = CentralShapes.GroupSingle,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border =
                     BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
             ) {
@@ -547,14 +548,14 @@ private fun PlaybackSpeedPickerPreview() {
 @Preview(
     name = "Tablet Side Panel",
     showBackground = true,
-    backgroundColor = 0xFF141416,
+    backgroundColor = 0xFF0E0E10,
     widthDp = 432,
     heightDp = 700,
 )
 @Composable
 private fun PlaybackSpeedPickerTabletPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(24.dp)) {
                 PlaybackSpeedPicker(
                     currentSpeed = 1.25f,

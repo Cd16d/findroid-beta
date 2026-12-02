@@ -10,12 +10,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
+import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 
@@ -71,6 +74,11 @@ fun HomeHeader(
     isOffline: Boolean = false,
     isCheckingConnection: Boolean = false,
     onOfflineClick: () -> Unit = onRetryClick,
+    isSyncPlayActive: Boolean = false,
+    isSyncPlayPlaying: Boolean = false,
+    isSyncPlayWaiting: Boolean = false,
+    isSyncPlayDisconnected: Boolean = false,
+    onSyncPlayClick: () -> Unit = {},
 ) {
     val effectiveLoading = isLoading || isCheckingConnection
     val effectiveError = isError && !isOffline
@@ -227,6 +235,56 @@ fun HomeHeader(
                 }
             }
 
+            AnimatedVisibility(
+                visible = isSyncPlayActive,
+                enter = fadeIn(animationSpec = tween(durationMillis = 180)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 180)),
+            ) {
+                Box(modifier = Modifier.fillMaxHeight().aspectRatio(1f)) {
+                    Surface(
+                        onClick = onSyncPlayClick,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isSyncPlayWaiting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(CoreR.drawable.ic_syncplay),
+                                    contentDescription =
+                                        stringResource(PlayerR.string.syncplay_title),
+                                    modifier = Modifier.size(24.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                    if (isSyncPlayDisconnected || (!isSyncPlayWaiting && isSyncPlayPlaying)) {
+                        val dotColor =
+                            if (isSyncPlayDisconnected) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        Box(
+                            modifier =
+                                Modifier.align(Alignment.TopEnd)
+                                    .padding(1.dp)
+                                    .size(14.dp)
+                                    .background(MaterialTheme.colorScheme.surface, CircleShape)
+                                    .padding(2.dp)
+                                    .background(dotColor, CircleShape),
+                        )
+                    }
+                }
+            }
+
             UserAvatar(
                 name = userName,
                 imageUrl = userImageUrl,
@@ -346,6 +404,91 @@ private fun HomeHeaderOfflineCheckingPreview() {
             onErrorClick = {},
             onRetryClick = {},
             onUserClick = {},
+        )
+    }
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun HomeHeaderSyncPlayPlayingPreview() {
+    FindroidTheme(darkTheme = true) {
+        HomeHeader(
+            serverName = dummyServer.name,
+            userName = "Bob",
+            userImageUrl = null,
+            isLoading = false,
+            isError = false,
+            isSyncPlayActive = true,
+            isSyncPlayPlaying = true,
+            onServerClick = {},
+            onErrorClick = {},
+            onRetryClick = {},
+            onUserClick = {},
+            onSyncPlayClick = {},
+        )
+    }
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun HomeHeaderSyncPlayIdlePreview() {
+    FindroidTheme(darkTheme = true) {
+        HomeHeader(
+            serverName = dummyServer.name,
+            userName = "Bob",
+            userImageUrl = null,
+            isLoading = false,
+            isError = false,
+            isSyncPlayActive = true,
+            isSyncPlayPlaying = false,
+            onServerClick = {},
+            onErrorClick = {},
+            onRetryClick = {},
+            onUserClick = {},
+            onSyncPlayClick = {},
+        )
+    }
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun HomeHeaderSyncPlayWaitingPreview() {
+    FindroidTheme(darkTheme = true) {
+        HomeHeader(
+            serverName = dummyServer.name,
+            userName = "Bob",
+            userImageUrl = null,
+            isLoading = false,
+            isError = false,
+            isSyncPlayActive = true,
+            isSyncPlayPlaying = true,
+            isSyncPlayWaiting = true,
+            onServerClick = {},
+            onErrorClick = {},
+            onRetryClick = {},
+            onUserClick = {},
+            onSyncPlayClick = {},
+        )
+    }
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun HomeHeaderSyncPlayDisconnectedPreview() {
+    FindroidTheme(darkTheme = true) {
+        HomeHeader(
+            serverName = dummyServer.name,
+            userName = "Bob",
+            userImageUrl = null,
+            isLoading = false,
+            isError = false,
+            isSyncPlayActive = true,
+            isSyncPlayDisconnected = true,
+            onServerClick = {},
+            onErrorClick = {},
+            onRetryClick = {},
+            onUserClick = {},
+            onSyncPlayClick = {},
         )
     }
 }

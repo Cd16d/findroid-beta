@@ -66,7 +66,6 @@ fun AccountMenuChangeAccountSection(
             modifier = Modifier.fillMaxWidth(),
         ) {
             ListItem(
-                headlineContent = { Text(stringResource(CoreR.string.change_user)) },
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // Avatars of other users
@@ -127,7 +126,9 @@ fun AccountMenuChangeAccountSection(
                     }
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
+            ) {
+                Text(stringResource(CoreR.string.change_user))
+            }
         }
 
         AnimatedVisibility(
@@ -145,7 +146,6 @@ fun AccountMenuChangeAccountSection(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         ListItem(
-                            headlineContent = { Text(user.name) },
                             leadingContent = {
                                 val userImageUrl =
                                     user.getProfileImageModel(LocalContext.current, baseUrl)
@@ -156,7 +156,9 @@ fun AccountMenuChangeAccountSection(
                                 )
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
+                        ) {
+                            Text(user.name)
+                        }
                     }
                 }
 
@@ -169,7 +171,6 @@ fun AccountMenuChangeAccountSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     ListItem(
-                        headlineContent = { Text(stringResource(CoreR.string.add_user)) },
                         leadingContent = {
                             Surface(
                                 shape = CircleShape,
@@ -184,7 +185,9 @@ fun AccountMenuChangeAccountSection(
                             }
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
+                    ) {
+                        Text(stringResource(CoreR.string.add_user))
+                    }
                 }
 
                 // Manage Accounts
@@ -196,7 +199,6 @@ fun AccountMenuChangeAccountSection(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     ListItem(
-                        headlineContent = { Text(stringResource(CoreR.string.manage_accounts)) },
                         leadingContent = {
                             Icon(
                                 imageVector =
@@ -205,7 +207,9 @@ fun AccountMenuChangeAccountSection(
                             )
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
+                    ) {
+                        Text(stringResource(CoreR.string.manage_accounts))
+                    }
                 }
             }
         }

@@ -4,8 +4,13 @@ import android.content.Context
 import dev.jdtech.jellyfin.data.BuildConfig
 import dev.jdtech.jellyfin.settings.domain.Constants
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.api.client.HttpClientOptions
 import org.jellyfin.sdk.api.client.extensions.authenticationApi
@@ -21,6 +26,7 @@ import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.showApi
 import org.jellyfin.sdk.api.client.extensions.studioApi
 import org.jellyfin.sdk.api.client.extensions.suggestionApi
+import org.jellyfin.sdk.api.client.extensions.syncPlayApi
 import org.jellyfin.sdk.api.client.extensions.systemApi
 import org.jellyfin.sdk.api.client.extensions.trickPlayApi
 import org.jellyfin.sdk.api.client.extensions.userApi
@@ -31,12 +37,16 @@ import org.jellyfin.sdk.api.client.extensions.yearApi
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
 import org.jellyfin.sdk.createJellyfin
 import org.jellyfin.sdk.model.ClientInfo
+import timber.log.Timber
 
 /**
  * Jellyfin API class using org.jellyfin.sdk:jellyfin-platform-android
  *
  * @param androidContext The context
- * @param socketTimeout The socket timeout
+ * @param requestTimeout The HTTP request timeout in milliseconds
+ * @param connectTimeout The HTTP connect timeout in milliseconds
+ * @param socketTimeout The socket timeout in milliseconds
+ * @param okHttpClient Optional shared [OkHttpClient] instance
  * @constructor Creates a new [JellyfinApi] instance
  */
 class JellyfinApi(
@@ -46,6 +56,8 @@ class JellyfinApi(
     socketTimeout: Long = Constants.NETWORK_DEFAULT_SOCKET_TIMEOUT,
     okHttpClient: OkHttpClient? = null,
 ) {
+    private val sharedOkHttpClient: OkHttpClient = okHttpClient ?: OkHttpClient()
+
     val jellyfin = createJellyfin {
         clientInfo =
             ClientInfo(
@@ -56,11 +68,7 @@ class JellyfinApi(
                 version = BuildConfig.VERSION_NAME,
             )
         context = androidContext
-        if (okHttpClient != null) {
-            val factory = OkHttpFactory(okHttpClient)
-            apiClientFactory = factory
-            socketConnectionFactory = factory
-        }
+        apiClientFactory = OkHttpFactory(sharedOkHttpClient)
     }
     val api =
         jellyfin.createApi(
@@ -71,7 +79,37 @@ class JellyfinApi(
                     socketTimeout = socketTimeout.toDuration(DurationUnit.MILLISECONDS),
                 ),
         )
-    var userId: UUID? = null
+    val webSocket: JellyfinWebSocket =
+        JellyfinWebSocket(
+            api = api,
+            baseClient = sharedOkHttpClient,
+        )
+    @Volatile var userId: UUID? = null
+
+    private val beforeSessionSwitchHooks = CopyOnWriteArrayList<suspend () -> Unit>()
+    private val _sessionChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val sessionChanges: SharedFlow<Unit> = _sessionChanges.asSharedFlow()
+
+    fun addBeforeSessionSwitchHook(hook: suspend () -> Unit) {
+        beforeSessionSwitchHooks.addIfAbsent(hook)
+    }
+
+    suspend fun runBeforeSessionSwitch() {
+        for (hook in beforeSessionSwitchHooks) {
+            try {
+                hook()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed running pre-session-switch hook")
+            }
+        }
+    }
+
+    fun notifySessionChanged() {
+        webSocket.reconnectIfDesired("session_switched")
+        _sessionChanges.tryEmit(Unit)
+    }
 
     val authenticationApi = api.authenticationApi
     val brandingApi = api.brandingApi
@@ -86,6 +124,7 @@ class JellyfinApi(
     val showApi = api.showApi
     val studioApi = api.studioApi
     val suggestionApi = api.suggestionApi
+    val syncPlayApi = api.syncPlayApi
     val systemApi = api.systemApi
     val trickPlayApi = api.trickPlayApi
     val userApi = api.userApi

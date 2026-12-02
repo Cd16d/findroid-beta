@@ -4,60 +4,84 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * Domain model holding detailed playback stats, transcoding information, media specs, and nerd
- * stats (including 60s telemetry histories) for the "Playback Info" overlay screen.
+ * Domain model holding detailed playback stats, SyncPlay state, transcoding details, media specs,
+ * and nerd stats (including 60s telemetry histories) for the "Playback Info" overlay screen.
  */
 @Parcelize
 data class PlaybackInfoData(
-    // 1. Playback Info
+    val playback: PlaybackSessionInfo = PlaybackSessionInfo(),
+    val syncPlay: SyncPlayPlaybackInfo? = null,
+    val transcode: TranscodePlaybackInfo? = null,
+    val media: MediaContentInfo = MediaContentInfo(),
+    val nerdStats: PlaybackNerdStats = PlaybackNerdStats(),
+) : Parcelable
+
+/** Core player backend, stream type, and resolution info for the active playback session. */
+@Parcelize
+data class PlaybackSessionInfo(
     val playerBackend: String = "ExoPlayer",
-    val playMethod: String = "Direct Play",
-    val streamType: String = "Direct",
+    val streamType: String = "",
     val playerResolution: String = "",
     val videoResolution: String = "",
+) : Parcelable
 
-    // 2. Transcode Info
-    val isTranscoding: Boolean = false,
-    val transcodeVideoCodec: String? = null,
-    val transcodeAudioCodec: String? = null,
-    val transcodeResolution: String? = null,
-    val transcodeProgressRatio: Float? = null,
-    val transcodeProgressText: String? = null,
-    val transcodeSpeed: String? = null,
-    val transcodeBitrate: String? = null,
-    val transcodeReasons: List<String> = emptyList(),
-    val transcodeSpeedHistory: List<Float> = emptyList(),
+/** Active SyncPlay clock synchronization and drift-correction metrics. */
+@Parcelize
+data class SyncPlayPlaybackInfo(
+    val syncedWith: String? = null,
+    val timeOffset: String? = null,
+    val timeDiff: String? = null,
+    val syncMethod: String? = null,
+) : Parcelable
 
-    // 3. Media Content Info
+/** Active server-side transcode or remux metrics and 60s speed telemetry history. */
+@Parcelize
+data class TranscodePlaybackInfo(
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val resolution: String? = null,
+    val progressRatio: Float? = null,
+    val progressText: String? = null,
+    val speed: String? = null,
+    val bitrate: String? = null,
+    val reasons: List<String> = emptyList(),
+    val speedHistory: List<Float> = emptyList(),
+) : Parcelable
+
+/** Container and stream specifications for the underlying media source. */
+@Parcelize
+data class MediaContentInfo(
     val container: String? = null,
     val sizeText: String? = null,
     val bitrateText: String? = null,
-    val videoCodec: String? = null,
-    val videoProfile: String? = null,
-    val videoFrameRate: String? = null,
-    val videoBitDepth: String? = null,
-    val dynamicRange: String? = null,
-    val audioCodec: String? = null,
-    val audioChannels: String? = null,
-    val audioSampleRate: String? = null,
+    val video: VideoStreamInfo? = null,
+    val audio: AudioStreamInfo? = null,
+) : Parcelable
 
-    // 4. Nerd Stats
+/** Original video stream codec, profile, framerate, bit depth, and dynamic range metadata. */
+@Parcelize
+data class VideoStreamInfo(
+    val codec: String? = null,
+    val profile: String? = null,
+    val frameRate: String? = null,
+    val bitDepth: String? = null,
+    val dynamicRange: String? = null,
+) : Parcelable
+
+/** Original audio stream codec, channel layout, and sample rate metadata. */
+@Parcelize
+data class AudioStreamInfo(
+    val codec: String? = null,
+    val channels: String? = null,
+    val sampleRate: String? = null,
+) : Parcelable
+
+/** Real-time playback diagnostic telemetry and 60s buffer health history. */
+@Parcelize
+data class PlaybackNerdStats(
     val droppedFrames: String = "0",
     val bufferHealth: String? = null,
     val playbackStatus: String? = null,
     val audioOutput: String? = null,
     val bufferHealthHistory: List<Float> = emptyList(),
-) : Parcelable {
-    /** Whether any video metadata properties are present. */
-    val hasVideoInfo: Boolean
-        get() =
-            videoCodec != null ||
-                videoProfile != null ||
-                videoFrameRate != null ||
-                videoBitDepth != null ||
-                dynamicRange != null
-
-    /** Whether any audio metadata properties are present. */
-    val hasAudioInfo: Boolean
-        get() = audioCodec != null || audioChannels != null || audioSampleRate != null
-}
+) : Parcelable

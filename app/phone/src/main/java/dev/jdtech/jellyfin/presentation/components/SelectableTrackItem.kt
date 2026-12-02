@@ -64,13 +64,13 @@ fun SelectableTrackItem(
         if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerLowest
         }
     val borderColor =
         if (isSelected) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
         }
     val contentColor =
         if (isSelected) {

@@ -123,7 +123,7 @@ internal fun ChapterList(
                     chapterIndex = index,
                     isCurrent = isCurrent,
                     onClick = {
-                        viewModel.player.seekTo(chapter.startPosition)
+                        viewModel.onUserSeekTo(chapter.startPosition)
                         onClose()
                     },
                     modifier =

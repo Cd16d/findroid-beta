@@ -62,6 +62,7 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyPersonDetail
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.core.presentation.theme.Yellow
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -268,8 +269,8 @@ private fun PlayerItemInfoLayout(
         // Top Info Card (Poster, Title, Ratings, Providers, Synopsis)
         Surface(
             shape = CentralShapes.GroupSingle,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -511,7 +512,7 @@ private fun PlayerRatingPill(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
         onClick = onClick ?: {},
         enabled = onClick != null,
@@ -566,8 +567,8 @@ private fun PlayerPeopleSectionCard(
 
     Surface(
         shape = CentralShapes.GroupSingle,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -746,8 +747,8 @@ private fun PlayerPersonDetailContent(
         // 1. Back button pill
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
             onClick = onBack,
         ) {
             Row(
@@ -773,8 +774,8 @@ private fun PlayerPersonDetailContent(
         // 2. Profile Card
         Surface(
             shape = CentralShapes.GroupSingle,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -919,8 +920,8 @@ private fun PlayerPersonDetailContent(
 
         Surface(
             shape = CentralShapes.GroupSingle,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -1123,7 +1124,7 @@ private val dummyPreviewCrew =
 @Composable
 private fun PlayerItemInfoMoviePreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerItemInfoLayout(
                     title = "Inception",
@@ -1156,7 +1157,7 @@ private fun PlayerItemInfoMoviePreview() {
 @Composable
 private fun PlayerItemInfoEpisodePreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerItemInfoLayout(
                     title = "Ozymandias",
@@ -1189,7 +1190,7 @@ private fun PlayerItemInfoEpisodePreview() {
 @Composable
 private fun PlayerPersonDetailContentPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerPersonDetailContent(
                     person =
@@ -1220,7 +1221,7 @@ private fun PlayerPersonDetailContentPreview() {
 @Composable
 private fun PlayerPeopleSectionCardCastPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerPeopleSectionCard(
                     title = "Cast",
@@ -1242,7 +1243,7 @@ private fun PlayerPeopleSectionCardCastPreview() {
 @Composable
 private fun PlayerPeopleSectionCardCrewPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PlayerPeopleSectionCard(
                     title = "Crew",
@@ -1263,7 +1264,7 @@ private fun PlayerPeopleSectionCardCrewPreview() {
 @Composable
 private fun PlayerRatingPillsRowPreview() {
     FindroidTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(color = PlayerSheetContainer) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
