@@ -32,10 +32,12 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
+import dev.jdtech.jellyfin.presentation.account.TvAccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.components.AppScreensaver
 import dev.jdtech.jellyfin.presentation.components.KeepScreenOn
 import dev.jdtech.jellyfin.presentation.film.LibraryScreen
@@ -46,6 +48,7 @@ import dev.jdtech.jellyfin.presentation.main.MainScreen
 import dev.jdtech.jellyfin.presentation.player.PlayerScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsSubScreen
+import dev.jdtech.jellyfin.presentation.settings.TvAccountSecurityScreen
 import dev.jdtech.jellyfin.presentation.setup.addserver.AddServerScreen
 import dev.jdtech.jellyfin.presentation.setup.login.LoginScreen
 import dev.jdtech.jellyfin.presentation.setup.login.QuickConnectScreen
@@ -64,17 +67,30 @@ fun NavigationRoot(
     hasServers: Boolean,
     hasCurrentServer: Boolean,
     hasCurrentUser: Boolean,
+    showProfilePicker: Boolean = false,
+    lockedActiveUser: User? = null,
+    canSwitchProfileFromLock: Boolean = false,
+    onActiveUserUnlocked: (UUID) -> Unit = {},
+    onDismissProfilePicker: () -> Unit = {},
+    onRequestProfilePicker: () -> Unit = {},
 ) {
     val setupComplete = hasServers && hasCurrentServer && hasCurrentUser
 
     val setupStartRoute: NavKey =
         when {
-            hasServers && hasCurrentServer -> UsersRoute
+            hasServers && hasCurrentServer -> UsersRoute()
             hasServers -> ServersRoute
             else -> WelcomeRoute
         }
 
-    val backStack = rememberNavBackStack(if (setupComplete) MainRoute else setupStartRoute)
+    val initialRoute: NavKey =
+        when {
+            setupComplete && showProfilePicker -> UsersRoute(isStartupPicker = true)
+            setupComplete -> MainRoute
+            else -> setupStartRoute
+        }
+
+    val backStack = rememberNavBackStack(initialRoute)
 
     // The entry decorators hold the per-entry SavedState and ViewModel stores. They must be
     // hoisted here so the retained state survives the setup/main switch.
@@ -92,7 +108,15 @@ fun NavigationRoot(
     val appliedSetupMode = remember { AppliedSetupMode(setupComplete) }
     if (appliedSetupMode.setupComplete != setupComplete) {
         backStack.clear()
-        backStack.add(if (setupComplete) MainRoute else setupStartRoute)
+        backStack.add(
+            if (setupComplete && !showProfilePicker) {
+                MainRoute
+            } else if (setupComplete) {
+                UsersRoute(isStartupPicker = true)
+            } else {
+                setupStartRoute
+            },
+        )
         appliedSetupMode.setupComplete = setupComplete
     }
 
@@ -134,7 +158,9 @@ fun NavigationRoot(
         }
     }
 
-    if (isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen) {
+    val isOverlayLocked = setupComplete && !showProfilePicker && lockedActiveUser != null
+
+    if (isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen && !isOverlayLocked) {
         KeepScreenOn()
     }
 
@@ -144,7 +170,11 @@ fun NavigationRoot(
         backStack.add(MainRoute)
     }
     val navigateOrReuse: (NavKey) -> Unit = backStack::navigateOrReuse
-    val onBack: () -> Unit = { backStack.removeLastOrNull() }
+    val onBack: () -> Unit = {
+        if (backStack.size > 1) {
+            backStack.removeLastOrNull()
+        }
+    }
 
     val permissionViewModel: PermissionViewModel = hiltViewModel()
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
@@ -191,27 +221,45 @@ fun NavigationRoot(
                 false
             },
     ) {
-        NavDisplay(
-            backStack = backStack,
-            onBack = onBack,
-            entryDecorators = entryDecorators,
-            entryProvider =
-                entryProvider {
-                    tvEntries(
-                        inMainMode = setupComplete,
-                        navigate = navigate,
-                        navigateToMain = navigateToMain,
-                        navigateOrReuse = navigateOrReuse,
-                        onBack = onBack,
-                        permissionViewModel = permissionViewModel,
-                        permissionApplicable = permissionApplicable,
-                        syncPlayViewModel = syncPlayViewModel,
-                    )
-                },
-        )
+        if (isOverlayLocked) {
+            TvAccountUnlockOverlay(
+                user = lockedActiveUser,
+                isDismissible = false,
+                onUnlocked = { unlockedId -> onActiveUserUnlocked(unlockedId) },
+                onAccountRemoved = {},
+                onSwitchProfile =
+                    if (canSwitchProfileFromLock) {
+                        {
+                            onRequestProfilePicker()
+                            navigate(UsersRoute(isStartupPicker = true))
+                        }
+                    } else null,
+            )
+        } else {
+            NavDisplay(
+                backStack = backStack,
+                onBack = onBack,
+                entryDecorators = entryDecorators,
+                entryProvider =
+                    entryProvider {
+                        tvEntries(
+                            inMainMode = setupComplete,
+                            navigate = navigate,
+                            navigateToMain = navigateToMain,
+                            navigateOrReuse = navigateOrReuse,
+                            onDismissProfilePicker = onDismissProfilePicker,
+                            onBack = onBack,
+                            permissionViewModel = permissionViewModel,
+                            permissionApplicable = permissionApplicable,
+                            syncPlayViewModel = syncPlayViewModel,
+                        )
+                    },
+            )
+        }
 
         AnimatedVisibility(
-            visible = isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen,
+            visible =
+                isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen && !isOverlayLocked,
             enter = fadeIn(animationSpec = tween(600)),
             exit = fadeOut(animationSpec = tween(300)),
             modifier = Modifier.fillMaxSize().zIndex(999f),
@@ -235,6 +283,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     navigate: (NavKey) -> Unit,
     navigateToMain: () -> Unit,
     navigateOrReuse: (NavKey) -> Unit,
+    onDismissProfilePicker: () -> Unit,
     onBack: () -> Unit,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
@@ -261,22 +310,28 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     }
     entry<ServersRoute> {
         ServersScreen(
-            navigateToUsers = dropUnlessResumed { navigateOrReuse(UsersRoute) },
+            navigateToUsers = { navigateOrReuse(UsersRoute(isStartupPicker = inMainMode)) },
+            navigateToMain = {
+                onDismissProfilePicker()
+                navigateToMain()
+            },
             onAddClick = dropUnlessResumed { navigate(AddServerRoute) },
         )
     }
     entry<AddServerRoute> {
-        AddServerScreen(onSuccess = dropUnlessResumed { navigateOrReuse(UsersRoute) })
+        AddServerScreen(
+            onSuccess = dropUnlessResumed { navigateOrReuse(UsersRoute(isStartupPicker = false)) },
+        )
     }
-    entry<UsersRoute> {
+    entry<UsersRoute> { key ->
         UsersScreen(
+            isStartupPicker = key.isStartupPicker,
             navigateToHome =
-                if (inMainMode) {
-                    // Switching users does not change the setup condition: navigate to Main.
-                    dropUnlessResumed { navigateToMain() }
-                } else {
-                    // Selecting a user completes the setup: the live condition switches to Main.
-                    {}
+                dropUnlessResumed {
+                    onDismissProfilePicker()
+                    if (inMainMode) {
+                        navigateToMain()
+                    }
                 },
             onChangeServerClick = dropUnlessResumed { navigateOrReuse(ServersRoute) },
             onAddClick = dropUnlessResumed { navigate(QuickConnectRoute()) },
@@ -287,10 +342,11 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     entry<QuickConnectRoute> { key ->
         QuickConnectScreen(
             onSuccess =
-                if (inMainMode) {
-                    dropUnlessResumed { navigateToMain() }
-                } else {
-                    {}
+                dropUnlessResumed {
+                    onDismissProfilePicker()
+                    if (inMainMode) {
+                        navigateToMain()
+                    }
                 },
             onManualLoginClick =
                 dropUnlessResumed { navigate(LoginRoute(username = key.username)) },
@@ -299,11 +355,11 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     entry<LoginRoute> { key ->
         LoginScreen(
             onSuccess =
-                if (inMainMode) {
-                    dropUnlessResumed { navigateToMain() }
-                } else {
-                    // A successful login completes the setup: the live condition switches to Main.
-                    {}
+                dropUnlessResumed {
+                    onDismissProfilePicker()
+                    if (inMainMode) {
+                        navigateToMain()
+                    }
                 },
             onChangeServerClick = dropUnlessResumed { navigateOrReuse(ServersRoute) },
             prefilledUsername = key.username,
@@ -424,8 +480,9 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     }
     entry<SettingsRoute> {
         SettingsScreen(
-            navigateToUsers = dropUnlessResumed { navigate(UsersRoute) },
+            navigateToUsers = dropUnlessResumed { navigate(UsersRoute(isStartupPicker = false)) },
             navigateToServers = dropUnlessResumed { navigate(ServersRoute) },
+            navigateToAccountSecurity = dropUnlessResumed { navigate(TvAccountSecurityRoute) },
             navigateToSubSettings =
                 resumedAction { indexes -> navigate(SettingsSubRoute(indexes = indexes)) },
         )
@@ -433,10 +490,16 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     entry<SettingsSubRoute> { key ->
         SettingsSubScreen(
             indexes = key.indexes,
-            navigateToUsers = dropUnlessResumed { navigate(UsersRoute) },
+            navigateToUsers = dropUnlessResumed { navigate(UsersRoute(isStartupPicker = false)) },
             navigateToServers = dropUnlessResumed { navigate(ServersRoute) },
+            navigateToAccountSecurity = dropUnlessResumed { navigate(TvAccountSecurityRoute) },
             navigateToSubSettings =
                 resumedAction { indexes -> navigate(SettingsSubRoute(indexes = indexes)) },
+        )
+    }
+    entry<TvAccountSecurityRoute> {
+        TvAccountSecurityScreen(
+            onAccountRemoved = dropUnlessResumed { onBack() },
         )
     }
 }

@@ -10,8 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteAmber
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteRed
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayActiveGroupMedia
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
@@ -90,8 +93,22 @@ val SyncPlayState.isIndicatorPlaying: Boolean
             activeGroupMedia != null &&
             activeGroup?.state != GroupStateType.IDLE
 
-val SyncPlayState.isIndicatorWaiting: Boolean
-    get() = isActive && (activeGroup?.state == GroupStateType.WAITING || isIndicatorReconnecting)
+/**
+ * Resolves the status badge dot color for SyncPlay header indicators, or `null` when connected and
+ * idle.
+ */
+fun resolveSyncPlayIndicatorDotColor(
+    isDisconnected: Boolean,
+    isReconnecting: Boolean,
+    isPlaying: Boolean,
+    playingColor: Color,
+): Color? =
+    when {
+        isDisconnected -> PaletteRed
+        isReconnecting -> PaletteAmber
+        isPlaying -> playingColor
+        else -> null
+    }
 
 val SyncPlayState.isSyncPlayBufferingOrWaiting: Boolean
     get() = isActive && (activeGroup?.state == GroupStateType.WAITING || isCommandPending)

@@ -10,14 +10,13 @@ import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageModel
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import java.util.UUID
 import javax.inject.Inject
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,6 +24,7 @@ data class SettingsUserEntry(
     val user: User,
     val avatarModel: Any?,
     val isActive: Boolean,
+    val isLocked: Boolean = false,
 )
 
 data class SettingsUsersState(
@@ -37,10 +37,6 @@ data class SettingsUsersState(
     val isLoading: Boolean = true,
 )
 
-sealed interface SettingsUsersEvent {
-    data object NavigateToHome : SettingsUsersEvent
-}
-
 @HiltViewModel
 class SettingsUsersViewModel
 @Inject
@@ -51,12 +47,10 @@ constructor(
     private val appPreferences: AppPreferences,
     private val userAvatarStore: UserAvatarStore,
     private val serverConnectionManager: ServerConnectionManager,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUsersState())
     val state = _state.asStateFlow()
-
-    private val eventsChannel = Channel<SettingsUsersEvent>(Channel.BUFFERED)
-    val events = eventsChannel.receiveAsFlow()
 
     private var requestedServerId: String? = null
     private var lastObservedOffline: Boolean? = null
@@ -105,6 +99,7 @@ constructor(
                     user = user,
                     avatarModel = avatar,
                     isActive = isActiveServer && user.id == server.currentUserId,
+                    isLocked = user.isLocked,
                 )
             }
 
@@ -139,19 +134,30 @@ constructor(
         }
     }
 
-    fun switchToUser(userId: UUID) {
+    fun isUserUnlocked(userId: UUID): Boolean = accountSecurityManager.isUserUnlocked(userId)
+
+    fun switchToUser(userId: UUID, onCompleted: () -> Unit = {}) {
         viewModelScope.launch {
             val targetServerId =
                 _state.value.serverId.ifBlank {
+                    onCompleted()
                     return@launch
                 }
+            accountSecurityManager.switchUnlockedUser(userId)
             val activeServerId = appPreferences.getValue(appPreferences.currentServer)
             if (activeServerId != targetServerId) {
+                if (!setupRepository.setCurrentServer(targetServerId)) {
+                    accountSecurityManager.clearPendingSwitch()
+                    onCompleted()
+                    return@launch
+                }
                 appPreferences.setValue(appPreferences.currentServer, targetServerId)
-                setupRepository.setCurrentServer(targetServerId)
             }
-            setupRepository.setCurrentUser(userId)
-            eventsChannel.send(SettingsUsersEvent.NavigateToHome)
+            if (!setupRepository.setCurrentUser(userId)) {
+                accountSecurityManager.clearPendingSwitch()
+            }
+            loadUsers(requestedServerId)
+            onCompleted()
         }
     }
 
@@ -170,8 +176,8 @@ constructor(
                 }
             val activeServerId = appPreferences.getValue(appPreferences.currentServer)
             if (activeServerId != targetServerId) {
+                if (!setupRepository.setCurrentServer(targetServerId)) return@launch
                 appPreferences.setValue(appPreferences.currentServer, targetServerId)
-                setupRepository.setCurrentServer(targetServerId)
             }
             onReady()
         }

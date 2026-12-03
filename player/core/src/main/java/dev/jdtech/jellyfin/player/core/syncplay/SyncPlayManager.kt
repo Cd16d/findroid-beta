@@ -291,12 +291,7 @@ constructor(
                         current.copy(
                             isAvailable = false,
                             isCommandPending = false,
-                            connectionStatus =
-                                if (desiredGroupId != null) {
-                                    SyncPlayConnectionStatus.RECONNECTING
-                                } else {
-                                    SyncPlayConnectionStatus.DISCONNECTED
-                                },
+                            connectionStatus = SyncPlayConnectionStatus.DISCONNECTED,
                         )
                     }
                     return@collect
@@ -1307,6 +1302,7 @@ constructor(
                 socketState is JellyfinWebSocketState.Connected &&
                 groupToRecover != null
         ) {
+            recoveryRetryAttempt = 0
             appScope.launch { recoverActiveSession(groupToRecover, notifyOnSuccess = true) }
         }
     }
@@ -1399,17 +1395,23 @@ constructor(
             if (
                 shouldScheduleRetry &&
                     desiredGroupId == groupId &&
-                    !serverConnectionManager.state.value.isOffline &&
-                    recoveryRetryAttempt < RECOVERY_RETRY_BACKOFF_MS.size
+                    !serverConnectionManager.state.value.isOffline
             ) {
-                val delayMs = RECOVERY_RETRY_BACKOFF_MS[recoveryRetryAttempt]
-                recoveryRetryAttempt++
-                recoveryRetryJob = appScope.launch {
-                    delay(delayMs.milliseconds)
-                    if (
-                        desiredGroupId == groupId && !serverConnectionManager.state.value.isOffline
-                    ) {
-                        recoverActiveSession(groupId, notifyOnSuccess = notifyOnSuccess)
+                if (recoveryRetryAttempt < RECOVERY_RETRY_BACKOFF_MS.size) {
+                    val delayMs = RECOVERY_RETRY_BACKOFF_MS[recoveryRetryAttempt]
+                    recoveryRetryAttempt++
+                    recoveryRetryJob = appScope.launch {
+                        delay(delayMs.milliseconds)
+                        if (
+                            desiredGroupId == groupId &&
+                                !serverConnectionManager.state.value.isOffline
+                        ) {
+                            recoverActiveSession(groupId, notifyOnSuccess = notifyOnSuccess)
+                        }
+                    }
+                } else {
+                    _state.update {
+                        it.copy(connectionStatus = SyncPlayConnectionStatus.DISCONNECTED)
                     }
                 }
             }
@@ -1691,7 +1693,7 @@ constructor(
                                 POST_RECOVERY_NOT_IN_GROUP_GRACE_MS) -> Unit
                     serverConnectionManager.state.value.isOffline ->
                         _state.update {
-                            it.copy(connectionStatus = SyncPlayConnectionStatus.RECONNECTING)
+                            it.copy(connectionStatus = SyncPlayConnectionStatus.DISCONNECTED)
                         }
                     lastNotInGroupRecoveryElapsedMs == 0L ||
                         now - lastNotInGroupRecoveryElapsedMs >

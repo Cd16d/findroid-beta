@@ -115,6 +115,16 @@ constructor(
                                 }
                             },
                         ),
+                        PreferenceCategory(
+                            nameStringResource = R.string.settings_category_account_security,
+                            iconDrawableId = R.drawable.ic_lock,
+                            supportedDeviceTypes = listOf(DeviceType.TV),
+                            onClick = {
+                                viewModelScope.launch {
+                                    eventsChannel.send(SettingsEvent.NavigateToAccountSecurity)
+                                }
+                            },
+                        ),
                     ),
             ),
             PreferenceGroup(
@@ -241,6 +251,20 @@ constructor(
                                                         R.string.hide_episode_spoilers_summary,
                                                     backendPreference =
                                                         appPreferences.hideEpisodeSpoilers,
+                                                ),
+                                            ),
+                                    ),
+                                    PreferenceGroup(
+                                        nameStringResource = R.string.settings_category_profiles,
+                                        preferences =
+                                            listOf(
+                                                PreferenceSwitch(
+                                                    nameStringResource =
+                                                        R.string.pref_show_profile_picker,
+                                                    descriptionStringRes =
+                                                        R.string.pref_show_profile_picker_summary,
+                                                    backendPreference =
+                                                        appPreferences.showProfilePickerOnStartup,
                                                 ),
                                             ),
                                     ),

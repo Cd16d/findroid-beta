@@ -38,6 +38,7 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyUsers
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageModel
+import dev.jdtech.jellyfin.presentation.account.security.AccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.setup.components.RootLayout
 import dev.jdtech.jellyfin.presentation.setup.components.UserItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -59,12 +60,14 @@ fun UsersScreen(
     viewModel: UsersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var pendingUnlockUser by remember { mutableStateOf<User?>(null) }
 
     LaunchedEffect(true) { viewModel.loadUsers() }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is UsersEvent.NavigateToHome -> navigateToHome()
+            is UsersEvent.RequireUnlock -> pendingUnlockUser = event.user
         }
     }
 
@@ -82,6 +85,22 @@ fun UsersScreen(
             viewModel.onAction(action)
         },
     )
+
+    pendingUnlockUser?.let { targetUser ->
+        AccountUnlockOverlay(
+            user = targetUser,
+            isDismissible = true,
+            onUnlocked = {
+                pendingUnlockUser = null
+                viewModel.confirmUserUnlocked(targetUser.id)
+            },
+            onAccountRemoved = {
+                pendingUnlockUser = null
+                viewModel.loadUsers()
+            },
+            onDismiss = { pendingUnlockUser = null },
+        )
+    }
 }
 
 @Composable

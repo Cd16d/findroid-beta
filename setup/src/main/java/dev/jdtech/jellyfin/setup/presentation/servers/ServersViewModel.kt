@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @HiltViewModel
 class ServersViewModel
@@ -24,6 +26,9 @@ constructor(private val repository: SetupRepository, private val appPreferences:
     private val eventsChannel = Channel<ServersEvent>()
     val events = eventsChannel.receiveAsFlow()
 
+    private val switchMutex = Mutex()
+    @Volatile private var latestRequestedServerId: String? = null
+
     fun loadServers() {
         viewModelScope.launch {
             val servers = repository.getServers()
@@ -32,12 +37,32 @@ constructor(private val repository: SetupRepository, private val appPreferences:
     }
 
     private fun setCurrentServer(serverId: String) {
+        latestRequestedServerId = serverId
         viewModelScope.launch {
-            repository.setCurrentServer(serverId)
-
-            appPreferences.setValue(appPreferences.currentServer, serverId)
-
-            eventsChannel.send(ServersEvent.ServerChanged)
+            switchMutex.withLock {
+                if (serverId != latestRequestedServerId) return@withLock
+                if (!repository.setCurrentServer(serverId)) return@withLock
+                appPreferences.setValue(appPreferences.currentServer, serverId)
+                if (serverId != latestRequestedServerId) return@withLock
+                val server = repository.getCurrentServer()
+                val users = repository.getUsers(serverId)
+                when {
+                    users.size == 1 -> {
+                        if (server?.currentUserId != users.first().id) {
+                            repository.setCurrentUser(users.first().id)
+                        }
+                        eventsChannel.send(ServersEvent.ServerActivated)
+                    }
+                    users.size > 1 &&
+                        !appPreferences.getValue(appPreferences.showProfilePickerOnStartup) &&
+                        server?.currentUserId != null -> {
+                        eventsChannel.send(ServersEvent.ServerActivated)
+                    }
+                    else -> {
+                        eventsChannel.send(ServersEvent.ServerChanged)
+                    }
+                }
+            }
         }
     }
 

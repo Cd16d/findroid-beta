@@ -15,6 +15,7 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import dagger.hilt.android.HiltAndroidApp
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.ReleaseTree
 import javax.inject.Inject
@@ -31,6 +32,8 @@ class BaseApplication :
     @Inject lateinit var okHttpClient: OkHttpClient
 
     @Inject lateinit var serverConnectionManager: ServerConnectionManager
+
+    @Inject lateinit var accountSecurityManager: AccountSecurityManager
 
     private var activeActivityCount = 0
 
@@ -51,13 +54,19 @@ class BaseApplication :
     }
 
     override fun onActivityStarted(activity: Activity) {
+        if (activeActivityCount == 0) {
+            accountSecurityManager.onAppForegrounded()
+        }
         activeActivityCount++
         isAppInForeground = activeActivityCount > 0
     }
 
     override fun onActivityStopped(activity: Activity) {
-        activeActivityCount--
+        activeActivityCount = (activeActivityCount - 1).coerceAtLeast(0)
         isAppInForeground = activeActivityCount > 0
+        if (activeActivityCount == 0 && !activity.isChangingConfigurations) {
+            accountSecurityManager.onAppBackgrounded()
+        }
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}

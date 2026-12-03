@@ -24,7 +24,7 @@ interface SetupRepository {
 
     suspend fun getQuickConnectState(secret: String): QuickConnectResult
 
-    suspend fun setCurrentServer(serverId: String)
+    suspend fun setCurrentServer(serverId: String): Boolean
 
     suspend fun addServer(address: String): Server
 
@@ -44,7 +44,7 @@ interface SetupRepository {
 
     suspend fun deleteUser(userId: UUID)
 
-    suspend fun setCurrentUser(userId: UUID)
+    suspend fun setCurrentUser(userId: UUID): Boolean
 
     suspend fun setCurrentAddress(addressId: UUID)
 

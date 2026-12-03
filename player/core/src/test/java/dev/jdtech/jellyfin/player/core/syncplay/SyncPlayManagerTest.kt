@@ -923,4 +923,90 @@ class SyncPlayManagerTest {
             runCurrent()
             assertTrue(navEvents.isEmpty())
         }
+
+    @Test
+    fun `offline transition while in group sets DISCONNECTED even if socket was already disconnected`() =
+        runTest {
+            val manager = createManager(this)
+            val groupId = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.PLAYING,
+                                    participants = listOf("David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+
+            // Online socket drop transitions into RECONNECTING.
+            wsState.value = JellyfinWebSocketState.Disconnected()
+            runCurrent()
+            assertEquals(
+                SyncPlayConnectionStatus.RECONNECTING,
+                manager.state.value.connectionStatus,
+            )
+
+            // Transitioning offline stops reconnection and marks DISCONNECTED.
+            connectionState.value =
+                ServerConnectionState(activeServerId = "server-1", isOffline = true)
+            runCurrent()
+            assertEquals(
+                SyncPlayConnectionStatus.DISCONNECTED,
+                manager.state.value.connectionStatus,
+            )
+        }
+
+    @Test
+    fun `exhausted recovery retries transition status to DISCONNECTED`() = runTest {
+        val manager = createManager(this)
+        val groupId = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = groupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = groupId,
+                                groupName = "Movie Night",
+                                state = GroupStateType.IDLE,
+                                participants = listOf("David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        runCurrent()
+
+        coEvery { syncPlayApi.syncPlayJoinGroup(any()) } throws RuntimeException("timeout")
+
+        wsState.value = JellyfinWebSocketState.Disconnected()
+        runCurrent()
+        wsState.value = JellyfinWebSocketState.Connected
+        runCurrent()
+        assertEquals(SyncPlayConnectionStatus.RECONNECTING, manager.state.value.connectionStatus)
+
+        // Advance through all 3 backoff retries (1.5s, 4s, 8s).
+        advanceTimeBy(1_600L)
+        runCurrent()
+        advanceTimeBy(4_100L)
+        runCurrent()
+        advanceTimeBy(8_100L)
+        runCurrent()
+
+        assertEquals(SyncPlayConnectionStatus.DISCONNECTED, manager.state.value.connectionStatus)
+    }
 }

@@ -33,6 +33,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.AboutRoute
+import dev.jdtech.jellyfin.AccountManagementRoute
 import dev.jdtech.jellyfin.DeviceRoute
 import dev.jdtech.jellyfin.DownloadPresetsRoute
 import dev.jdtech.jellyfin.SettingsFileEditRoute
@@ -43,6 +44,7 @@ import dev.jdtech.jellyfin.SettingsUsersRoute
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.navigation.resumedAction
 import dev.jdtech.jellyfin.navigation.truncateTo
+import dev.jdtech.jellyfin.presentation.account.AccountManagementScreen
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.R as SettingsR
 import dev.jdtech.jellyfin.settings.domain.models.Preference
@@ -50,6 +52,7 @@ import dev.jdtech.jellyfin.settings.presentation.models.PreferenceCategory
 import dev.jdtech.jellyfin.settings.presentation.models.PreferenceGroup
 import dev.jdtech.jellyfin.settings.presentation.models.PreferenceSwitch
 import dev.jdtech.jellyfin.settings.presentation.settings.SettingsState
+import java.util.UUID
 
 private val SETTINGS_TRANSITION_SPEC = fadeIn(tween(300)) togetherWith fadeOut(tween(300))
 
@@ -63,6 +66,7 @@ fun SettingsAdaptiveScreen(
     navigateToLogin: (username: String?) -> Unit,
     navigateToHome: () -> Unit,
     navigateBack: () -> Unit,
+    onOpenProfilePicker: () -> Unit = {},
 ) {
     val isExpanded =
         currentWindowAdaptiveInfo()
@@ -131,6 +135,7 @@ fun SettingsAdaptiveScreen(
                     resumedAction { serverId -> pushDetail(SettingsUsersRoute(serverId)) },
                 onAddServerClick = dropUnlessResumed { navigateToAddServer() },
                 onServerActivated = dropUnlessResumed { navigateToHome() },
+                onOpenProfilePicker = onOpenProfilePicker,
                 navigateBack = dropUnlessResumed { popDetail() },
             )
         }
@@ -143,9 +148,18 @@ fun SettingsAdaptiveScreen(
         entry<SettingsUsersRoute> { key ->
             SettingsUsersScreen(
                 serverId = key.serverId,
-                navigateToHome = dropUnlessResumed { navigateToHome() },
                 onAddUserClick = dropUnlessResumed { navigateToLogin(null) },
                 onPublicUserClick = resumedAction { username -> navigateToLogin(username) },
+                onManageUserClick =
+                    resumedAction { userId ->
+                        pushDetail(AccountManagementRoute(userId = userId.toString()))
+                    },
+                navigateBack = dropUnlessResumed { popDetail() },
+            )
+        }
+        entry<AccountManagementRoute> { key ->
+            AccountManagementScreen(
+                userId = UUID.fromString(key.userId),
                 navigateBack = dropUnlessResumed { popDetail() },
             )
         }

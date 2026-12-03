@@ -1,7 +1,9 @@
 package dev.jdtech.jellyfin
 
+import android.app.Activity
 import android.app.Application
 import android.os.Build
+import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
@@ -26,6 +28,7 @@ import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants
 import dev.jdtech.jellyfin.utils.NetworkPrewarmer
@@ -41,7 +44,11 @@ import okio.Path.Companion.toOkioPath
 import timber.log.Timber
 
 @HiltAndroidApp
-class BaseApplication : Application(), Configuration.Provider, SingletonImageLoader.Factory {
+class BaseApplication :
+    Application(),
+    Configuration.Provider,
+    SingletonImageLoader.Factory,
+    Application.ActivityLifecycleCallbacks {
     @Inject lateinit var appPreferences: AppPreferences
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
@@ -58,11 +65,16 @@ class BaseApplication : Application(), Configuration.Provider, SingletonImageLoa
 
     @Inject lateinit var serverConnectionManager: ServerConnectionManager
 
+    @Inject lateinit var accountSecurityManager: AccountSecurityManager
+
+    private var startedActivities = 0
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(this)
 
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
@@ -129,6 +141,30 @@ class BaseApplication : Application(), Configuration.Provider, SingletonImageLoa
             .crossfade(true)
             .build()
     }
+
+    override fun onActivityStarted(activity: Activity) {
+        if (startedActivities == 0) {
+            accountSecurityManager.onAppForegrounded()
+        }
+        startedActivities++
+    }
+
+    override fun onActivityStopped(activity: Activity) {
+        startedActivities = (startedActivities - 1).coerceAtLeast(0)
+        if (startedActivities == 0 && !activity.isChangingConfigurations) {
+            accountSecurityManager.onAppBackgrounded()
+        }
+    }
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+
+    override fun onActivityResumed(activity: Activity) {}
+
+    override fun onActivityPaused(activity: Activity) {}
+
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+    override fun onActivityDestroyed(activity: Activity) {}
 
     private fun scheduleUserDataSync(workManager: WorkManager) {
         val constraints =

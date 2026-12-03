@@ -252,4 +252,8 @@
     <string name="pref_syncplay_extra_time_offset_summary">Manually shift the time offset (in ms) with the selected time sync device. Modify with caution.</string>
     <string name="pref_syncplay_reset_defaults">Reset to Jellyfin defaults</string>
     <string name="pref_syncplay_reset_defaults_summary">Restore default SyncPlay drift correction and timing values</string>
+    <string name="settings_category_profiles">Profiles</string>
+    <string name="pref_show_profile_picker">Ask who\'s watching on startup</string>
+    <string name="pref_show_profile_picker_summary">Choose a profile when opening the app or switching servers if multiple accounts are saved</string>
+    <string name="settings_category_account_security">Account security</string>
 </resources>

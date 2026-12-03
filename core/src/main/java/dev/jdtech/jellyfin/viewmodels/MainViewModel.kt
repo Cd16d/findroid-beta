@@ -8,7 +8,9 @@ import dev.jdtech.jellyfin.models.Server
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -18,7 +20,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /**
@@ -32,6 +36,7 @@ constructor(
     private val appPreferences: AppPreferences,
     private val database: ServerDatabaseDao,
     private val serverConnectionManager: ServerConnectionManager,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
@@ -44,8 +49,35 @@ constructor(
     private val _isCastPlayerOpen = MutableStateFlow(false)
     val isCastPlayerOpen = _isCastPlayerOpen.asStateFlow()
 
+    private var hasEvaluatedInitialPicker = false
+    private var pendingPickerServerId: String? = null
+    private val _showProfilePicker = MutableStateFlow(false)
+    private val _pendingSelectedUserId = MutableStateFlow<UUID?>(null)
+
     fun setCastPlayerOpen(isOpen: Boolean) {
         _isCastPlayerOpen.value = isOpen
+    }
+
+    fun dismissProfilePicker(selectedUserId: UUID? = null) {
+        pendingPickerServerId = null
+        if (selectedUserId == null) {
+            _pendingSelectedUserId.value = null
+            _showProfilePicker.value = false
+        } else {
+            // Keep the picker visible until Room emits the newly selected active user so
+            // NavigationRoot never flashes the previous locked user's overlay or biometrics.
+            _pendingSelectedUserId.value = selectedUserId
+        }
+    }
+
+    fun requestProfilePicker(serverId: String? = null) {
+        _pendingSelectedUserId.value = null
+        pendingPickerServerId = serverId ?: appPreferences.getValue(appPreferences.currentServer)
+        _showProfilePicker.value = true
+    }
+
+    fun unlockActiveUser(userId: UUID) {
+        accountSecurityManager.markUnlocked(userId)
     }
 
     /**
@@ -95,35 +127,143 @@ constructor(
             _state.emit(MainState(isLoading = true))
 
             val setupFlags =
-                appPreferences.observe(appPreferences.currentServer).flatMapLatest { serverId ->
-                    if (serverId == null) {
-                        database.observeServersCount().map { serverCount ->
-                            SetupFlags(
-                                hasServers = serverCount > 0,
-                                hasCurrentServer = false,
-                                hasCurrentUser = false,
-                            )
-                        }
-                    } else {
-                        combine(
-                            database.observeServersCount(),
-                            database.observeServer(serverId),
-                            database.observeServerCurrentUserId(serverId),
-                        ) { serverCount, server, currentUserId ->
-                            SetupFlags(
-                                hasServers = serverCount > 0,
-                                hasCurrentServer = server != null,
-                                hasCurrentUser = currentUserId != null,
-                            )
+                appPreferences
+                    .observe(appPreferences.currentServer)
+                    .flatMapLatest { serverId ->
+                        if (serverId == null) {
+                            database.observeServersCount().map { serverCount ->
+                                SetupFlags(
+                                    serverId = null,
+                                    hasServers = serverCount > 0,
+                                    serversCount = serverCount,
+                                    hasCurrentServer = false,
+                                    hasCurrentUser = false,
+                                    currentUserId = null,
+                                    savedUsersCount = 0,
+                                )
+                            }
+                        } else {
+                            combine(
+                                database.observeServersCount(),
+                                database.observeServer(serverId),
+                                database.observeServerCurrentUserId(serverId),
+                                database.observeUsersCount(serverId),
+                            ) { serverCount, server, currentUserId, savedUsersCount ->
+                                SetupFlags(
+                                    serverId = serverId,
+                                    hasServers = serverCount > 0,
+                                    serversCount = serverCount,
+                                    hasCurrentServer = server != null,
+                                    hasCurrentUser = currentUserId != null,
+                                    currentUserId = currentUserId,
+                                    savedUsersCount = savedUsersCount,
+                                )
+                            }
                         }
                     }
-                }
+                    .onEach { flags ->
+                        val setupComplete =
+                            flags.hasServers && flags.hasCurrentServer && flags.hasCurrentUser
+                        if (!hasEvaluatedInitialPicker) {
+                            hasEvaluatedInitialPicker = true
+                            if (
+                                setupComplete &&
+                                    appPreferences.getValue(
+                                        appPreferences.showProfilePickerOnStartup,
+                                    ) &&
+                                    flags.savedUsersCount > 1
+                            ) {
+                                _showProfilePicker.value = true
+                            }
+                        } else if (_showProfilePicker.value) {
+                            val pendingServerId = pendingPickerServerId
+                            if (pendingServerId != null) {
+                                // Ignore stale emissions from the previous server while switching.
+                                if (flags.serverId == pendingServerId) {
+                                    pendingPickerServerId = null
+                                    if (
+                                        !flags.hasServers ||
+                                            !flags.hasCurrentServer ||
+                                            flags.savedUsersCount <= 1
+                                    ) {
+                                        _showProfilePicker.value = false
+                                    }
+                                }
+                            } else if (
+                                !flags.hasServers ||
+                                    !flags.hasCurrentServer ||
+                                    flags.savedUsersCount <= 1
+                            ) {
+                                _showProfilePicker.value = false
+                            }
+                        }
+                    }
+
+            val activeUserFlow =
+                setupFlags
+                    .map { it.currentUserId }
+                    .distinctUntilChanged()
+                    .flatMapLatest { userId ->
+                        if (userId == null) flowOf(null) else database.observeUser(userId)
+                    }
+                    .onEach { accountSecurityManager.setActiveUserSnapshot(it) }
 
             combine(
                     setupFlags,
+                    activeUserFlow,
+                    combine(
+                        accountSecurityManager.unlockedUserId,
+                        accountSecurityManager.pendingSwitchUserId,
+                    ) { unlocked, pendingSwitch ->
+                        unlocked to pendingSwitch
+                    },
                     appPreferences.observe(appPreferences.dynamicColors),
-                    serverConnectionManager.state.map { it.isOffline }.distinctUntilChanged(),
-                ) { flags, dynamicColors, offlineMode ->
+                    combine(
+                        serverConnectionManager.state.map { it.isOffline }.distinctUntilChanged(),
+                        _showProfilePicker,
+                        _pendingSelectedUserId,
+                    ) { offline, showPicker, pendingUserId ->
+                        Triple(offline, showPicker, pendingUserId)
+                    },
+                ) {
+                    flags,
+                    activeUser,
+                    (unlockedUserId, pendingSwitchUserId),
+                    dynamicColors,
+                    (offlineMode, showProfilePicker, pendingUserId) ->
+                    val setupComplete =
+                        flags.hasServers && flags.hasCurrentServer && flags.hasCurrentUser
+                    val activeMatchesFlags =
+                        activeUser != null && activeUser.id == flags.currentUserId
+                    if (activeMatchesFlags && pendingSwitchUserId == activeUser.id) {
+                        accountSecurityManager.markUnlocked(activeUser.id)
+                    }
+                    val pendingSwitchDone =
+                        pendingUserId != null &&
+                            (!setupComplete ||
+                                (flags.currentUserId == pendingUserId &&
+                                    activeUser?.id == pendingUserId))
+                    if (pendingSwitchDone) {
+                        _pendingSelectedUserId.value = null
+                        _showProfilePicker.value = false
+                    }
+                    val effectiveShowProfilePicker = showProfilePicker && !pendingSwitchDone
+                    val isUnlocked =
+                        activeUser != null &&
+                            (unlockedUserId == activeUser.id ||
+                                pendingSwitchUserId == activeUser.id)
+                    val lockedActiveUser =
+                        if (
+                            setupComplete &&
+                                !effectiveShowProfilePicker &&
+                                activeMatchesFlags &&
+                                activeUser.isLocked &&
+                                !isUnlocked
+                        ) {
+                            activeUser
+                        } else {
+                            null
+                        }
                     MainState(
                         isLoading = false,
                         isDynamicColors = dynamicColors,
@@ -131,6 +271,10 @@ constructor(
                         hasCurrentServer = flags.hasCurrentServer,
                         hasCurrentUser = flags.hasCurrentUser,
                         isOfflineMode = offlineMode,
+                        showProfilePicker = effectiveShowProfilePicker,
+                        lockedActiveUser = lockedActiveUser,
+                        canSwitchProfileFromLock =
+                            flags.savedUsersCount > 1 || flags.serversCount > 1,
                     )
                 }
                 .collect { mainState -> _state.emit(mainState) }
@@ -138,9 +282,13 @@ constructor(
     }
 
     private data class SetupFlags(
+        val serverId: String?,
         val hasServers: Boolean,
+        val serversCount: Int,
         val hasCurrentServer: Boolean,
         val hasCurrentUser: Boolean,
+        val currentUserId: UUID?,
+        val savedUsersCount: Int,
     )
 }
 
@@ -151,4 +299,7 @@ data class MainState(
     val hasCurrentServer: Boolean = false,
     val hasCurrentUser: Boolean = false,
     val isOfflineMode: Boolean = false,
+    val showProfilePicker: Boolean = false,
+    val lockedActiveUser: User? = null,
+    val canSwitchProfileFromLock: Boolean = false,
 )

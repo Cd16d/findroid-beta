@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class SettingsServerEntry(
     val server: Server,
@@ -43,6 +45,8 @@ sealed interface SettingsServersEvent {
     data object ServerActivated : SettingsServersEvent
 
     data class OpenUsers(val serverId: String) : SettingsServersEvent
+
+    data object OpenProfilePicker : SettingsServersEvent
 }
 
 @HiltViewModel
@@ -59,6 +63,9 @@ constructor(
 
     private val eventsChannel = Channel<SettingsServersEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
+
+    private val switchMutex = Mutex()
+    @Volatile private var latestRequestedServerId: String? = null
 
     init {
         viewModelScope.launch {
@@ -117,14 +124,34 @@ constructor(
     }
 
     private fun switchServer(serverId: String) {
+        latestRequestedServerId = serverId
         viewModelScope.launch {
-            val server = database.getServer(serverId) ?: return@launch
-            appPreferences.setValue(appPreferences.currentServer, serverId)
-            setupRepository.setCurrentServer(serverId)
-            if (server.currentUserId != null) {
-                eventsChannel.send(SettingsServersEvent.ServerActivated)
-            } else {
-                eventsChannel.send(SettingsServersEvent.OpenUsers(serverId))
+            switchMutex.withLock {
+                if (serverId != latestRequestedServerId) return@withLock
+                val server = database.getServer(serverId) ?: return@withLock
+                val users = database.getUsers(serverId)
+                if (!setupRepository.setCurrentServer(serverId)) return@withLock
+                appPreferences.setValue(appPreferences.currentServer, serverId)
+                if (serverId != latestRequestedServerId) return@withLock
+                when {
+                    users.isEmpty() -> {
+                        eventsChannel.send(SettingsServersEvent.OpenUsers(serverId))
+                    }
+                    users.size == 1 -> {
+                        if (server.currentUserId != users.first().id) {
+                            setupRepository.setCurrentUser(users.first().id)
+                        }
+                        eventsChannel.send(SettingsServersEvent.ServerActivated)
+                    }
+                    users.size > 1 &&
+                        (appPreferences.getValue(appPreferences.showProfilePickerOnStartup) ||
+                            server.currentUserId == null) -> {
+                        eventsChannel.send(SettingsServersEvent.OpenProfilePicker)
+                    }
+                    else -> {
+                        eventsChannel.send(SettingsServersEvent.ServerActivated)
+                    }
+                }
             }
         }
     }
@@ -135,9 +162,8 @@ constructor(
             setupRepository.deleteServer(serverId)
             if (currentServerId == serverId) {
                 val nextServer = database.getServers().firstOrNull()
-                if (nextServer != null) {
+                if (nextServer != null && setupRepository.setCurrentServer(nextServer.id)) {
                     appPreferences.setValue(appPreferences.currentServer, nextServer.id)
-                    setupRepository.setCurrentServer(nextServer.id)
                 } else {
                     appPreferences.setValue(appPreferences.currentServer, null)
                 }

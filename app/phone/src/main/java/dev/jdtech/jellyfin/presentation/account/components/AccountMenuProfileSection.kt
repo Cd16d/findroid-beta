@@ -1,10 +1,13 @@
 package dev.jdtech.jellyfin.presentation.account.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +26,7 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 fun AccountMenuProfileSection(
     userName: String,
     userImageUrl: Any?,
+    onManageAccount: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -43,6 +47,16 @@ fun AccountMenuProfileSection(
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Medium,
         )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedButton(
+            onClick = onManageAccount,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Text(text = stringResource(CoreR.string.manage_your_account))
+        }
     }
 }
 
@@ -54,6 +68,22 @@ fun AccountMenuProfileSectionPreview() {
             AccountMenuProfileSection(
                 userName = dummyUser.name,
                 userImageUrl = null,
+                onManageAccount = {},
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+fun AccountMenuProfileSectionDarkPreview() {
+    FindroidTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+            AccountMenuProfileSection(
+                userName = dummyUser.name,
+                userImageUrl = null,
+                onManageAccount = {},
                 modifier = Modifier.padding(16.dp),
             )
         }

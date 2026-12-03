@@ -155,6 +155,21 @@ fun AccountMenuChangeAccountSection(
                                     size = 32.dp,
                                 )
                             },
+                            trailingContent =
+                                if (user.isLocked) {
+                                    {
+                                        Icon(
+                                            imageVector =
+                                                ImageVector.vectorResource(CoreR.drawable.ic_lock),
+                                            contentDescription =
+                                                stringResource(CoreR.string.account_locked),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         ) {
                             Text(user.name)
@@ -222,7 +237,11 @@ fun AccountMenuChangeAccountSectionPreview() {
     FindroidTheme {
         Surface {
             AccountMenuChangeAccountSection(
-                otherUsers = dummyUsers,
+                otherUsers =
+                    dummyUsers.mapIndexed { index, user ->
+                        if (index == 0) user.copy(lockType = "PIN", lockHash = "x", lockSalt = "y")
+                        else user
+                    },
                 isExpanded = true,
                 onToggleExpand = {},
                 onUserClick = {},

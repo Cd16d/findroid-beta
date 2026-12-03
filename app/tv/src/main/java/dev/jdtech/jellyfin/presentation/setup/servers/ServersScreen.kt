@@ -47,6 +47,7 @@ import dev.jdtech.jellyfin.utils.ObserveAsEvents
 fun ServersScreen(
     navigateToUsers: () -> Unit,
     onAddClick: () -> Unit,
+    navigateToMain: () -> Unit = {},
     viewModel: ServersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -56,6 +57,7 @@ fun ServersScreen(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is ServersEvent.ServerChanged -> navigateToUsers()
+            is ServersEvent.ServerActivated -> navigateToMain()
             else -> Unit
         }
     }

@@ -63,6 +63,7 @@ fun EntryProviderScope<NavKey>.setupEntries(
             onAddClick = dropUnlessResumed { navigate(AddServerRoute) },
             onBackClick = dropUnlessResumed { goBack() },
             showBack = showBack,
+            onServerActivated = dropUnlessResumed { onSetupComplete() },
         )
     }
     entry<AddServerRoute> {

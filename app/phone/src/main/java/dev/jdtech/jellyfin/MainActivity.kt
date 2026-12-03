@@ -77,7 +77,11 @@ class MainActivity : AppCompatActivity() {
                     mainState.hasServers &&
                     mainState.hasCurrentServer &&
                     mainState.hasCurrentUser
-            val cacheReady = !isSetupComplete || homeCacheStore.isPreloadComplete.value
+            val cacheReady =
+                !isSetupComplete ||
+                    mainState.showProfilePicker ||
+                    mainState.lockedActiveUser != null ||
+                    homeCacheStore.isPreloadComplete.value
             !insetsReceived || mainState.isLoading || !cacheReady
         }
 
@@ -147,6 +151,11 @@ class MainActivity : AppCompatActivity() {
                             hasServers = state.hasServers,
                             hasCurrentServer = state.hasCurrentServer,
                             hasCurrentUser = state.hasCurrentUser,
+                            showProfilePicker = state.showProfilePicker,
+                            lockedActiveUser = state.lockedActiveUser,
+                            onActiveUserUnlocked = viewModel::unlockActiveUser,
+                            onDismissProfilePicker = { viewModel.dismissProfilePicker(it) },
+                            onRequestProfilePicker = { viewModel.requestProfilePicker() },
                         )
                     }
                 }

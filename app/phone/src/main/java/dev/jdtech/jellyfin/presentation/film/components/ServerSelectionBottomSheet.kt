@@ -43,6 +43,7 @@ fun ServerSelectionBottomSheet(
     onManage: () -> Unit,
     onDismissRequest: () -> Unit,
     sheetState: SheetState,
+    onOpenProfilePicker: () -> Unit = {},
     viewModel: ServersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -51,7 +52,8 @@ fun ServerSelectionBottomSheet(
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
-            is ServersEvent.ServerChanged -> onUpdate(true)
+            is ServersEvent.ServerChanged -> onOpenProfilePicker()
+            is ServersEvent.ServerActivated -> onUpdate(true)
             is ServersEvent.AddressChanged -> onUpdate(false)
         }
     }

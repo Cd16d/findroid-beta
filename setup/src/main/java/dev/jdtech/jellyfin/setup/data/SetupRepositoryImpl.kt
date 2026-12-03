@@ -14,6 +14,7 @@ import dev.jdtech.jellyfin.models.ServerWithAddresses
 import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
@@ -38,6 +39,7 @@ class SetupRepositoryImpl(
     private val userAvatarStore: UserAvatarStore,
     private val homeCacheStore: HomeCacheStore,
     private val serverConnectionManager: ServerConnectionManager,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : SetupRepository {
     override fun discoverServers(): Flow<ServerDiscoveryInfo> {
         return jellyfinApi.jellyfin.discovery.discoverLocalServers()
@@ -71,9 +73,10 @@ class SetupRepositoryImpl(
             jellyfinApi.authenticationApi.getQuickConnectState(secret).content
         }
 
-    override suspend fun setCurrentServer(serverId: String) {
-        val serverWithAddressAndUser = database.getServerWithAddressAndUser(serverId) ?: return
-        val serverAddress = serverWithAddressAndUser.address ?: return
+    override suspend fun setCurrentServer(serverId: String): Boolean {
+        val serverWithAddressAndUser =
+            database.getServerWithAddressAndUser(serverId) ?: return false
+        val serverAddress = serverWithAddressAndUser.address ?: return false
         val user = serverWithAddressAndUser.user
         val isSwitchingSession =
             jellyfinApi.userId != null &&
@@ -93,6 +96,7 @@ class SetupRepositoryImpl(
         if (isSwitchingSession) {
             jellyfinApi.notifySessionChanged()
         }
+        return true
     }
 
     override suspend fun addServer(address: String): Server {
@@ -260,13 +264,25 @@ class SetupRepositoryImpl(
     }
 
     private suspend fun saveAuthenticationResult(authenticationResult: AuthenticationResult) {
+        val authUserId = authenticationResult.user!!.id
+        val existing = database.getUser(authUserId)
         val user =
             User(
-                id = authenticationResult.user!!.id,
+                id = authUserId,
                 name = authenticationResult.user!!.name!!,
                 serverId = authenticationResult.serverId!!,
                 accessToken = authenticationResult.accessToken!!,
                 primaryImageTag = authenticationResult.user?.primaryImageTag,
+                lockType =
+                    existing?.lockType ?: dev.jdtech.jellyfin.models.AccountLockType.NONE.name,
+                lockHash = existing?.lockHash,
+                lockSalt = existing?.lockSalt,
+                biometricEnabled = existing?.biometricEnabled ?: false,
+                lockTimeout =
+                    existing?.lockTimeout
+                        ?: dev.jdtech.jellyfin.models.AccountLockTimeout.IMMEDIATE.name,
+                failedUnlockAttempts = existing?.failedUnlockAttempts ?: 0,
+                lockoutUntilEpochMs = existing?.lockoutUntilEpochMs ?: 0L,
             )
 
         val isSwitchingUser = jellyfinApi.userId != null && jellyfinApi.userId != user.id
@@ -274,6 +290,7 @@ class SetupRepositoryImpl(
             jellyfinApi.runBeforeSessionSwitch()
         }
 
+        accountSecurityManager.switchUnlockedUser(user.id)
         database.insertUser(user)
         database.updateServerCurrentUser(authenticationResult.serverId!!, user.id)
 
@@ -319,18 +336,20 @@ class SetupRepositoryImpl(
     }
 
     override suspend fun deleteUser(userId: UUID) {
-        // Let the user delete the current active user for now
-        /*val currentUser = getCurrentUser() ?: return
-        if (userId == currentUser.id) {
-            Timber.e("You cannot delete the current user")
-            return
-        }*/
-        database.deleteUser(userId)
+        database.deleteUserAndClearServer(userId)
+        userAvatarStore.clearUserAvatar(userId)
+        if (jellyfinApi.userId == userId) {
+            jellyfinApi.apply {
+                api.update(accessToken = null)
+                this.userId = null
+            }
+        }
     }
 
-    override suspend fun setCurrentUser(userId: UUID) {
-        val server = getCurrentServer() ?: return
-        val user = database.getUser(userId) ?: return
+    override suspend fun setCurrentUser(userId: UUID): Boolean {
+        val server = getCurrentServer() ?: return false
+        val user = database.getUser(userId) ?: return false
+        if (user.serverId != server.id) return false
         val isSwitchingUser = jellyfinApi.userId != null && jellyfinApi.userId != user.id
 
         if (isSwitchingUser) {
@@ -349,6 +368,7 @@ class SetupRepositoryImpl(
         if (isSwitchingUser) {
             jellyfinApi.notifySessionChanged()
         }
+        return true
     }
 
     override suspend fun setCurrentAddress(addressId: UUID) {

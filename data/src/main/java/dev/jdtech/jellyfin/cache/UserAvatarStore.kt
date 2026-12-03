@@ -205,8 +205,10 @@ class UserAvatarStore(
                         hasFreshTag &&
                             (resolvedTag != user.primaryImageTag || resolvedName != user.name)
                     ) {
-                        database.insertUser(
-                            user.copy(name = resolvedName, primaryImageTag = resolvedTag),
+                        database.updateUserProfile(
+                            userId = user.id,
+                            name = resolvedName,
+                            primaryImageTag = resolvedTag,
                         )
                     }
 
@@ -244,6 +246,10 @@ class UserAvatarStore(
                 cacheFileBitmap(kept)
             }
         }
+    }
+
+    fun clearUserAvatar(userId: UUID) {
+        deleteUserFiles(userDir(userId), keepFileName = null)
     }
 
     private fun userDir(userId: UUID): File = File(context.filesDir, "images/users/$userId")

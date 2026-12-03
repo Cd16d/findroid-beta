@@ -54,7 +54,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconnected
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorWaiting
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorReconnecting
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
 import dev.jdtech.jellyfin.presentation.film.components.HomeCarousel
@@ -75,6 +75,7 @@ fun HomeScreen(
     onManageServers: () -> Unit,
     onItemClick: (item: FindroidItem) -> Unit,
     onSyncPlayClick: () -> Unit = {},
+    onOpenProfilePicker: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -94,6 +95,7 @@ fun HomeScreen(
         state = state,
         syncPlayState = syncPlayState,
         onSyncPlayClick = onSyncPlayClick,
+        onOpenProfilePicker = onOpenProfilePicker,
         onAction = { action ->
             when (action) {
                 is HomeAction.OnItemClick -> onItemClick(action.item)
@@ -114,6 +116,7 @@ private fun HomeScreenLayout(
     onAction: (HomeAction) -> Unit,
     syncPlayState: SyncPlayState = SyncPlayState(),
     onSyncPlayClick: () -> Unit = {},
+    onOpenProfilePicker: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val safePadding = rememberSafePadding(handleStartInsets = false, handleBottomInsets = false)
@@ -289,7 +292,7 @@ private fun HomeScreenLayout(
                 onUserClick = { onAction(HomeAction.OnUserClick) },
                 isSyncPlayActive = syncPlayState.isActive,
                 isSyncPlayPlaying = syncPlayState.isIndicatorPlaying,
-                isSyncPlayWaiting = syncPlayState.isIndicatorWaiting,
+                isSyncPlayReconnecting = syncPlayState.isIndicatorReconnecting,
                 isSyncPlayDisconnected = syncPlayState.isIndicatorDisconnected,
                 onSyncPlayClick = onSyncPlayClick,
             )
@@ -317,6 +320,10 @@ private fun HomeScreenLayout(
             },
             onDismissRequest = { showServerSelectionBottomSheet = false },
             sheetState = showServerSelectionSheetState,
+            onOpenProfilePicker = {
+                showServerSelectionBottomSheet = false
+                onOpenProfilePicker()
+            },
         )
     }
 }

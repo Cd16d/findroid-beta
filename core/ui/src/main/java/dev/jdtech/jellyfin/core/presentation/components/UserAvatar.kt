@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.core.presentation.components
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -80,6 +81,8 @@ fun UserAvatar(
     size: Dp = 40.dp,
     shape: Shape = CircleShape,
     contentDescription: String? = null,
+    isLocked: Boolean = false,
+    lockBadgeBorderColor: Color = MaterialTheme.colorScheme.background,
     onClick: (() -> Unit)? = null,
 ) {
     val cleanName = name.trim()
@@ -177,22 +180,58 @@ fun UserAvatar(
         }
     }
 
-    if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier.size(size),
-            shape = shape,
-            color = backgroundColor,
-        ) {
-            AvatarContent()
+    @Composable
+    fun AvatarSurface(surfaceModifier: Modifier) {
+        if (onClick != null) {
+            Surface(
+                onClick = onClick,
+                modifier = surfaceModifier,
+                shape = shape,
+                color = backgroundColor,
+            ) {
+                AvatarContent()
+            }
+        } else {
+            Surface(
+                modifier = surfaceModifier,
+                shape = shape,
+                color = backgroundColor,
+            ) {
+                AvatarContent()
+            }
         }
+    }
+
+    if (!isLocked) {
+        AvatarSurface(modifier.size(size))
     } else {
-        Surface(
-            modifier = modifier.size(size),
-            shape = shape,
-            color = backgroundColor,
-        ) {
-            AvatarContent()
+        Box(modifier = modifier.size(size)) {
+            AvatarSurface(Modifier.fillMaxSize())
+            val badgeSize = (size * 0.30f).coerceIn(20.dp, 32.dp)
+            Box(
+                modifier =
+                    Modifier.align(Alignment.BottomEnd)
+                        .size(badgeSize)
+                        .background(lockBadgeBorderColor, CircleShape)
+                        .padding(2.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                CircleShape,
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(CoreR.drawable.ic_lock),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size((badgeSize * 0.55f).coerceAtLeast(10.dp)),
+                    )
+                }
+            }
         }
     }
 }
@@ -226,6 +265,22 @@ private fun UserAvatarFallbackIconPreview() {
         ) {
             UserAvatar(name = "", size = 40.dp)
             UserAvatar(name = "   ", size = 40.dp)
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun UserAvatarLockedPreview() {
+    MaterialTheme {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            UserAvatar(name = "Alice", size = 40.dp, isLocked = true)
+            UserAvatar(name = "Bob", size = 64.dp, isLocked = true)
+            UserAvatar(name = "Charlie", size = 100.dp, isLocked = true)
         }
     }
 }

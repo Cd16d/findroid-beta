@@ -48,6 +48,7 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveSyncPlayIndicatorDotColor
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 
@@ -76,7 +77,7 @@ fun HomeHeader(
     onOfflineClick: () -> Unit = onRetryClick,
     isSyncPlayActive: Boolean = false,
     isSyncPlayPlaying: Boolean = false,
-    isSyncPlayWaiting: Boolean = false,
+    isSyncPlayReconnecting: Boolean = false,
     isSyncPlayDisconnected: Boolean = false,
     onSyncPlayClick: () -> Unit = {},
 ) {
@@ -248,30 +249,22 @@ fun HomeHeader(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            if (isSyncPlayWaiting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(CoreR.drawable.ic_syncplay),
-                                    contentDescription =
-                                        stringResource(PlayerR.string.syncplay_title),
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            Icon(
+                                painter = painterResource(CoreR.drawable.ic_syncplay),
+                                contentDescription = stringResource(PlayerR.string.syncplay_title),
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
-                    if (isSyncPlayDisconnected || (!isSyncPlayWaiting && isSyncPlayPlaying)) {
-                        val dotColor =
-                            if (isSyncPlayDisconnected) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            }
+                    val dotColor =
+                        resolveSyncPlayIndicatorDotColor(
+                            isDisconnected = isSyncPlayDisconnected,
+                            isReconnecting = isSyncPlayReconnecting,
+                            isPlaying = isSyncPlayPlaying,
+                            playingColor = MaterialTheme.colorScheme.primary,
+                        )
+                    if (dotColor != null) {
                         Box(
                             modifier =
                                 Modifier.align(Alignment.TopEnd)
@@ -452,7 +445,7 @@ private fun HomeHeaderSyncPlayIdlePreview() {
 
 @Composable
 @Preview(showBackground = true)
-private fun HomeHeaderSyncPlayWaitingPreview() {
+private fun HomeHeaderSyncPlayReconnectingPreview() {
     FindroidTheme(darkTheme = true) {
         HomeHeader(
             serverName = dummyServer.name,
@@ -461,8 +454,7 @@ private fun HomeHeaderSyncPlayWaitingPreview() {
             isLoading = false,
             isError = false,
             isSyncPlayActive = true,
-            isSyncPlayPlaying = true,
-            isSyncPlayWaiting = true,
+            isSyncPlayReconnecting = true,
             onServerClick = {},
             onErrorClick = {},
             onRetryClick = {},

@@ -9,6 +9,7 @@ import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.data.SetupRepositoryImpl
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
@@ -26,6 +27,7 @@ object SetupDataModule {
         userAvatarStore: UserAvatarStore,
         homeCacheStore: HomeCacheStore,
         serverConnectionManager: ServerConnectionManager,
+        accountSecurityManager: AccountSecurityManager,
     ): SetupRepository {
         return SetupRepositoryImpl(
             jellyfinApi = jellyfinApi,
@@ -34,6 +36,7 @@ object SetupDataModule {
             userAvatarStore = userAvatarStore,
             homeCacheStore = homeCacheStore,
             serverConnectionManager = serverConnectionManager,
+            accountSecurityManager = accountSecurityManager,
         )
     }
 }

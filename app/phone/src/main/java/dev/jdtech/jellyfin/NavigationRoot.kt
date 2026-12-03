@@ -64,6 +64,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.navigation.AccountMenuHost
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
@@ -75,6 +76,8 @@ import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveDefaultSyncPlayGroupName
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
+import dev.jdtech.jellyfin.presentation.account.AccountManagementScreen
+import dev.jdtech.jellyfin.presentation.account.security.AccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.cast.CastNavigationHost
 import dev.jdtech.jellyfin.presentation.download.DownloadsScreen
 import dev.jdtech.jellyfin.presentation.download.ShowDownloadsScreen
@@ -99,7 +102,9 @@ import dev.jdtech.jellyfin.presentation.settings.SettingsServerNetworkScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsServersScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsUsersScreen
 import dev.jdtech.jellyfin.presentation.settings.SmartDownloadsScreen
+import dev.jdtech.jellyfin.presentation.setup.login.LoginScreen
 import dev.jdtech.jellyfin.presentation.setup.permission.PermissionScreen
+import dev.jdtech.jellyfin.presentation.setup.users.ProfilePickerScreen
 import dev.jdtech.jellyfin.presentation.syncplay.SyncPlayBottomSheet
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.settings.R as SettingsR
@@ -152,6 +157,11 @@ fun NavigationRoot(
     hasServers: Boolean,
     hasCurrentServer: Boolean,
     hasCurrentUser: Boolean,
+    showProfilePicker: Boolean = false,
+    lockedActiveUser: User? = null,
+    onActiveUserUnlocked: (UUID) -> Unit = {},
+    onDismissProfilePicker: (UUID?) -> Unit = {},
+    onRequestProfilePicker: () -> Unit = {},
 ) {
     val setupComplete = hasServers && hasCurrentServer && hasCurrentUser
 
@@ -164,6 +174,7 @@ fun NavigationRoot(
 
     // Navigation state for both modes is hoisted so that it survives switching between them.
     val setupBackStack = rememberNavBackStack(setupStartRoute)
+    val profilePickerBackStack = rememberNavBackStack(ProfilePickerRoute)
     val navigationState =
         rememberNavigationState(
             startRoute = HomeRoute,
@@ -197,18 +208,54 @@ fun NavigationRoot(
         appliedSetupMode.setupComplete = setupComplete
     }
 
+    val appliedProfilePickerMode = remember { AppliedProfilePickerMode(showProfilePicker) }
+    if (appliedProfilePickerMode.active != showProfilePicker) {
+        if (showProfilePicker) {
+            profilePickerBackStack.clear()
+            profilePickerBackStack.add(ProfilePickerRoute)
+        }
+        appliedProfilePickerMode.active = showProfilePicker
+    }
+
+    val pendingSetupLogin = remember { PendingSetupLogin() }
+    val showPickerMode = hasServers && hasCurrentServer && showProfilePicker
+    if (!setupComplete && !showPickerMode && pendingSetupLogin.openLogin) {
+        setupBackStack.clear()
+        setupBackStack.add(UsersRoute)
+        setupBackStack.add(LoginRoute())
+        pendingSetupLogin.openLogin = false
+    }
+
     // The activity-scoped permission ViewModel is shared by the interstitial and the setup screen.
     val permissionViewModel: PermissionViewModel = hiltViewModel()
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
 
-    if (setupComplete) {
+    if (setupComplete || showPickerMode) {
         // Upgrader interstitial: shown before the home screen until the user decides or
         // dismisses it for this session.
-        if (permissionState.showInterstitial) {
+        if (setupComplete && permissionState.showInterstitial) {
             PermissionScreen(
                 viewModel = permissionViewModel,
                 onDecided = {},
                 onBackPressed = { permissionViewModel.onAction(PermissionAction.OnDismiss) },
+            )
+        } else if (showProfilePicker) {
+            ProfilePickerNavigation(
+                backStack = profilePickerBackStack,
+                navigator = navigator,
+                entryDecorators = entryDecorators,
+                onDismissProfilePicker = onDismissProfilePicker,
+                onNavigateToLogin = {
+                    pendingSetupLogin.openLogin = true
+                    onDismissProfilePicker(null)
+                },
+            )
+        } else if (lockedActiveUser != null) {
+            AccountUnlockOverlay(
+                user = lockedActiveUser,
+                isDismissible = false,
+                onUnlocked = { unlockedId -> onActiveUserUnlocked(unlockedId) },
+                onAccountRemoved = {},
             )
         } else {
             MainNavigation(
@@ -218,6 +265,7 @@ fun NavigationRoot(
                 isOfflineMode = LocalOfflineMode.current,
                 permissionViewModel = permissionViewModel,
                 permissionApplicable = permissionState.currentRequest != null,
+                onRequestProfilePicker = onRequestProfilePicker,
             )
         }
     } else {
@@ -236,6 +284,79 @@ fun NavigationRoot(
  */
 private class AppliedSetupMode(var setupComplete: Boolean)
 
+private class AppliedProfilePickerMode(var active: Boolean)
+
+private class PendingSetupLogin(var openLogin: Boolean = false)
+
+@Composable
+private fun ProfilePickerNavigation(
+    backStack: NavBackStack<NavKey>,
+    navigator: Navigator,
+    entryDecorators: List<NavEntryDecorator<NavKey>>,
+    onDismissProfilePicker: (UUID?) -> Unit,
+    onNavigateToLogin: () -> Unit,
+) {
+    val goBack: () -> Unit = {
+        if (backStack.size > 1) {
+            backStack.removeLastOrNull()
+        }
+    }
+
+    val entryProvider = entryProvider {
+        entry<ProfilePickerRoute> {
+            ProfilePickerScreen(
+                onProfileSelected = { selectedUserId ->
+                    navigator.navigateHome()
+                    onDismissProfilePicker(selectedUserId)
+                },
+                onManageClick = dropUnlessResumed { backStack.add(SettingsUsersRoute()) },
+                onNavigateToLogin = onNavigateToLogin,
+            )
+        }
+        entry<SettingsUsersRoute> { key ->
+            SettingsUsersScreen(
+                serverId = key.serverId,
+                onAddUserClick = dropUnlessResumed { backStack.add(LoginRoute()) },
+                onPublicUserClick =
+                    resumedAction { username -> backStack.add(LoginRoute(username = username)) },
+                onManageUserClick =
+                    resumedAction { userId ->
+                        backStack.add(AccountManagementRoute(userId = userId.toString()))
+                    },
+                navigateBack = dropUnlessResumed { goBack() },
+            )
+        }
+        entry<AccountManagementRoute> { key ->
+            AccountManagementScreen(
+                userId = UUID.fromString(key.userId),
+                navigateBack = dropUnlessResumed { goBack() },
+            )
+        }
+        entry<LoginRoute> { key ->
+            LoginScreen(
+                onSuccess =
+                    dropUnlessResumed {
+                        navigator.navigateHome()
+                        onDismissProfilePicker(null)
+                    },
+                onChangeServerClick = dropUnlessResumed { goBack() },
+                onBackClick = dropUnlessResumed { goBack() },
+                prefilledUsername = key.username,
+            )
+        }
+    }
+
+    NavDisplay(
+        backStack = backStack,
+        onBack = goBack,
+        entryDecorators = entryDecorators,
+        entryProvider = entryProvider,
+        transitionSpec = { GLOBAL_TRANSITION_SPEC },
+        popTransitionSpec = { GLOBAL_TRANSITION_SPEC },
+        predictivePopTransitionSpec = { _ -> GLOBAL_TRANSITION_SPEC },
+    )
+}
+
 @Composable
 private fun MainNavigation(
     navigationState: NavigationState,
@@ -244,6 +365,7 @@ private fun MainNavigation(
     isOfflineMode: Boolean,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
+    onRequestProfilePicker: () -> Unit,
 ) {
     val context = LocalContext.current
     val viewModelStoreOwner = context as ViewModelStoreOwner
@@ -382,6 +504,7 @@ private fun MainNavigation(
             onSyncPlayClick = { showSyncPlaySheet = true },
             permissionViewModel = permissionViewModel,
             permissionApplicable = permissionApplicable,
+            onRequestProfilePicker = onRequestProfilePicker,
         )
     }
 
@@ -513,6 +636,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     onSyncPlayClick: () -> Unit,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
+    onRequestProfilePicker: () -> Unit,
 ) {
     setupEntries(
         navigate = navigator::navigate,
@@ -539,6 +663,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             onManageServers = dropUnlessResumed { navigator.navigate(SettingsServersRoute) },
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
             onSyncPlayClick = onSyncPlayClick,
+            onOpenProfilePicker = { onRequestProfilePicker() },
         )
     }
     entry<MediaRoute> {
@@ -705,6 +830,10 @@ private fun EntryProviderScope<NavKey>.mainEntries(
                     },
                 navigateToHome = dropUnlessResumed { navigator.navigateHome() },
                 navigateBack = dropUnlessResumed { navigator.goBack() },
+                onOpenProfilePicker = {
+                    onRequestProfilePicker()
+                    navigator.navigateHome()
+                },
             )
         } else {
             SettingsScreen(
@@ -737,6 +866,10 @@ private fun EntryProviderScope<NavKey>.mainEntries(
                 resumedAction { serverId -> navigator.navigate(SettingsUsersRoute(serverId)) },
             onAddServerClick = dropUnlessResumed { navigator.navigate(AddServerRoute) },
             onServerActivated = dropUnlessResumed { navigator.navigateHome() },
+            onOpenProfilePicker = {
+                onRequestProfilePicker()
+                navigator.navigateHome()
+            },
             navigateBack = dropUnlessResumed { navigator.goBack() },
         )
     }
@@ -749,10 +882,19 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     entry<SettingsUsersRoute> { key ->
         SettingsUsersScreen(
             serverId = key.serverId,
-            navigateToHome = dropUnlessResumed { navigator.navigateHome() },
             onAddUserClick = dropUnlessResumed { navigator.navigate(LoginRoute()) },
             onPublicUserClick =
                 resumedAction { username -> navigator.navigate(LoginRoute(username = username)) },
+            onManageUserClick =
+                resumedAction { userId ->
+                    navigator.navigate(AccountManagementRoute(userId = userId.toString()))
+                },
+            navigateBack = dropUnlessResumed { navigator.goBack() },
+        )
+    }
+    entry<AccountManagementRoute> { key ->
+        AccountManagementScreen(
+            userId = UUID.fromString(key.userId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
         )
     }
@@ -816,6 +958,7 @@ private fun isExcludedFromNavigation(route: NavKey?): Boolean =
         is SettingsServersRoute,
         is SettingsServerNetworkRoute,
         is SettingsUsersRoute,
+        is AccountManagementRoute,
         is AboutRoute,
         is DeviceRoute,
         is SmartDownloadsRoute,
@@ -827,6 +970,7 @@ private fun isExcludedFromNavigation(route: NavKey?): Boolean =
         is AddServerRoute,
         is ServerAddressesRoute,
         is UsersRoute,
+        is ProfilePickerRoute,
         is LoginRoute -> true
 
         else -> false
