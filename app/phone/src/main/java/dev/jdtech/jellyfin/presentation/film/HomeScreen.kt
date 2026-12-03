@@ -54,7 +54,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconnected
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
-import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorWaiting
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorReconnecting
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
 import dev.jdtech.jellyfin.presentation.film.components.HomeCarousel
@@ -292,7 +292,7 @@ private fun HomeScreenLayout(
                 onUserClick = { onAction(HomeAction.OnUserClick) },
                 isSyncPlayActive = syncPlayState.isActive,
                 isSyncPlayPlaying = syncPlayState.isIndicatorPlaying,
-                isSyncPlayWaiting = syncPlayState.isIndicatorWaiting,
+                isSyncPlayReconnecting = syncPlayState.isIndicatorReconnecting,
                 isSyncPlayDisconnected = syncPlayState.isIndicatorDisconnected,
                 onSyncPlayClick = onSyncPlayClick,
             )

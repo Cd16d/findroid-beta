@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +68,7 @@ import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconne
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorReconnecting
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveDefaultSyncPlayGroupName
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveSyncPlayIndicatorDotColor
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.components.ClockText
 import dev.jdtech.jellyfin.presentation.components.LoadingIndicator
@@ -391,28 +391,20 @@ private fun MainScreenLayout(
                                 ),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            if (isSyncPlayReconnecting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(id = CoreR.drawable.ic_syncplay),
-                                    contentDescription =
-                                        stringResource(PlayerR.string.syncplay_title),
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            Icon(
+                                painter = painterResource(id = CoreR.drawable.ic_syncplay),
+                                contentDescription = stringResource(PlayerR.string.syncplay_title),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                        if (isSyncPlayDisconnected || isSyncPlayPlaying) {
-                            val dotColor =
-                                if (isSyncPlayDisconnected) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
+                        val dotColor =
+                            resolveSyncPlayIndicatorDotColor(
+                                isDisconnected = isSyncPlayDisconnected,
+                                isReconnecting = isSyncPlayReconnecting,
+                                isPlaying = isSyncPlayPlaying,
+                                playingColor = MaterialTheme.colorScheme.primary,
+                            )
+                        if (dotColor != null) {
                             Box(
                                 modifier =
                                     Modifier.align(Alignment.TopEnd)

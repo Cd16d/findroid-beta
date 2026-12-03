@@ -60,6 +60,8 @@ import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteAmber
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteRed
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
@@ -458,8 +460,8 @@ private fun SyncPlayRoomCard(
         when (connectionStatus) {
             SyncPlayConnectionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
             SyncPlayConnectionStatus.CONNECTING,
-            SyncPlayConnectionStatus.RECONNECTING -> MaterialTheme.colorScheme.tertiary
-            SyncPlayConnectionStatus.DISCONNECTED -> MaterialTheme.colorScheme.error
+            SyncPlayConnectionStatus.RECONNECTING -> PaletteAmber
+            SyncPlayConnectionStatus.DISCONNECTED -> PaletteRed
         }
 
     Surface(
