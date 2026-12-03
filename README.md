@@ -64,14 +64,18 @@ I am developing this application in my spare time.
   - Modern Jetpack Compose player UI with custom progress bar
   - Ambient mode background effect
   - Sleep timer picker
-  - Playback speed selector
-  - Aspect ratio selector
-  - Chapters list
+  - Playback speed selector & audio dialogue boost
+  - Aspect ratio selector & subtitle synchronization controls
+  - Chapters list & cross-season episode queue traversal
 - **Android TV**
   - Redesigned TV home carousel and main screen navigation
   - Dedicated TV video player controls layout with D-Pad scrubbing, chapter pills, and settings panel
   - TV screensaver
   - Quick connect screen as default login
+- **Navigation, Home & Adaptive UI**
+  - Persistent adaptive navigation rail and hide-on-scroll bottom bar
+  - Adaptive two-pane Settings layout for tablets and foldables
+  - SWR home caching, double-buffered carousel prefetching, and smooth row animations
 - **Transcode support**
 - **Advanced Search & Filtering**
   - Added Search screen
@@ -95,6 +99,9 @@ I am developing this application in my spare time.
     - chapter dialog
     - track/subtitle selector
     - volume controls
+- **Jellyfin SyncPlay**
+  - Real-time group playback synchronization across Phone, TV, ExoPlayer, and mpv
+  - WebSocket connection status indicator and automatic reconnect recovery
 - **Media Segment & Skip Configuration**
   - Custom segment skip actions
   - Configurable color for segments
@@ -102,12 +109,15 @@ I am developing this application in my spare time.
 - **Blur hash Image placeholders**
   - blur hash image placeholders
   - exact dimension image requests from the Jellyfin server
-- **Account & Connection Management**
-  - User account menu with Quick Connect authentication input support
+- **Profiles, Account & Connection Management**
+  - Startup *"Who's watching?"* profile picker and multi-server switcher (Phone, Tablet & TV)
+  - User account menu with Quick Connect authentication and fast profile switching
+  - Account Management screen (profile photo upload & crop, password change, sign-out)
+  - Per-account device lock (PIN & biometric unlock on mobile, PIN or D-pad passkey on TV)
+  - Multi-address server fallback with automatic offline mode and network endpoint settings
 
 ## Planned features
 - Android TV - Search feature
-- Websocket connection (Syncplay)
 
 ## Translating
 [JDTech Weblate](https://weblate.jdtech.dev) is a self-hosted instance of Weblate where you can translate this project and future projects of mine.
