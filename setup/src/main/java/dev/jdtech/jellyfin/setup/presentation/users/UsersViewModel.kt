@@ -126,10 +126,11 @@ constructor(
                 eventsChannel.send(UsersEvent.RequireUnlock(user))
                 return@launch
             }
+            accountSecurityManager.switchUnlockedUser(userId)
             if (repository.setCurrentUser(userId)) {
-                accountSecurityManager.markUnlocked(userId)
                 eventsChannel.send(UsersEvent.NavigateToHome)
             } else {
+                accountSecurityManager.clearPendingSwitch()
                 loadUsers(lastIncludePublicUsers)
             }
         }
@@ -137,10 +138,11 @@ constructor(
 
     fun confirmUserUnlocked(userId: UUID) {
         viewModelScope.launch {
-            accountSecurityManager.markUnlocked(userId)
+            accountSecurityManager.switchUnlockedUser(userId)
             if (repository.setCurrentUser(userId)) {
                 eventsChannel.send(UsersEvent.NavigateToHome)
             } else {
+                accountSecurityManager.clearPendingSwitch()
                 loadUsers(lastIncludePublicUsers)
             }
         }

@@ -944,22 +944,25 @@ private fun ChangePasswordFormContent(
                     end = safePadding.end + MaterialTheme.spacings.large,
                     bottom = safePadding.bottom + MaterialTheme.spacings.large,
                 ),
-        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium),
     ) {
-        Text(
-            text = stringResource(CoreR.string.change_password_title),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text =
-                stringResource(
-                    if (step <= 1) CoreR.string.change_password_step1_desc
-                    else CoreR.string.change_password_step2_desc,
-                ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(CoreR.string.change_password_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text =
+                    stringResource(
+                        if (step <= 1) CoreR.string.change_password_step1_desc
+                        else CoreR.string.change_password_step2_desc,
+                    ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         if (step <= 1) {
             PasswordField(
@@ -980,6 +983,8 @@ private fun ChangePasswordFormContent(
                 enabled = !isLoading,
             )
 
+            Spacer(modifier = Modifier.height(12.dp))
+
             PasswordField(
                 state = confirmPasswordState,
                 onTextChanged = onClearError,
@@ -991,12 +996,15 @@ private fun ChangePasswordFormContent(
         }
 
         if (errorResId != null) {
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(errorResId),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
         }
+
+        Spacer(modifier = Modifier.height(24.dp))
 
         Button(
             onClick = {

@@ -154,7 +154,7 @@ class MainActivity : AppCompatActivity() {
                             showProfilePicker = state.showProfilePicker,
                             lockedActiveUser = state.lockedActiveUser,
                             onActiveUserUnlocked = viewModel::unlockActiveUser,
-                            onDismissProfilePicker = viewModel::dismissProfilePicker,
+                            onDismissProfilePicker = { viewModel.dismissProfilePicker(it) },
                             onRequestProfilePicker = { viewModel.requestProfilePicker() },
                         )
                     }

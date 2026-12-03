@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
                         lockedActiveUser = state.lockedActiveUser,
                         canSwitchProfileFromLock = state.canSwitchProfileFromLock,
                         onActiveUserUnlocked = viewModel::unlockActiveUser,
-                        onDismissProfilePicker = viewModel::dismissProfilePicker,
+                        onDismissProfilePicker = { viewModel.dismissProfilePicker() },
                         onRequestProfilePicker = { viewModel.requestProfilePicker() },
                     )
                 } else {

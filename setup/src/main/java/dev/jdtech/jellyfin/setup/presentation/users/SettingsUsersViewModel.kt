@@ -15,10 +15,8 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import java.util.UUID
 import javax.inject.Inject
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -39,10 +37,6 @@ data class SettingsUsersState(
     val isLoading: Boolean = true,
 )
 
-sealed interface SettingsUsersEvent {
-    data object NavigateToHome : SettingsUsersEvent
-}
-
 @HiltViewModel
 class SettingsUsersViewModel
 @Inject
@@ -57,9 +51,6 @@ constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUsersState())
     val state = _state.asStateFlow()
-
-    private val eventsChannel = Channel<SettingsUsersEvent>(Channel.BUFFERED)
-    val events = eventsChannel.receiveAsFlow()
 
     private var requestedServerId: String? = null
     private var lastObservedOffline: Boolean? = null
@@ -155,17 +146,19 @@ constructor(
                 _state.value.serverId.ifBlank {
                     return@launch
                 }
+            accountSecurityManager.switchUnlockedUser(userId)
             val activeServerId = appPreferences.getValue(appPreferences.currentServer)
             if (activeServerId != targetServerId) {
-                if (!setupRepository.setCurrentServer(targetServerId)) return@launch
+                if (!setupRepository.setCurrentServer(targetServerId)) {
+                    accountSecurityManager.clearPendingSwitch()
+                    return@launch
+                }
                 appPreferences.setValue(appPreferences.currentServer, targetServerId)
             }
-            if (setupRepository.setCurrentUser(userId)) {
-                accountSecurityManager.markUnlocked(userId)
-                eventsChannel.send(SettingsUsersEvent.NavigateToHome)
-            } else {
-                loadUsers(requestedServerId)
+            if (!setupRepository.setCurrentUser(userId)) {
+                accountSecurityManager.clearPendingSwitch()
             }
+            loadUsers(requestedServerId)
         }
     }
 

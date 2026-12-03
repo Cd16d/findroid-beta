@@ -148,7 +148,6 @@ fun SettingsAdaptiveScreen(
         entry<SettingsUsersRoute> { key ->
             SettingsUsersScreen(
                 serverId = key.serverId,
-                navigateToHome = dropUnlessResumed { navigateToHome() },
                 onAddUserClick = dropUnlessResumed { navigateToLogin(null) },
                 onPublicUserClick = resumedAction { username -> navigateToLogin(username) },
                 onManageUserClick =

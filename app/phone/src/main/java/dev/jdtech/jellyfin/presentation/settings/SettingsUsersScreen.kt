@@ -66,10 +66,8 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.plus
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUserEntry
-import dev.jdtech.jellyfin.setup.presentation.users.SettingsUsersEvent
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUsersState
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUsersViewModel
-import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.util.UUID
 
 private sealed interface PendingUserUnlockAction {
@@ -85,7 +83,6 @@ private sealed interface PendingUserUnlockAction {
 @Composable
 fun SettingsUsersScreen(
     serverId: String?,
-    navigateToHome: () -> Unit,
     onAddUserClick: () -> Unit,
     onPublicUserClick: (username: String) -> Unit,
     onManageUserClick: (userId: UUID) -> Unit,
@@ -108,61 +105,58 @@ fun SettingsUsersScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    ObserveAsEvents(viewModel.events) { event ->
-        when (event) {
-            is SettingsUsersEvent.NavigateToHome -> navigateToHome()
-        }
-    }
-
-    SettingsUsersLayout(
-        state = state,
-        onUserClick = { entry ->
-            if (entry.isLocked && !viewModel.isUserUnlocked(entry.user.id)) {
-                pendingUnlockAction = PendingUserUnlockAction.Switch(entry.user)
-            } else {
-                viewModel.switchToUser(entry.user.id)
-            }
-        },
-        onManageUser = { entry ->
-            if (entry.isLocked && !viewModel.isUserUnlocked(entry.user.id)) {
-                pendingUnlockAction = PendingUserUnlockAction.Manage(entry.user)
-            } else {
-                onManageUserClick(entry.user.id)
-            }
-        },
-        onDeleteUser = { user ->
-            if (user.isLocked) {
-                pendingUnlockAction = PendingUserUnlockAction.Delete(user)
-            } else {
-                viewModel.deleteUser(user.id)
-            }
-        },
-        onAddUserClick = { viewModel.prepareServerForLogin(onAddUserClick) },
-        onPublicUserClick = { username ->
-            viewModel.prepareServerForLogin { onPublicUserClick(username) }
-        },
-        navigateBack = navigateBack,
-    )
-
-    pendingUnlockAction?.let { action ->
-        AccountUnlockOverlay(
-            user = action.user,
-            isDismissible = true,
-            onUnlocked = {
-                pendingUnlockAction = null
-                viewModel.markUserUnlocked(action.user.id)
-                when (action) {
-                    is PendingUserUnlockAction.Switch -> viewModel.switchToUser(action.user.id)
-                    is PendingUserUnlockAction.Manage -> onManageUserClick(action.user.id)
-                    is PendingUserUnlockAction.Delete -> viewModel.deleteUser(action.user.id)
+    Box(modifier = Modifier.fillMaxSize()) {
+        SettingsUsersLayout(
+            state = state,
+            onUserClick = { entry ->
+                if (entry.isLocked && !viewModel.isUserUnlocked(entry.user.id)) {
+                    pendingUnlockAction = PendingUserUnlockAction.Switch(entry.user)
+                } else {
+                    viewModel.switchToUser(entry.user.id)
                 }
             },
-            onAccountRemoved = {
-                pendingUnlockAction = null
-                viewModel.loadUsers(serverId)
+            onManageUser = { entry ->
+                if (entry.isLocked && !viewModel.isUserUnlocked(entry.user.id)) {
+                    pendingUnlockAction = PendingUserUnlockAction.Manage(entry.user)
+                } else {
+                    onManageUserClick(entry.user.id)
+                }
             },
-            onDismiss = { pendingUnlockAction = null },
+            onDeleteUser = { user ->
+                if (user.isLocked) {
+                    pendingUnlockAction = PendingUserUnlockAction.Delete(user)
+                } else {
+                    viewModel.deleteUser(user.id)
+                }
+            },
+            onAddUserClick = { viewModel.prepareServerForLogin(onAddUserClick) },
+            onPublicUserClick = { username ->
+                viewModel.prepareServerForLogin { onPublicUserClick(username) }
+            },
+            navigateBack = navigateBack,
         )
+
+        pendingUnlockAction?.let { action ->
+            AccountUnlockOverlay(
+                user = action.user,
+                isDismissible = true,
+                useDialog = false,
+                onUnlocked = {
+                    pendingUnlockAction = null
+                    viewModel.markUserUnlocked(action.user.id)
+                    when (action) {
+                        is PendingUserUnlockAction.Switch -> viewModel.switchToUser(action.user.id)
+                        is PendingUserUnlockAction.Manage -> onManageUserClick(action.user.id)
+                        is PendingUserUnlockAction.Delete -> viewModel.deleteUser(action.user.id)
+                    }
+                },
+                onAccountRemoved = {
+                    pendingUnlockAction = null
+                    viewModel.loadUsers(serverId)
+                },
+                onDismiss = { pendingUnlockAction = null },
+            )
+        }
     }
 }
 

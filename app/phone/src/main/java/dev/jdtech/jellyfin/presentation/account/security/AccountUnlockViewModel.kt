@@ -180,7 +180,6 @@ constructor(
                 is UnlockVerifyResult.Success -> {
                     _state.update {
                         it.copy(
-                            enteredPin = "",
                             attemptsRemaining = null,
                             lockoutRemainingSeconds = 0,
                         )

@@ -160,7 +160,7 @@ fun NavigationRoot(
     showProfilePicker: Boolean = false,
     lockedActiveUser: User? = null,
     onActiveUserUnlocked: (UUID) -> Unit = {},
-    onDismissProfilePicker: () -> Unit = {},
+    onDismissProfilePicker: (UUID?) -> Unit = {},
     onRequestProfilePicker: () -> Unit = {},
 ) {
     val setupComplete = hasServers && hasCurrentServer && hasCurrentUser
@@ -247,7 +247,7 @@ fun NavigationRoot(
                 onDismissProfilePicker = onDismissProfilePicker,
                 onNavigateToLogin = {
                     pendingSetupLogin.openLogin = true
-                    onDismissProfilePicker()
+                    onDismissProfilePicker(null)
                 },
             )
         } else if (lockedActiveUser != null) {
@@ -293,7 +293,7 @@ private fun ProfilePickerNavigation(
     backStack: NavBackStack<NavKey>,
     navigator: Navigator,
     entryDecorators: List<NavEntryDecorator<NavKey>>,
-    onDismissProfilePicker: () -> Unit,
+    onDismissProfilePicker: (UUID?) -> Unit,
     onNavigateToLogin: () -> Unit,
 ) {
     val goBack: () -> Unit = {
@@ -305,9 +305,9 @@ private fun ProfilePickerNavigation(
     val entryProvider = entryProvider {
         entry<ProfilePickerRoute> {
             ProfilePickerScreen(
-                onProfileSelected = {
+                onProfileSelected = { selectedUserId ->
                     navigator.navigateHome()
-                    onDismissProfilePicker()
+                    onDismissProfilePicker(selectedUserId)
                 },
                 onManageClick = dropUnlessResumed { backStack.add(SettingsUsersRoute()) },
                 onNavigateToLogin = onNavigateToLogin,
@@ -316,11 +316,6 @@ private fun ProfilePickerNavigation(
         entry<SettingsUsersRoute> { key ->
             SettingsUsersScreen(
                 serverId = key.serverId,
-                navigateToHome =
-                    dropUnlessResumed {
-                        navigator.navigateHome()
-                        onDismissProfilePicker()
-                    },
                 onAddUserClick = dropUnlessResumed { backStack.add(LoginRoute()) },
                 onPublicUserClick =
                     resumedAction { username -> backStack.add(LoginRoute(username = username)) },
@@ -342,7 +337,7 @@ private fun ProfilePickerNavigation(
                 onSuccess =
                     dropUnlessResumed {
                         navigator.navigateHome()
-                        onDismissProfilePicker()
+                        onDismissProfilePicker(null)
                     },
                 onChangeServerClick = dropUnlessResumed { goBack() },
                 onBackClick = dropUnlessResumed { goBack() },
@@ -887,7 +882,6 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     entry<SettingsUsersRoute> { key ->
         SettingsUsersScreen(
             serverId = key.serverId,
-            navigateToHome = dropUnlessResumed { navigator.navigateHome() },
             onAddUserClick = dropUnlessResumed { navigator.navigate(LoginRoute()) },
             onPublicUserClick =
                 resumedAction { username -> navigator.navigate(LoginRoute(username = username)) },

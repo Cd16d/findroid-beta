@@ -235,4 +235,27 @@ class AccountSecurityManagerTest {
         manager.onAppForegrounded(storedUser)
         assertTrue(manager.isUserUnlocked(userId))
     }
+
+    @Test
+    fun `switchUnlockedUser keeps previous user unlocked until markUnlocked promotes target`() =
+        runTest {
+            val secondUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
+            manager.setLock(userId = userId, lockType = AccountLockType.PIN, rawSecret = "1111")
+            manager.markUnlocked(userId)
+
+            manager.switchUnlockedUser(secondUserId)
+            assertTrue(manager.isUserUnlocked(userId))
+            assertTrue(manager.isUserUnlocked(secondUserId))
+            assertEquals(secondUserId, manager.pendingSwitchUserId.value)
+
+            manager.markUnlocked(secondUserId)
+            assertFalse(manager.isUserUnlocked(userId))
+            assertTrue(manager.isUserUnlocked(secondUserId))
+            assertNull(manager.pendingSwitchUserId.value)
+
+            manager.switchUnlockedUser(userId)
+            manager.clearPendingSwitch()
+            assertNull(manager.pendingSwitchUserId.value)
+            assertTrue(manager.isUserUnlocked(secondUserId))
+        }
 }

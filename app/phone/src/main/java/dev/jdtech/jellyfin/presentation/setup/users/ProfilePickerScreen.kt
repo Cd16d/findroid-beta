@@ -3,6 +3,7 @@ package dev.jdtech.jellyfin.presentation.setup.users
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -70,7 +71,7 @@ import kotlin.math.ceil
 
 @Composable
 fun ProfilePickerScreen(
-    onProfileSelected: () -> Unit,
+    onProfileSelected: (UUID) -> Unit,
     onManageClick: () -> Unit,
     onNavigateToLogin: () -> Unit,
     viewModel: ProfilePickerViewModel = hiltViewModel(),
@@ -91,33 +92,38 @@ fun ProfilePickerScreen(
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
-            is ProfilePickerEvent.NavigateToHome -> onProfileSelected()
+            is ProfilePickerEvent.NavigateToHome -> onProfileSelected(event.selectedUserId)
             is ProfilePickerEvent.NavigateToLogin -> onNavigateToLogin()
             is ProfilePickerEvent.RequireUnlock -> pendingUnlockUser = event.user
+            is ProfilePickerEvent.DismissUnlock -> pendingUnlockUser = null
         }
     }
 
-    ProfilePickerScreenLayout(
-        state = state,
-        onUserClick = viewModel::selectUser,
-        onManageClick = onManageClick,
-        onSwitchServer = viewModel::switchServer,
-    )
-
-    pendingUnlockUser?.let { targetUser ->
-        AccountUnlockOverlay(
-            user = targetUser,
-            isDismissible = true,
-            onUnlocked = {
-                pendingUnlockUser = null
-                viewModel.confirmUserUnlocked(targetUser.id)
-            },
-            onAccountRemoved = {
-                pendingUnlockUser = null
-                viewModel.load()
-            },
-            onDismiss = { pendingUnlockUser = null },
+    Box(modifier = Modifier.fillMaxSize()) {
+        ProfilePickerScreenLayout(
+            state = state,
+            onUserClick = viewModel::selectUser,
+            onManageClick = onManageClick,
+            onSwitchServer = viewModel::switchServer,
         )
+
+        pendingUnlockUser?.let { targetUser ->
+            AccountUnlockOverlay(
+                user = targetUser,
+                isDismissible = true,
+                useDialog = false,
+                onUnlocked = {
+                    // Keep the unlock overlay mounted until MainViewModel closes the picker so the
+                    // underlying "Who's Watching?" grid never flashes before Home appears.
+                    viewModel.confirmUserUnlocked(targetUser.id)
+                },
+                onAccountRemoved = {
+                    pendingUnlockUser = null
+                    viewModel.load()
+                },
+                onDismiss = { pendingUnlockUser = null },
+            )
+        }
     }
 }
 

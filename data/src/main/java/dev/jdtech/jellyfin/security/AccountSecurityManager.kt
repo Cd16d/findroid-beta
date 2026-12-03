@@ -37,6 +37,9 @@ class AccountSecurityManager(
     private val _unlockedUserId = MutableStateFlow<UUID?>(null)
     val unlockedUserId = _unlockedUserId.asStateFlow()
 
+    private val _pendingSwitchUserId = MutableStateFlow<UUID?>(null)
+    val pendingSwitchUserId = _pendingSwitchUserId.asStateFlow()
+
     @Volatile private var backgroundedAtMs: Long? = null
     @Volatile private var suppressNextBackground: Boolean = false
     @Volatile private var activeUserSnapshot: User? = null
@@ -45,16 +48,32 @@ class AccountSecurityManager(
         activeUserSnapshot = user
     }
 
+    /**
+     * Stages a transition to [targetUserId] while preserving the previously unlocked user until the
+     * database emits the new active user, preventing lock-screen flashes mid-switch.
+     */
+    fun switchUnlockedUser(targetUserId: UUID) {
+        _pendingSwitchUserId.value = targetUserId
+        backgroundedAtMs = null
+    }
+
+    fun clearPendingSwitch() {
+        _pendingSwitchUserId.value = null
+    }
+
     fun markUnlocked(userId: UUID) {
+        _pendingSwitchUserId.value = null
         _unlockedUserId.value = userId
         backgroundedAtMs = null
     }
 
     fun lockSession() {
+        _pendingSwitchUserId.value = null
         _unlockedUserId.value = null
     }
 
-    fun isUserUnlocked(userId: UUID): Boolean = _unlockedUserId.value == userId
+    fun isUserUnlocked(userId: UUID): Boolean =
+        _unlockedUserId.value == userId || _pendingSwitchUserId.value == userId
 
     /**
      * Prevents the next app background/foreground cycle (such as launching the system Photo Picker
@@ -83,6 +102,9 @@ class AccountSecurityManager(
         if (timeout != AccountLockTimeout.NEVER && (clock() - bgAt) >= timeout.durationMs) {
             if (_unlockedUserId.value == activeUser.id) {
                 _unlockedUserId.value = null
+            }
+            if (_pendingSwitchUserId.value == activeUser.id) {
+                _pendingSwitchUserId.value = null
             }
         }
     }

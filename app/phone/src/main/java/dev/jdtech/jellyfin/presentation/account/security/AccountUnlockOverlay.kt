@@ -12,6 +12,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +33,13 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -47,6 +54,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,7 +86,7 @@ import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyUser
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import dev.jdtech.jellyfin.presentation.theme.spacings
+import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -96,6 +104,7 @@ fun AccountUnlockOverlay(
     onAccountRemoved: (UUID) -> Unit,
     modifier: Modifier = Modifier,
     allowBiometric: Boolean = true,
+    useDialog: Boolean = true,
     onDismiss: () -> Unit = {},
     viewModel: AccountUnlockViewModel = hiltViewModel(),
 ) {
@@ -158,11 +167,32 @@ fun AccountUnlockOverlay(
     val wrongPasswordMessage = stringResource(CoreR.string.wrong_jellyfin_password)
     val networkErrorMessage = stringResource(CoreR.string.password_verification_failed)
 
+    // Derive the initial mode synchronously on first composition so biometric accounts never flash
+    // the PIN keypad before LaunchedEffect runs ViewModel.initialize().
+    val effectiveState =
+        if (state.user?.id == user.id) {
+            state
+        } else {
+            val now = remember(user.id) { System.currentTimeMillis() }
+            val isLockedOut = user.lockoutUntilEpochMs > now
+            val canUseBiometric = allowBiometric && user.biometricEnabled && biometricAvailable
+            AccountUnlockState(
+                user = user,
+                showBiometricBackdrop = canUseBiometric && !isLockedOut,
+                biometricAvailable = canUseBiometric,
+                lockoutRemainingSeconds =
+                    if (isLockedOut) ((user.lockoutUntilEpochMs - now + 999L) / 1000L).toInt()
+                    else 0,
+                showForgotPin = user.failedUnlockAttempts >= 1,
+                isOffline = state.isOffline,
+            )
+        }
+
     val overlayContent: @Composable () -> Unit = {
         AccountUnlockScreenContent(
-            user = state.user ?: user,
-            avatarModel = state.avatarModel,
-            state = state,
+            user = effectiveState.user ?: user,
+            avatarModel = effectiveState.avatarModel,
+            state = effectiveState,
             isDismissible = isDismissible,
             onDigitPressed = viewModel::onDigitPressed,
             onBackspace = viewModel::onBackspace,
@@ -225,7 +255,7 @@ fun AccountUnlockOverlay(
         }
     }
 
-    if (isDismissible) {
+    if (isDismissible && useDialog) {
         Dialog(
             onDismissRequest = onDismiss,
             properties =
@@ -243,7 +273,9 @@ fun AccountUnlockOverlay(
         }
     } else {
         BackHandler(enabled = true) {
-            if (!state.showBiometricBackdrop && state.enteredPin.isNotEmpty()) {
+            if (isDismissible) {
+                onDismiss()
+            } else if (!state.showBiometricBackdrop && state.enteredPin.isNotEmpty()) {
                 viewModel.onClearPin()
             }
         }
@@ -294,36 +326,46 @@ fun AccountUnlockScreenContent(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxSize(),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .zIndex(1f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-            AnimatedContent(
-                targetState = state.showBiometricBackdrop,
-                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
-                label = "unlock_mode",
-            ) { isBiometricBackdrop ->
-                if (isBiometricBackdrop) {
-                    BiometricBackdropContent(
-                        userName = user.name,
-                        onUnlockClick = onLaunchBiometric,
-                        onUsePinClick = onUsePinClick,
-                    )
-                } else {
-                    PinKeypadContent(
-                        userName = user.name,
-                        avatarModel = avatarModel,
-                        enteredPinLength = state.enteredPin.length,
-                        biometricAvailable = state.biometricAvailable,
-                        showForgotPin = state.showForgotPin,
-                        attemptsRemaining = state.attemptsRemaining,
-                        lockoutRemainingSeconds = state.lockoutRemainingSeconds,
-                        errorTrigger = state.errorTrigger,
-                        onDigitPressed = onDigitPressed,
-                        onBackspace = onBackspace,
-                        onLaunchBiometric = onLaunchBiometric,
-                        onForgotPinClick = onForgotPinClick,
-                    )
+            key(user.id) {
+                AnimatedContent(
+                    targetState = state.showBiometricBackdrop,
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                    label = "unlock_mode",
+                ) { isBiometricBackdrop ->
+                    if (isBiometricBackdrop) {
+                        BiometricBackdropContent(
+                            userName = user.name,
+                            onUnlockClick = onLaunchBiometric,
+                            onUsePinClick = onUsePinClick,
+                        )
+                    } else {
+                        PinKeypadContent(
+                            userName = user.name,
+                            avatarModel = avatarModel,
+                            enteredPinLength = state.enteredPin.length,
+                            biometricAvailable = state.biometricAvailable,
+                            showForgotPin = state.showForgotPin,
+                            attemptsRemaining = state.attemptsRemaining,
+                            lockoutRemainingSeconds = state.lockoutRemainingSeconds,
+                            errorTrigger = state.errorTrigger,
+                            onDigitPressed = onDigitPressed,
+                            onBackspace = onBackspace,
+                            onLaunchBiometric = onLaunchBiometric,
+                            onForgotPinClick = onForgotPinClick,
+                        )
+                    }
                 }
             }
 
@@ -511,11 +553,16 @@ private fun PinKeypadContent(
             onBiometricClick = onLaunchBiometric,
         )
 
-        if (showForgotPin) {
-            Spacer(modifier = Modifier.height(20.dp))
-
-            TextButton(onClick = onForgotPinClick) {
-                Text(text = stringResource(CoreR.string.forgot_pin))
+        // Reserve a constant-height slot so showing "Forgot PIN?" never shifts the keypad.
+        Spacer(modifier = Modifier.height(16.dp))
+        Box(
+            modifier = Modifier.height(48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (showForgotPin) {
+                TextButton(onClick = onForgotPinClick) {
+                    Text(text = stringResource(CoreR.string.forgot_pin))
+                }
             }
         }
     }
@@ -674,98 +721,171 @@ private fun ForgotPinDialog(
     onVerifyPassword: (String) -> Unit,
     onRequestRemoveAccount: () -> Unit,
 ) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        ForgotPinDialogContent(
+            userName = userName,
+            isOffline = isOffline,
+            isVerifying = isVerifying,
+            error = error,
+            onDismiss = onDismiss,
+            onVerifyPassword = onVerifyPassword,
+            onRequestRemoveAccount = onRequestRemoveAccount,
+        )
+    }
+}
+
+@Composable
+private fun ForgotPinDialogContent(
+    userName: String,
+    isOffline: Boolean,
+    isVerifying: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onVerifyPassword: (String) -> Unit,
+    onRequestRemoveAccount: () -> Unit,
+) {
     val passwordState = rememberTextFieldState()
     var showPassword by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(CoreR.string.forgot_pin_dialog_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small)) {
-                Text(
-                    text =
-                        if (isOffline) {
-                            stringResource(CoreR.string.forgot_pin_offline_desc)
-                        } else {
-                            stringResource(CoreR.string.forgot_pin_online_desc, userName)
-                        },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    Surface(
+        shape = AlertDialogDefaults.shape,
+        color = AlertDialogDefaults.containerColor,
+        tonalElevation = AlertDialogDefaults.TonalElevation,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).widthIn(max = 400.dp),
+    ) {
+        Column(modifier = Modifier.padding(24.dp)) {
+            Text(
+                text = stringResource(CoreR.string.forgot_pin_dialog_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = AlertDialogDefaults.titleContentColor,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text =
+                    if (isOffline) {
+                        stringResource(CoreR.string.forgot_pin_offline_desc)
+                    } else {
+                        stringResource(CoreR.string.forgot_pin_online_desc, userName)
+                    },
+                style = MaterialTheme.typography.bodyMedium,
+                color = AlertDialogDefaults.textContentColor,
+            )
 
-                if (!isOffline) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedSecureTextField(
-                        state = passwordState,
-                        label = { Text(stringResource(CoreR.string.jellyfin_password)) },
-                        enabled = !isVerifying,
-                        isError = error != null,
-                        textObfuscationMode =
-                            if (showPassword) TextObfuscationMode.Visible
-                            else TextObfuscationMode.Hidden,
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    painter =
-                                        painterResource(
-                                            if (showPassword) CoreR.drawable.ic_eye_off
-                                            else CoreR.drawable.ic_eye,
-                                        ),
-                                    contentDescription =
-                                        stringResource(
-                                            if (showPassword) CoreR.string.hide_password
-                                            else CoreR.string.show_password,
-                                        ),
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (error != null) {
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(
-                    onClick = onRequestRemoveAccount,
+            if (!isOffline) {
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedSecureTextField(
+                    state = passwordState,
+                    label = { Text(stringResource(CoreR.string.jellyfin_password)) },
                     enabled = !isVerifying,
-                    modifier = Modifier.align(Alignment.Start),
-                ) {
+                    isError = error != null,
+                    textObfuscationMode =
+                        if (showPassword) TextObfuscationMode.Visible
+                        else TextObfuscationMode.Hidden,
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                painter =
+                                    painterResource(
+                                        if (showPassword) CoreR.drawable.ic_eye_off
+                                        else CoreR.drawable.ic_eye,
+                                    ),
+                                contentDescription =
+                                    stringResource(
+                                        if (showPassword) CoreR.string.hide_password
+                                        else CoreR.string.show_password,
+                                    ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = stringResource(CoreR.string.remove_account_from_device),
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-            }
-        },
-        confirmButton = {
-            if (!isOffline) {
-                TextButton(
-                    onClick = { onVerifyPassword(passwordState.text.toString()) },
-                    enabled = !isVerifying,
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (isVerifying) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text(stringResource(CoreR.string.verify_and_remove_lock))
+                    TextButton(onClick = onDismiss, enabled = !isVerifying) {
+                        Text(stringResource(CoreR.string.cancel))
+                    }
+                    Button(
+                        onClick = { onVerifyPassword(passwordState.text.toString()) },
+                        enabled = !isVerifying,
+                        shape = CircleShape,
+                    ) {
+                        if (isVerifying) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(CoreR.string.verify_and_remove_lock),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    )
+                    Text(
+                        text = stringResource(SetupR.string.or),
+                        color = DividerDefaults.color,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            } else {
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+
+            Button(
+                onClick = onRequestRemoveAccount,
+                enabled = !isVerifying,
+                shape = CircleShape,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text(text = stringResource(CoreR.string.remove_account_from_device))
+            }
+
+            if (isOffline) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = onDismiss, enabled = !isVerifying) {
+                        Text(stringResource(CoreR.string.cancel))
                     }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isVerifying) {
-                Text(stringResource(CoreR.string.cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 fun formatDurationSeconds(totalSeconds: Int): String {
@@ -859,14 +979,19 @@ private fun AccountUnlockPinCooldownPreview() {
 @Composable
 private fun ForgotPinDialogPreview() {
     FindroidTheme(darkTheme = true) {
-        ForgotPinDialog(
-            userName = dummyUser.name,
-            isOffline = false,
-            isVerifying = false,
-            error = "Incorrect Jellyfin password",
-            onDismiss = {},
-            onVerifyPassword = {},
-            onRequestRemoveAccount = {},
-        )
+        Box(
+            modifier =
+                Modifier.background(MaterialTheme.colorScheme.background).padding(vertical = 24.dp),
+        ) {
+            ForgotPinDialogContent(
+                userName = dummyUser.name,
+                isOffline = false,
+                isVerifying = false,
+                error = "Incorrect Jellyfin password",
+                onDismiss = {},
+                onVerifyPassword = {},
+                onRequestRemoveAccount = {},
+            )
+        }
     }
 }

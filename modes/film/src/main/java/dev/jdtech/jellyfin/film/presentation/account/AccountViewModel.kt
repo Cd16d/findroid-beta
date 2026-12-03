@@ -96,22 +96,27 @@ constructor(
             appPreferences.getValue(appPreferences.currentServer)?.let { serverId ->
                 homeCacheStore.setActiveKey(serverId, userId)
             }
+            accountSecurityManager.switchUnlockedUser(userId)
             repository.setCurrentUser(userId)
-            accountSecurityManager.markUnlocked(userId)
+            eventsChannel.send(AccountEvent.UserSwitched)
+
+            // Refresh metadata/avatar after firing the navigation event so switching closes the
+            // menu without waiting for network I/O.
             val baseUrl = repository.getBaseUrl()
-            val imageTag = repository.refreshUser(userId)
+            val imageTag = runCatching { repository.refreshUser(userId) }.getOrNull()
             val updatedUser = database.getUser(userId)
             if (baseUrl.isNotBlank()) {
-                userAvatarStore.ensureUserAvatar(
-                    userId = userId,
-                    baseUrl = baseUrl,
-                    serverTag = imageTag ?: updatedUser?.primaryImageTag,
-                    accessToken = updatedUser?.accessToken,
-                )
+                runCatching {
+                    userAvatarStore.ensureUserAvatar(
+                        userId = userId,
+                        baseUrl = baseUrl,
+                        serverTag = imageTag ?: updatedUser?.primaryImageTag,
+                        accessToken = updatedUser?.accessToken,
+                    )
+                }
             } else {
                 downloader.downloadUserImage(userId, imageTag)
             }
-            eventsChannel.send(AccountEvent.UserSwitched)
         }
     }
 

@@ -48,11 +48,13 @@ data class ProfilePickerState(
 }
 
 sealed interface ProfilePickerEvent {
-    data object NavigateToHome : ProfilePickerEvent
+    data class NavigateToHome(val selectedUserId: UUID) : ProfilePickerEvent
 
     data class NavigateToLogin(val serverId: String) : ProfilePickerEvent
 
     data class RequireUnlock(val user: User) : ProfilePickerEvent
+
+    data object DismissUnlock : ProfilePickerEvent
 }
 
 @HiltViewModel
@@ -133,10 +135,11 @@ constructor(
                 eventsChannel.send(ProfilePickerEvent.RequireUnlock(user))
                 return@launch
             }
+            accountSecurityManager.switchUnlockedUser(userId)
             if (setupRepository.setCurrentUser(userId)) {
-                accountSecurityManager.markUnlocked(userId)
-                eventsChannel.send(ProfilePickerEvent.NavigateToHome)
+                eventsChannel.send(ProfilePickerEvent.NavigateToHome(userId))
             } else {
+                accountSecurityManager.clearPendingSwitch()
                 loadInternal()
             }
         }
@@ -144,10 +147,12 @@ constructor(
 
     fun confirmUserUnlocked(userId: UUID) {
         viewModelScope.launch {
-            accountSecurityManager.markUnlocked(userId)
+            accountSecurityManager.switchUnlockedUser(userId)
             if (setupRepository.setCurrentUser(userId)) {
-                eventsChannel.send(ProfilePickerEvent.NavigateToHome)
+                eventsChannel.send(ProfilePickerEvent.NavigateToHome(userId))
             } else {
+                accountSecurityManager.clearPendingSwitch()
+                eventsChannel.send(ProfilePickerEvent.DismissUnlock)
                 loadInternal()
             }
         }
@@ -171,11 +176,14 @@ constructor(
                         val singleUser = users.first()
                         if (singleUser.isLocked) {
                             eventsChannel.send(ProfilePickerEvent.RequireUnlock(singleUser))
-                        } else if (setupRepository.setCurrentUser(singleUser.id)) {
-                            accountSecurityManager.markUnlocked(singleUser.id)
-                            eventsChannel.send(ProfilePickerEvent.NavigateToHome)
                         } else {
-                            loadInternal()
+                            accountSecurityManager.switchUnlockedUser(singleUser.id)
+                            if (setupRepository.setCurrentUser(singleUser.id)) {
+                                eventsChannel.send(ProfilePickerEvent.NavigateToHome(singleUser.id))
+                            } else {
+                                accountSecurityManager.clearPendingSwitch()
+                                loadInternal()
+                            }
                         }
                     }
                     else -> loadInternal()

@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -111,6 +112,7 @@ fun AccountMenuWrapper(
 
     var showQuickConnect by remember { mutableStateOf(false) }
     var pendingUnlockUser by remember { mutableStateOf<User?>(null) }
+    var suppressMenuExitAnimation by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -135,13 +137,18 @@ fun AccountMenuWrapper(
     LaunchedEffect(viewModel.events) {
         viewModel.events.collect { event ->
             when (event) {
-                AccountEvent.UserSwitched -> onSwitchUser()
+                AccountEvent.UserSwitched -> {
+                    suppressMenuExitAnimation = true
+                    onSwitchUser()
+                    pendingUnlockUser = null
+                }
             }
         }
     }
 
     LaunchedEffect(isMenuOpen) {
         if (isMenuOpen) {
+            suppressMenuExitAnimation = false
             viewModel.loadData()
             syncPlayViewModel?.refreshAccess()
         }
@@ -170,22 +177,6 @@ fun AccountMenuWrapper(
         )
     }
 
-    pendingUnlockUser?.let { targetUser ->
-        AccountUnlockOverlay(
-            user = targetUser,
-            isDismissible = true,
-            onUnlocked = {
-                pendingUnlockUser = null
-                viewModel.onAction(AccountAction.SwitchUser(targetUser.id))
-            },
-            onAccountRemoved = {
-                pendingUnlockUser = null
-                viewModel.loadData()
-            },
-            onDismiss = { pendingUnlockUser = null },
-        )
-    }
-
     LaunchedEffect(state.quickConnectSuccess) {
         if (state.quickConnectSuccess == true) {
             delay(1000.milliseconds)
@@ -194,14 +185,16 @@ fun AccountMenuWrapper(
         }
     }
 
-    BackHandler(enabled = isMenuOpen) { onCloseMenu() }
+    BackHandler(enabled = isMenuOpen && pendingUnlockUser == null) { onCloseMenu() }
 
     Box(modifier = modifier.fillMaxSize()) {
         // Main content of the screen
         content()
 
         val enterTransition = if (isTablet) fadeIn() else slideInHorizontally { it }
-        val exitTransition = if (isTablet) fadeOut() else slideOutHorizontally { it }
+        val exitTransition =
+            if (suppressMenuExitAnimation) ExitTransition.None
+            else if (isTablet) fadeOut() else slideOutHorizontally { it }
 
         // The Menu Overlay
         AnimatedVisibility(
@@ -300,6 +293,25 @@ fun AccountMenuWrapper(
                     )
                 }
             }
+        }
+
+        pendingUnlockUser?.let { targetUser ->
+            AccountUnlockOverlay(
+                user = targetUser,
+                isDismissible = true,
+                useDialog = false,
+                onUnlocked = {
+                    // Keep the unlock overlay visible until UserSwitched dismisses both the menu
+                    // and overlay in the same frame directly onto Home.
+                    viewModel.onAction(AccountAction.SwitchUser(targetUser.id))
+                },
+                onAccountRemoved = {
+                    pendingUnlockUser = null
+                    viewModel.loadData()
+                },
+                onDismiss = { pendingUnlockUser = null },
+                modifier = Modifier.zIndex(200f),
+            )
         }
     }
 }

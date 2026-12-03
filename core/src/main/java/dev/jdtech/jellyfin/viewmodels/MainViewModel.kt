@@ -52,17 +52,26 @@ constructor(
     private var hasEvaluatedInitialPicker = false
     private var pendingPickerServerId: String? = null
     private val _showProfilePicker = MutableStateFlow(false)
+    private val _pendingSelectedUserId = MutableStateFlow<UUID?>(null)
 
     fun setCastPlayerOpen(isOpen: Boolean) {
         _isCastPlayerOpen.value = isOpen
     }
 
-    fun dismissProfilePicker() {
+    fun dismissProfilePicker(selectedUserId: UUID? = null) {
         pendingPickerServerId = null
-        _showProfilePicker.value = false
+        if (selectedUserId == null) {
+            _pendingSelectedUserId.value = null
+            _showProfilePicker.value = false
+        } else {
+            // Keep the picker visible until Room emits the newly selected active user so
+            // NavigationRoot never flashes the previous locked user's overlay or biometrics.
+            _pendingSelectedUserId.value = selectedUserId
+        }
     }
 
     fun requestProfilePicker(serverId: String? = null) {
+        _pendingSelectedUserId.value = null
         pendingPickerServerId = serverId ?: appPreferences.getValue(appPreferences.currentServer)
         _showProfilePicker.value = true
     }
@@ -202,29 +211,54 @@ constructor(
             combine(
                     setupFlags,
                     activeUserFlow,
-                    accountSecurityManager.unlockedUserId,
+                    combine(
+                        accountSecurityManager.unlockedUserId,
+                        accountSecurityManager.pendingSwitchUserId,
+                    ) { unlocked, pendingSwitch ->
+                        unlocked to pendingSwitch
+                    },
                     appPreferences.observe(appPreferences.dynamicColors),
                     combine(
                         serverConnectionManager.state.map { it.isOffline }.distinctUntilChanged(),
                         _showProfilePicker,
-                    ) { offline, showPicker ->
-                        offline to showPicker
+                        _pendingSelectedUserId,
+                    ) { offline, showPicker, pendingUserId ->
+                        Triple(offline, showPicker, pendingUserId)
                     },
                 ) {
                     flags,
                     activeUser,
-                    unlockedUserId,
+                    (unlockedUserId, pendingSwitchUserId),
                     dynamicColors,
-                    (offlineMode, showProfilePicker) ->
+                    (offlineMode, showProfilePicker, pendingUserId) ->
                     val setupComplete =
                         flags.hasServers && flags.hasCurrentServer && flags.hasCurrentUser
+                    val activeMatchesFlags =
+                        activeUser != null && activeUser.id == flags.currentUserId
+                    if (activeMatchesFlags && pendingSwitchUserId == activeUser.id) {
+                        accountSecurityManager.markUnlocked(activeUser.id)
+                    }
+                    val pendingSwitchDone =
+                        pendingUserId != null &&
+                            (!setupComplete ||
+                                (flags.currentUserId == pendingUserId &&
+                                    activeUser?.id == pendingUserId))
+                    if (pendingSwitchDone) {
+                        _pendingSelectedUserId.value = null
+                        _showProfilePicker.value = false
+                    }
+                    val effectiveShowProfilePicker = showProfilePicker && !pendingSwitchDone
+                    val isUnlocked =
+                        activeUser != null &&
+                            (unlockedUserId == activeUser.id ||
+                                pendingSwitchUserId == activeUser.id)
                     val lockedActiveUser =
                         if (
                             setupComplete &&
-                                !showProfilePicker &&
-                                activeUser != null &&
+                                !effectiveShowProfilePicker &&
+                                activeMatchesFlags &&
                                 activeUser.isLocked &&
-                                unlockedUserId != activeUser.id
+                                !isUnlocked
                         ) {
                             activeUser
                         } else {
@@ -237,7 +271,7 @@ constructor(
                         hasCurrentServer = flags.hasCurrentServer,
                         hasCurrentUser = flags.hasCurrentUser,
                         isOfflineMode = offlineMode,
-                        showProfilePicker = showProfilePicker,
+                        showProfilePicker = effectiveShowProfilePicker,
                         lockedActiveUser = lockedActiveUser,
                         canSwitchProfileFromLock =
                             flags.savedUsersCount > 1 || flags.serversCount > 1,
