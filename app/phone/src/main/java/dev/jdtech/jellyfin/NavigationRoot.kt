@@ -159,7 +159,6 @@ fun NavigationRoot(
     hasCurrentUser: Boolean,
     showProfilePicker: Boolean = false,
     lockedActiveUser: User? = null,
-    canSwitchProfileFromLock: Boolean = false,
     onActiveUserUnlocked: (UUID) -> Unit = {},
     onDismissProfilePicker: () -> Unit = {},
     onRequestProfilePicker: () -> Unit = {},
@@ -257,7 +256,6 @@ fun NavigationRoot(
                 isDismissible = false,
                 onUnlocked = { unlockedId -> onActiveUserUnlocked(unlockedId) },
                 onAccountRemoved = {},
-                onSwitchProfile = if (canSwitchProfileFromLock) onRequestProfilePicker else null,
             )
         } else {
             MainNavigation(

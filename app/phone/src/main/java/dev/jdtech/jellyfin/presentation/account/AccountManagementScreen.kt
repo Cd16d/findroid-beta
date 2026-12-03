@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,7 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -56,17 +58,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -95,6 +96,7 @@ import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 private enum class PendingPinVerification {
@@ -110,6 +112,7 @@ fun AccountManagementScreen(
     viewModel: AccountManagementViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -128,7 +131,7 @@ fun AccountManagementScreen(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is AccountManagementEvent.ShowMessage -> {
-                val msg = context.getString(event.messageResId)
+                val msg = resources.getString(event.messageResId)
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
             AccountManagementEvent.PasswordUpdated -> {
@@ -170,6 +173,10 @@ fun AccountManagementScreen(
         cameraLauncher.launch(uri)
     }
 
+    val biometricSetupTitle = stringResource(CoreR.string.biometric_setup_title)
+    val biometricSetupSubtitle = stringResource(CoreR.string.biometric_setup_subtitle)
+    val cancelLabel = stringResource(CoreR.string.cancel)
+
     AccountManagementLayout(
         state = state,
         snackbarHostState = snackbarHostState,
@@ -192,9 +199,9 @@ fun AccountManagementScreen(
                 if (activity != null) {
                     BiometricHelper.authenticate(
                         activity = activity,
-                        title = context.getString(CoreR.string.biometric_setup_title),
-                        subtitle = context.getString(CoreR.string.biometric_setup_subtitle),
-                        negativeButtonText = context.getString(CoreR.string.cancel),
+                        title = biometricSetupTitle,
+                        subtitle = biometricSetupSubtitle,
+                        negativeButtonText = cancelLabel,
                         onSuccess = { viewModel.setBiometricEnabled(true) },
                         onUsePin = {},
                         onCancelled = {},
@@ -920,9 +927,9 @@ private fun ChangePasswordFormContent(
     onVerifyCurrentPassword: (current: String) -> Unit,
     onSubmitNewPassword: (new: String, confirm: String) -> Unit,
 ) {
-    var currentPassword by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    val currentPasswordState = rememberTextFieldState()
+    val newPasswordState = rememberTextFieldState()
+    val confirmPasswordState = rememberTextFieldState()
     var showCurrent by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
@@ -956,11 +963,8 @@ private fun ChangePasswordFormContent(
 
         if (step <= 1) {
             PasswordField(
-                value = currentPassword,
-                onValueChange = {
-                    currentPassword = it
-                    onClearError()
-                },
+                state = currentPasswordState,
+                onTextChanged = onClearError,
                 label = stringResource(CoreR.string.current_password),
                 visible = showCurrent,
                 onToggleVisible = { showCurrent = !showCurrent },
@@ -968,11 +972,8 @@ private fun ChangePasswordFormContent(
             )
         } else {
             PasswordField(
-                value = newPassword,
-                onValueChange = {
-                    newPassword = it
-                    onClearError()
-                },
+                state = newPasswordState,
+                onTextChanged = onClearError,
                 label = stringResource(CoreR.string.new_password),
                 visible = showNew,
                 onToggleVisible = { showNew = !showNew },
@@ -980,11 +981,8 @@ private fun ChangePasswordFormContent(
             )
 
             PasswordField(
-                value = confirmPassword,
-                onValueChange = {
-                    confirmPassword = it
-                    onClearError()
-                },
+                state = confirmPasswordState,
+                onTextChanged = onClearError,
                 label = stringResource(CoreR.string.confirm_new_password),
                 visible = showConfirm,
                 onToggleVisible = { showConfirm = !showConfirm },
@@ -1003,9 +1001,12 @@ private fun ChangePasswordFormContent(
         Button(
             onClick = {
                 if (step <= 1) {
-                    onVerifyCurrentPassword(currentPassword)
+                    onVerifyCurrentPassword(currentPasswordState.text.toString())
                 } else {
-                    onSubmitNewPassword(newPassword, confirmPassword)
+                    onSubmitNewPassword(
+                        newPasswordState.text.toString(),
+                        confirmPasswordState.text.toString(),
+                    )
                 }
             },
             enabled = !isLoading,
@@ -1033,22 +1034,23 @@ private fun ChangePasswordFormContent(
 
 @Composable
 private fun PasswordField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
+    onTextChanged: () -> Unit,
     label: String,
     visible: Boolean,
     onToggleVisible: () -> Unit,
     enabled: Boolean,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.drop(1).collect { onTextChanged() }
+    }
+
+    OutlinedSecureTextField(
+        state = state,
         label = { Text(label) },
-        singleLine = true,
         enabled = enabled,
-        visualTransformation =
-            if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        textObfuscationMode =
+            if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         trailingIcon = {
             IconButton(onClick = onToggleVisible) {
                 Icon(

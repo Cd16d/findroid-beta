@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.presentation.account.security
 
+import android.graphics.Color
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -26,7 +27,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,7 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,15 +54,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
@@ -69,6 +69,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,7 +86,7 @@ import kotlin.math.roundToInt
 /**
  * Full-screen or modal dialog unlock challenge for a PIN/biometric-protected account. When
  * biometric unlock is enabled and enrolled, starts in a clean biometric backdrop mode and launches
- * the system [androidx.biometric.BiometricPrompt] automatically.
+ * the system biometric prompt automatically.
  */
 @Composable
 fun AccountUnlockOverlay(
@@ -96,7 +97,6 @@ fun AccountUnlockOverlay(
     modifier: Modifier = Modifier,
     allowBiometric: Boolean = true,
     onDismiss: () -> Unit = {},
-    onSwitchProfile: (() -> Unit)? = null,
     viewModel: AccountUnlockViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -126,14 +126,18 @@ fun AccountUnlockOverlay(
         }
     }
 
+    val biometricPromptTitle = stringResource(CoreR.string.biometric_prompt_title, user.name)
+    val biometricPromptSubtitle = stringResource(CoreR.string.biometric_prompt_subtitle)
+    val usePinLabel = stringResource(CoreR.string.use_pin)
+
     val launchBiometric: () -> Unit = {
         val activity = context.findFragmentActivity()
         if (activity != null && biometricAvailable) {
             BiometricHelper.authenticate(
                 activity = activity,
-                title = context.getString(CoreR.string.biometric_prompt_title, user.name),
-                subtitle = context.getString(CoreR.string.biometric_prompt_subtitle),
-                negativeButtonText = context.getString(CoreR.string.use_pin),
+                title = biometricPromptTitle,
+                subtitle = biometricPromptSubtitle,
+                negativeButtonText = usePinLabel,
                 onSuccess = { viewModel.onBiometricSuccess() },
                 onUsePin = { viewModel.switchToPinMode() },
                 onCancelled = {},
@@ -166,7 +170,6 @@ fun AccountUnlockOverlay(
             onUsePinClick = viewModel::switchToPinMode,
             onForgotPinClick = viewModel::openForgotDialog,
             onDismiss = onDismiss,
-            onSwitchProfile = onSwitchProfile,
             modifier = modifier,
         )
 
@@ -253,26 +256,22 @@ internal fun ConfigureFullscreenDialogWindow(isLightBackground: Boolean) {
     val view = LocalView.current
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        window.setBackgroundDrawable(
-            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
-        )
+        window.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         window.setLayout(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
         )
         window.setDimAmount(0f)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes =
-                window.attributes.apply {
-                    layoutInDisplayCutoutMode =
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                        } else {
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                        }
-                }
-        }
+        window.attributes =
+            window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+            }
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = isLightBackground
             isAppearanceLightNavigationBars = isLightBackground
@@ -292,7 +291,6 @@ fun AccountUnlockScreenContent(
     onUsePinClick: () -> Unit,
     onForgotPinClick: () -> Unit,
     onDismiss: () -> Unit,
-    onSwitchProfile: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -310,7 +308,6 @@ fun AccountUnlockScreenContent(
                         userName = user.name,
                         onUnlockClick = onLaunchBiometric,
                         onUsePinClick = onUsePinClick,
-                        onSwitchProfile = onSwitchProfile,
                     )
                 } else {
                     PinKeypadContent(
@@ -326,7 +323,6 @@ fun AccountUnlockScreenContent(
                         onBackspace = onBackspace,
                         onLaunchBiometric = onLaunchBiometric,
                         onForgotPinClick = onForgotPinClick,
-                        onSwitchProfile = onSwitchProfile,
                     )
                 }
             }
@@ -351,36 +347,53 @@ private fun BiometricBackdropContent(
     userName: String,
     onUnlockClick: () -> Unit,
     onUsePinClick: () -> Unit,
-    onSwitchProfile: (() -> Unit)?,
 ) {
-    Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+    Column(
+        modifier =
+            Modifier.fillMaxSize().padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Center the identity header inside the remaining space above the bottom controls so it
+        // stays optically balanced and clearly visible above the system biometric sheet.
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    painter = painterResource(CoreR.drawable.ic_fingerprint),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(64.dp),
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Text(
+                    text = userName,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(CoreR.string.account_locked),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
         Column(
-            modifier = Modifier.align(Alignment.Center).widthIn(max = 360.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                painter = painterResource(CoreR.drawable.ic_fingerprint),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(64.dp),
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(
-                text = userName,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(CoreR.string.account_locked),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(32.dp))
+            TextButton(onClick = onUsePinClick) {
+                Text(text = stringResource(CoreR.string.use_pin))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onUnlockClick,
                 shape = CircleShape,
@@ -391,19 +404,6 @@ private fun BiometricBackdropContent(
                     text = stringResource(CoreR.string.unlock),
                     style = MaterialTheme.typography.titleMedium,
                 )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            TextButton(onClick = onUsePinClick) {
-                Text(text = stringResource(CoreR.string.use_pin))
-            }
-        }
-
-        if (onSwitchProfile != null) {
-            TextButton(
-                onClick = onSwitchProfile,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-            ) {
-                Text(text = stringResource(CoreR.string.switch_profile))
             }
         }
     }
@@ -423,7 +423,6 @@ private fun PinKeypadContent(
     onBackspace: () -> Unit,
     onLaunchBiometric: () -> Unit,
     onForgotPinClick: () -> Unit,
-    onSwitchProfile: (() -> Unit)?,
 ) {
     val shakeOffset = remember { Animatable(0f) }
     LaunchedEffect(errorTrigger) {
@@ -512,23 +511,11 @@ private fun PinKeypadContent(
             onBiometricClick = onLaunchBiometric,
         )
 
-        if (showForgotPin || onSwitchProfile != null) {
+        if (showForgotPin) {
             Spacer(modifier = Modifier.height(20.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (showForgotPin) {
-                    TextButton(onClick = onForgotPinClick) {
-                        Text(text = stringResource(CoreR.string.forgot_pin))
-                    }
-                }
-                if (onSwitchProfile != null) {
-                    TextButton(onClick = onSwitchProfile) {
-                        Text(text = stringResource(CoreR.string.switch_profile))
-                    }
-                }
+            TextButton(onClick = onForgotPinClick) {
+                Text(text = stringResource(CoreR.string.forgot_pin))
             }
         }
     }
@@ -599,10 +586,7 @@ fun NumericPinKeypad(
                         digit = digit,
                         enabled = enabled,
                         onClick = {
-                            haptics.performHapticFeedback(
-                                androidx.compose.ui.hapticfeedback.HapticFeedbackType
-                                    .TextHandleMove,
-                            )
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onDigitPressed(digit)
                         },
                     )
@@ -635,9 +619,7 @@ fun NumericPinKeypad(
                 digit = 0,
                 enabled = enabled,
                 onClick = {
-                    haptics.performHapticFeedback(
-                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
-                    )
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onDigitPressed(0)
                 },
             )
@@ -692,7 +674,7 @@ private fun ForgotPinDialog(
     onVerifyPassword: (String) -> Unit,
     onRequestRemoveAccount: () -> Unit,
 ) {
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
     var showPassword by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -713,17 +695,14 @@ private fun ForgotPinDialog(
 
                 if (!isOffline) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
+                    OutlinedSecureTextField(
+                        state = passwordState,
                         label = { Text(stringResource(CoreR.string.jellyfin_password)) },
-                        singleLine = true,
                         enabled = !isVerifying,
                         isError = error != null,
-                        visualTransformation =
-                            if (showPassword) VisualTransformation.None
-                            else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        textObfuscationMode =
+                            if (showPassword) TextObfuscationMode.Visible
+                            else TextObfuscationMode.Hidden,
                         trailingIcon = {
                             IconButton(onClick = { showPassword = !showPassword }) {
                                 Icon(
@@ -767,7 +746,7 @@ private fun ForgotPinDialog(
         confirmButton = {
             if (!isOffline) {
                 TextButton(
-                    onClick = { onVerifyPassword(password) },
+                    onClick = { onVerifyPassword(passwordState.text.toString()) },
                     enabled = !isVerifying,
                 ) {
                     if (isVerifying) {
@@ -819,7 +798,6 @@ private fun AccountUnlockBiometricBackdropDarkPreview() {
             onUsePinClick = {},
             onForgotPinClick = {},
             onDismiss = {},
-            onSwitchProfile = {},
         )
     }
 }
@@ -846,7 +824,6 @@ private fun AccountUnlockPinKeypadDarkPreview() {
             onUsePinClick = {},
             onForgotPinClick = {},
             onDismiss = {},
-            onSwitchProfile = null,
         )
     }
 }
@@ -874,7 +851,6 @@ private fun AccountUnlockPinCooldownPreview() {
             onUsePinClick = {},
             onForgotPinClick = {},
             onDismiss = {},
-            onSwitchProfile = {},
         )
     }
 }

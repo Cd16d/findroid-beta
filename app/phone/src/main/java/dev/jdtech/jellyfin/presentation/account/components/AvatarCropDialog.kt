@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.presentation.account.components
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Rect
@@ -381,7 +382,7 @@ private const val JPEG_QUALITY = 90
 private fun AvatarCropContentPreview() {
     val sample = remember {
         Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply {
-            Canvas(this).drawColor(android.graphics.Color.rgb(55, 110, 175))
+            Canvas(this).drawColor(AndroidColor.rgb(55, 110, 175))
         }
     }
     FindroidTheme(darkTheme = true) {

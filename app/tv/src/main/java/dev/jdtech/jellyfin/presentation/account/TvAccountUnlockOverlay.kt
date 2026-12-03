@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme as M3MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.Text as M3Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,8 +47,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -137,13 +138,9 @@ fun TvAccountUnlockOverlay(
         if (showRemoveConfirm) {
             AlertDialog(
                 onDismissRequest = { showRemoveConfirm = false },
-                title = {
-                    androidx.compose.material3.Text(
-                        stringResource(CoreR.string.remove_account_confirm_title),
-                    )
-                },
+                title = { M3Text(stringResource(CoreR.string.remove_account_confirm_title)) },
                 text = {
-                    androidx.compose.material3.Text(
+                    M3Text(
                         stringResource(
                             CoreR.string.remove_account_confirm_message,
                             (state.user ?: user).name,
@@ -157,15 +154,15 @@ fun TvAccountUnlockOverlay(
                             viewModel.removeAccountFromDevice()
                         },
                     ) {
-                        androidx.compose.material3.Text(
+                        M3Text(
                             text = stringResource(CoreR.string.remove),
-                            color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                            color = M3MaterialTheme.colorScheme.error,
                         )
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showRemoveConfirm = false }) {
-                        androidx.compose.material3.Text(stringResource(CoreR.string.cancel))
+                        M3Text(stringResource(CoreR.string.cancel))
                     }
                 },
             )
@@ -608,16 +605,14 @@ private fun TvForgotPinDialog(
     onVerifyPassword: (String) -> Unit,
     onRequestRemoveAccount: () -> Unit,
 ) {
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            androidx.compose.material3.Text(stringResource(CoreR.string.forgot_pin_dialog_title))
-        },
+        title = { M3Text(stringResource(CoreR.string.forgot_pin_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                androidx.compose.material3.Text(
+                M3Text(
                     text =
                         if (isOffline) {
                             stringResource(CoreR.string.forgot_pin_offline_desc)
@@ -626,32 +621,25 @@ private fun TvForgotPinDialog(
                         },
                 )
                 if (!isOffline) {
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = {
-                            androidx.compose.material3.Text(
-                                stringResource(CoreR.string.jellyfin_password),
-                            )
-                        },
-                        singleLine = true,
+                    OutlinedSecureTextField(
+                        state = passwordState,
+                        label = { M3Text(stringResource(CoreR.string.jellyfin_password)) },
                         enabled = !isVerifying,
                         isError = error != null,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        textObfuscationMode = TextObfuscationMode.Hidden,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (error != null) {
-                        androidx.compose.material3.Text(
+                        M3Text(
                             text = error,
-                            color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                            color = M3MaterialTheme.colorScheme.error,
                         )
                     }
                 }
                 TextButton(onClick = onRequestRemoveAccount, enabled = !isVerifying) {
-                    androidx.compose.material3.Text(
+                    M3Text(
                         text = stringResource(CoreR.string.remove_account_from_device),
-                        color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                        color = M3MaterialTheme.colorScheme.error,
                     )
                 }
             }
@@ -659,7 +647,7 @@ private fun TvForgotPinDialog(
         confirmButton = {
             if (!isOffline) {
                 TextButton(
-                    onClick = { onVerifyPassword(password) },
+                    onClick = { onVerifyPassword(passwordState.text.toString()) },
                     enabled = !isVerifying,
                 ) {
                     if (isVerifying) {
@@ -668,16 +656,14 @@ private fun TvForgotPinDialog(
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        androidx.compose.material3.Text(
-                            stringResource(CoreR.string.verify_and_remove_lock),
-                        )
+                        M3Text(stringResource(CoreR.string.verify_and_remove_lock))
                     }
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isVerifying) {
-                androidx.compose.material3.Text(stringResource(CoreR.string.cancel))
+                M3Text(stringResource(CoreR.string.cancel))
             }
         },
     )
