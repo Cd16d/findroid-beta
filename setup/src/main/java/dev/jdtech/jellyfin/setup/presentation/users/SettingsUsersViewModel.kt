@@ -136,14 +136,11 @@ constructor(
 
     fun isUserUnlocked(userId: UUID): Boolean = accountSecurityManager.isUserUnlocked(userId)
 
-    fun markUserUnlocked(userId: UUID) {
-        accountSecurityManager.markUnlocked(userId)
-    }
-
-    fun switchToUser(userId: UUID) {
+    fun switchToUser(userId: UUID, onCompleted: () -> Unit = {}) {
         viewModelScope.launch {
             val targetServerId =
                 _state.value.serverId.ifBlank {
+                    onCompleted()
                     return@launch
                 }
             accountSecurityManager.switchUnlockedUser(userId)
@@ -151,6 +148,7 @@ constructor(
             if (activeServerId != targetServerId) {
                 if (!setupRepository.setCurrentServer(targetServerId)) {
                     accountSecurityManager.clearPendingSwitch()
+                    onCompleted()
                     return@launch
                 }
                 appPreferences.setValue(appPreferences.currentServer, targetServerId)
@@ -159,6 +157,7 @@ constructor(
                 accountSecurityManager.clearPendingSwitch()
             }
             loadUsers(requestedServerId)
+            onCompleted()
         }
     }
 

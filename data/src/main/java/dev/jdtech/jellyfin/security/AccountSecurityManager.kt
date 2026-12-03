@@ -131,7 +131,9 @@ class AccountSecurityManager(
             biometricEnabled = biometricEnabled,
             lockTimeout = resolvedTimeout.name,
         )
-        markUnlocked(userId)
+        if (activeUserSnapshot == null || activeUserSnapshot?.id == userId) {
+            markUnlocked(userId)
+        }
     }
 
     suspend fun clearLock(userId: UUID) {
@@ -161,7 +163,9 @@ class AccountSecurityManager(
 
     suspend fun onBiometricVerified(userId: UUID) {
         database.updateUserLockout(userId = userId, failedAttempts = 0, lockoutUntilEpochMs = 0L)
-        markUnlocked(userId)
+        if (activeUserSnapshot == null || activeUserSnapshot?.id == userId) {
+            markUnlocked(userId)
+        }
     }
 
     suspend fun verifySecret(userId: UUID, rawSecret: String): UnlockVerifyResult {

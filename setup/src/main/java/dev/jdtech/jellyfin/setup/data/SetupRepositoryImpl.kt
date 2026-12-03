@@ -290,9 +290,9 @@ class SetupRepositoryImpl(
             jellyfinApi.runBeforeSessionSwitch()
         }
 
+        accountSecurityManager.switchUnlockedUser(user.id)
         database.insertUser(user)
         database.updateServerCurrentUser(authenticationResult.serverId!!, user.id)
-        accountSecurityManager.markUnlocked(user.id)
 
         jellyfinApi.apply {
             api.update(accessToken = authenticationResult.accessToken)

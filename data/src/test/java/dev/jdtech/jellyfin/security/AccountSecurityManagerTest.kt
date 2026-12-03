@@ -258,4 +258,26 @@ class AccountSecurityManagerTest {
             assertNull(manager.pendingSwitchUserId.value)
             assertTrue(manager.isUserUnlocked(secondUserId))
         }
+
+    @Test
+    fun `onBiometricVerified and setLock for secondary user do not revoke active user unlock`() =
+        runTest {
+            val secondaryUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
+            val secondaryUser = User(id = secondaryUserId, name = "Bob", serverId = "server-1")
+            coEvery { dao.getUser(secondaryUserId) } returns secondaryUser
+
+            manager.setLock(userId = userId, lockType = AccountLockType.PIN, rawSecret = "1111")
+            manager.markUnlocked(userId)
+            manager.setActiveUserSnapshot(storedUser)
+
+            manager.onBiometricVerified(secondaryUserId)
+            assertTrue(manager.isUserUnlocked(userId))
+
+            manager.setLock(
+                userId = secondaryUserId,
+                lockType = AccountLockType.PIN,
+                rawSecret = "2222",
+            )
+            assertTrue(manager.isUserUnlocked(userId))
+        }
 }

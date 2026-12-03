@@ -142,12 +142,19 @@ fun SettingsUsersScreen(
                 isDismissible = true,
                 useDialog = false,
                 onUnlocked = {
-                    pendingUnlockAction = null
-                    viewModel.markUserUnlocked(action.user.id)
                     when (action) {
-                        is PendingUserUnlockAction.Switch -> viewModel.switchToUser(action.user.id)
-                        is PendingUserUnlockAction.Manage -> onManageUserClick(action.user.id)
-                        is PendingUserUnlockAction.Delete -> viewModel.deleteUser(action.user.id)
+                        is PendingUserUnlockAction.Switch ->
+                            viewModel.switchToUser(action.user.id) {
+                                pendingUnlockAction = null
+                            }
+                        is PendingUserUnlockAction.Manage -> {
+                            pendingUnlockAction = null
+                            onManageUserClick(action.user.id)
+                        }
+                        is PendingUserUnlockAction.Delete -> {
+                            pendingUnlockAction = null
+                            viewModel.deleteUser(action.user.id)
+                        }
                     }
                 },
                 onAccountRemoved = {
