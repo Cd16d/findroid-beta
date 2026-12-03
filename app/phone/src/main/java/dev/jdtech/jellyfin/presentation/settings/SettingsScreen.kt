@@ -80,6 +80,7 @@ fun SettingsScreen(
             is SettingsEvent.NavigateToSettingsFileEdit ->
                 navigateToSettingsFileEdit(event.filePath)
             is SettingsEvent.NavigateToUsers -> navigateToUsers()
+            is SettingsEvent.NavigateToAccountSecurity -> Unit
             is SettingsEvent.NavigateToServers -> navigateToServers()
             is SettingsEvent.NavigateToAbout -> navigateToAbout()
             is SettingsEvent.NavigateToDevice -> navigateToDevice()

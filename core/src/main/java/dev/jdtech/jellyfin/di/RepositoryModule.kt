@@ -5,6 +5,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import dev.jdtech.jellyfin.account.UserAccountRepository
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
@@ -14,6 +15,7 @@ import dev.jdtech.jellyfin.repository.DelegatingJellyfinRepository
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.repository.JellyfinRepositoryImpl
 import dev.jdtech.jellyfin.repository.JellyfinRepositoryOfflineImpl
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
@@ -81,4 +83,27 @@ object RepositoryModule {
         serverDatabase: ServerDatabaseDao,
         appPreferences: AppPreferences,
     ): UserAvatarStore = UserAvatarStore(application, okHttpClient, serverDatabase, appPreferences)
+
+    @Singleton
+    @Provides
+    fun provideAccountSecurityManager(
+        serverDatabase: ServerDatabaseDao,
+    ): AccountSecurityManager = AccountSecurityManager(serverDatabase)
+
+    @Singleton
+    @Provides
+    fun provideUserAccountRepository(
+        serverDatabase: ServerDatabaseDao,
+        jellyfinApi: JellyfinApi,
+        okHttpClient: OkHttpClient,
+        userAvatarStore: UserAvatarStore,
+        appPreferences: AppPreferences,
+    ): UserAccountRepository =
+        UserAccountRepository(
+            database = serverDatabase,
+            jellyfinApi = jellyfinApi,
+            okHttpClient = okHttpClient,
+            userAvatarStore = userAvatarStore,
+            appPreferences = appPreferences,
+        )
 }

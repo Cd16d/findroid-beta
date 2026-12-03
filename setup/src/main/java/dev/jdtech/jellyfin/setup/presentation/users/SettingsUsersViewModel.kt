@@ -10,6 +10,7 @@ import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageModel
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import java.util.UUID
@@ -25,6 +26,7 @@ data class SettingsUserEntry(
     val user: User,
     val avatarModel: Any?,
     val isActive: Boolean,
+    val isLocked: Boolean = false,
 )
 
 data class SettingsUsersState(
@@ -51,6 +53,7 @@ constructor(
     private val appPreferences: AppPreferences,
     private val userAvatarStore: UserAvatarStore,
     private val serverConnectionManager: ServerConnectionManager,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUsersState())
     val state = _state.asStateFlow()
@@ -105,6 +108,7 @@ constructor(
                     user = user,
                     avatarModel = avatar,
                     isActive = isActiveServer && user.id == server.currentUserId,
+                    isLocked = user.isLocked,
                 )
             }
 
@@ -139,6 +143,12 @@ constructor(
         }
     }
 
+    fun isUserUnlocked(userId: UUID): Boolean = accountSecurityManager.isUserUnlocked(userId)
+
+    fun markUserUnlocked(userId: UUID) {
+        accountSecurityManager.markUnlocked(userId)
+    }
+
     fun switchToUser(userId: UUID) {
         viewModelScope.launch {
             val targetServerId =
@@ -151,6 +161,7 @@ constructor(
                 appPreferences.setValue(appPreferences.currentServer, targetServerId)
             }
             if (setupRepository.setCurrentUser(userId)) {
+                accountSecurityManager.markUnlocked(userId)
                 eventsChannel.send(SettingsUsersEvent.NavigateToHome)
             } else {
                 loadUsers(requestedServerId)

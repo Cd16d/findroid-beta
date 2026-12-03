@@ -115,6 +115,16 @@ constructor(
                                 }
                             },
                         ),
+                        PreferenceCategory(
+                            nameStringResource = R.string.settings_category_account_security,
+                            iconDrawableId = R.drawable.ic_lock,
+                            supportedDeviceTypes = listOf(DeviceType.TV),
+                            onClick = {
+                                viewModelScope.launch {
+                                    eventsChannel.send(SettingsEvent.NavigateToAccountSecurity)
+                                }
+                            },
+                        ),
                     ),
             ),
             PreferenceGroup(

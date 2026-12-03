@@ -40,6 +40,7 @@ import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.core.presentation.theme.DisabledText
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.presentation.account.TvAccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.setup.components.UserItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
@@ -63,6 +64,8 @@ fun UsersScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
+    var pendingUnlockUser by remember { mutableStateOf<User?>(null) }
+    var pendingDeleteAfterUnlock by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, isStartupPicker, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -77,6 +80,10 @@ fun UsersScreen(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is UsersEvent.NavigateToHome -> navigateToHome()
+            is UsersEvent.RequireUnlock -> {
+                pendingDeleteAfterUnlock = false
+                pendingUnlockUser = event.user
+            }
         }
     }
 
@@ -88,11 +95,45 @@ fun UsersScreen(
                 is UsersAction.OnChangeServerClick -> onChangeServerClick()
                 is UsersAction.OnAddClick -> onAddClick()
                 is UsersAction.OnPublicUserClick -> onPublicUserClick(action.username)
+                is UsersAction.OnDeleteUser -> {
+                    val target = state.users.firstOrNull { it.id == action.userId }
+                    if (target != null && target.isLocked) {
+                        pendingDeleteAfterUnlock = true
+                        pendingUnlockUser = target
+                        return@UsersScreenLayout
+                    }
+                }
                 else -> Unit
             }
             viewModel.onAction(action)
         },
     )
+
+    pendingUnlockUser?.let { targetUser ->
+        TvAccountUnlockOverlay(
+            user = targetUser,
+            isDismissible = true,
+            onUnlocked = {
+                val shouldDelete = pendingDeleteAfterUnlock
+                pendingUnlockUser = null
+                pendingDeleteAfterUnlock = false
+                if (shouldDelete) {
+                    viewModel.onAction(UsersAction.OnDeleteUser(targetUser.id))
+                } else {
+                    viewModel.confirmUserUnlocked(targetUser.id)
+                }
+            },
+            onAccountRemoved = {
+                pendingUnlockUser = null
+                pendingDeleteAfterUnlock = false
+                viewModel.loadUsers(includePublicUsers = !isStartupPicker)
+            },
+            onDismiss = {
+                pendingUnlockUser = null
+                pendingDeleteAfterUnlock = false
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -165,6 +206,7 @@ private fun UsersScreenLayout(
                         UserItem(
                             user = user,
                             imageModel = state.avatarModels[user.id],
+                            isLocked = user.isLocked,
                             focusRequester = if (isInitialFocusTarget) focusRequester else null,
                             onClick = { onAction(UsersAction.OnUserClick(user.id)) },
                             onLongClick = {

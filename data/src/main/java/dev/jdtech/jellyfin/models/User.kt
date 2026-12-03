@@ -27,7 +27,27 @@ data class User(
     @ColumnInfo(index = true) val serverId: String,
     val accessToken: String? = null,
     val primaryImageTag: String? = null,
-)
+    @ColumnInfo(defaultValue = "'NONE'") val lockType: String = AccountLockType.NONE.name,
+    @ColumnInfo(defaultValue = "NULL") val lockHash: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val lockSalt: String? = null,
+    @ColumnInfo(defaultValue = "0") val biometricEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "'IMMEDIATE'")
+    val lockTimeout: String = AccountLockTimeout.IMMEDIATE.name,
+    @ColumnInfo(defaultValue = "0") val failedUnlockAttempts: Int = 0,
+    @ColumnInfo(defaultValue = "0") val lockoutUntilEpochMs: Long = 0L,
+) {
+    val resolvedLockType: AccountLockType
+        get() = AccountLockType.fromValue(lockType)
+
+    val resolvedLockTimeout: AccountLockTimeout
+        get() = AccountLockTimeout.fromValue(lockTimeout)
+
+    val isLocked: Boolean
+        get() =
+            resolvedLockType != AccountLockType.NONE &&
+                !lockHash.isNullOrBlank() &&
+                !lockSalt.isNullOrBlank()
+}
 
 fun User.getProfileImageModel(context: Context, baseUrl: String): Any? {
     val fileName = if (primaryImageTag != null) "primary_$primaryImageTag" else "primary"

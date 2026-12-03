@@ -32,10 +32,12 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
+import dev.jdtech.jellyfin.presentation.account.TvAccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.components.AppScreensaver
 import dev.jdtech.jellyfin.presentation.components.KeepScreenOn
 import dev.jdtech.jellyfin.presentation.film.LibraryScreen
@@ -46,6 +48,7 @@ import dev.jdtech.jellyfin.presentation.main.MainScreen
 import dev.jdtech.jellyfin.presentation.player.PlayerScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsSubScreen
+import dev.jdtech.jellyfin.presentation.settings.TvAccountSecurityScreen
 import dev.jdtech.jellyfin.presentation.setup.addserver.AddServerScreen
 import dev.jdtech.jellyfin.presentation.setup.login.LoginScreen
 import dev.jdtech.jellyfin.presentation.setup.login.QuickConnectScreen
@@ -65,6 +68,9 @@ fun NavigationRoot(
     hasCurrentServer: Boolean,
     hasCurrentUser: Boolean,
     showProfilePicker: Boolean = false,
+    lockedActiveUser: User? = null,
+    canSwitchProfileFromLock: Boolean = false,
+    onActiveUserUnlocked: (UUID) -> Unit = {},
     onDismissProfilePicker: () -> Unit = {},
     onRequestProfilePicker: () -> Unit = {},
 ) {
@@ -152,7 +158,9 @@ fun NavigationRoot(
         }
     }
 
-    if (isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen) {
+    val isOverlayLocked = setupComplete && !showProfilePicker && lockedActiveUser != null
+
+    if (isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen && !isOverlayLocked) {
         KeepScreenOn()
     }
 
@@ -213,28 +221,45 @@ fun NavigationRoot(
                 false
             },
     ) {
-        NavDisplay(
-            backStack = backStack,
-            onBack = onBack,
-            entryDecorators = entryDecorators,
-            entryProvider =
-                entryProvider {
-                    tvEntries(
-                        inMainMode = setupComplete,
-                        navigate = navigate,
-                        navigateToMain = navigateToMain,
-                        navigateOrReuse = navigateOrReuse,
-                        onDismissProfilePicker = onDismissProfilePicker,
-                        onBack = onBack,
-                        permissionViewModel = permissionViewModel,
-                        permissionApplicable = permissionApplicable,
-                        syncPlayViewModel = syncPlayViewModel,
-                    )
-                },
-        )
+        if (isOverlayLocked) {
+            TvAccountUnlockOverlay(
+                user = lockedActiveUser,
+                isDismissible = false,
+                onUnlocked = { unlockedId -> onActiveUserUnlocked(unlockedId) },
+                onAccountRemoved = {},
+                onSwitchProfile =
+                    if (canSwitchProfileFromLock) {
+                        {
+                            onRequestProfilePicker()
+                            navigate(UsersRoute(isStartupPicker = true))
+                        }
+                    } else null,
+            )
+        } else {
+            NavDisplay(
+                backStack = backStack,
+                onBack = onBack,
+                entryDecorators = entryDecorators,
+                entryProvider =
+                    entryProvider {
+                        tvEntries(
+                            inMainMode = setupComplete,
+                            navigate = navigate,
+                            navigateToMain = navigateToMain,
+                            navigateOrReuse = navigateOrReuse,
+                            onDismissProfilePicker = onDismissProfilePicker,
+                            onBack = onBack,
+                            permissionViewModel = permissionViewModel,
+                            permissionApplicable = permissionApplicable,
+                            syncPlayViewModel = syncPlayViewModel,
+                        )
+                    },
+            )
+        }
 
         AnimatedVisibility(
-            visible = isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen,
+            visible =
+                isScreensaverEnabled && isScreensaverVisible && !isPlayerScreen && !isOverlayLocked,
             enter = fadeIn(animationSpec = tween(600)),
             exit = fadeOut(animationSpec = tween(300)),
             modifier = Modifier.fillMaxSize().zIndex(999f),
@@ -457,6 +482,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
         SettingsScreen(
             navigateToUsers = dropUnlessResumed { navigate(UsersRoute(isStartupPicker = false)) },
             navigateToServers = dropUnlessResumed { navigate(ServersRoute) },
+            navigateToAccountSecurity = dropUnlessResumed { navigate(TvAccountSecurityRoute) },
             navigateToSubSettings =
                 resumedAction { indexes -> navigate(SettingsSubRoute(indexes = indexes)) },
         )
@@ -466,8 +492,14 @@ private fun EntryProviderScope<NavKey>.tvEntries(
             indexes = key.indexes,
             navigateToUsers = dropUnlessResumed { navigate(UsersRoute(isStartupPicker = false)) },
             navigateToServers = dropUnlessResumed { navigate(ServersRoute) },
+            navigateToAccountSecurity = dropUnlessResumed { navigate(TvAccountSecurityRoute) },
             navigateToSubSettings =
                 resumedAction { indexes -> navigate(SettingsSubRoute(indexes = indexes)) },
+        )
+    }
+    entry<TvAccountSecurityRoute> {
+        TvAccountSecurityScreen(
+            onAccountRemoved = dropUnlessResumed { onBack() },
         )
     }
 }

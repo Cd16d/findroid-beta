@@ -255,4 +255,5 @@
     <string name="settings_category_profiles">Profiles</string>
     <string name="pref_show_profile_picker">Ask who\'s watching on startup</string>
     <string name="pref_show_profile_picker_summary">Choose a profile when opening the app or switching servers if multiple accounts are saved</string>
+    <string name="settings_category_account_security">Account security</string>
 </resources>

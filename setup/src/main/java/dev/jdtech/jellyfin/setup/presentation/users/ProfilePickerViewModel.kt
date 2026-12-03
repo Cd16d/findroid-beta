@@ -9,6 +9,7 @@ import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageModel
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import java.util.UUID
@@ -50,6 +51,8 @@ sealed interface ProfilePickerEvent {
     data object NavigateToHome : ProfilePickerEvent
 
     data class NavigateToLogin(val serverId: String) : ProfilePickerEvent
+
+    data class RequireUnlock(val user: User) : ProfilePickerEvent
 }
 
 @HiltViewModel
@@ -61,6 +64,7 @@ constructor(
     private val setupRepository: SetupRepository,
     private val appPreferences: AppPreferences,
     private val userAvatarStore: UserAvatarStore,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ProfilePickerState())
     val state = _state.asStateFlow()
@@ -97,7 +101,7 @@ constructor(
             ProfilePickerUser(
                 user = user,
                 avatarModel = avatarModel,
-                isLocked = false,
+                isLocked = user.isLocked,
                 isCurrentUser = user.id == server.currentUserId,
             )
         }
@@ -124,6 +128,23 @@ constructor(
 
     fun selectUser(userId: UUID) {
         viewModelScope.launch {
+            val user = database.getUser(userId)
+            if (user != null && user.isLocked) {
+                eventsChannel.send(ProfilePickerEvent.RequireUnlock(user))
+                return@launch
+            }
+            if (setupRepository.setCurrentUser(userId)) {
+                accountSecurityManager.markUnlocked(userId)
+                eventsChannel.send(ProfilePickerEvent.NavigateToHome)
+            } else {
+                loadInternal()
+            }
+        }
+    }
+
+    fun confirmUserUnlocked(userId: UUID) {
+        viewModelScope.launch {
+            accountSecurityManager.markUnlocked(userId)
             if (setupRepository.setCurrentUser(userId)) {
                 eventsChannel.send(ProfilePickerEvent.NavigateToHome)
             } else {
@@ -147,7 +168,11 @@ constructor(
                         eventsChannel.send(ProfilePickerEvent.NavigateToLogin(serverId))
                     }
                     users.size == 1 -> {
-                        if (setupRepository.setCurrentUser(users.first().id)) {
+                        val singleUser = users.first()
+                        if (singleUser.isLocked) {
+                            eventsChannel.send(ProfilePickerEvent.RequireUnlock(singleUser))
+                        } else if (setupRepository.setCurrentUser(singleUser.id)) {
+                            accountSecurityManager.markUnlocked(singleUser.id)
                             eventsChannel.send(ProfilePickerEvent.NavigateToHome)
                         } else {
                             loadInternal()

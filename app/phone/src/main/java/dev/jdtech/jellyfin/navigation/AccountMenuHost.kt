@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.zIndex
 import dev.jdtech.jellyfin.AboutRoute
+import dev.jdtech.jellyfin.AccountManagementRoute
 import dev.jdtech.jellyfin.LoginRoute
 import dev.jdtech.jellyfin.Navigator
 import dev.jdtech.jellyfin.SettingsRoute
@@ -41,6 +42,10 @@ fun AccountMenuHost(
         },
         onNavigateToAbout = {
             navigator.navigate(AboutRoute)
+            onCloseMenu()
+        },
+        onManageAccount = { userId ->
+            navigator.navigate(AccountManagementRoute(userId = userId))
             onCloseMenu()
         },
         onAddUser = {

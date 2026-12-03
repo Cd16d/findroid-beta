@@ -85,6 +85,7 @@ import dev.jdtech.jellyfin.presentation.account.components.AccountMenuItemsList
 import dev.jdtech.jellyfin.presentation.account.components.AccountMenuOfflineBadge
 import dev.jdtech.jellyfin.presentation.account.components.AccountMenuProfileSection
 import dev.jdtech.jellyfin.presentation.account.components.QuickConnectBottomSheet
+import dev.jdtech.jellyfin.presentation.account.security.AccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
@@ -97,6 +98,7 @@ fun AccountMenuWrapper(
     onCloseMenu: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToAbout: () -> Unit,
+    onManageAccount: (String) -> Unit,
     onAddUser: () -> Unit,
     onManageAccounts: () -> Unit,
     onSwitchUser: () -> Unit,
@@ -108,6 +110,7 @@ fun AccountMenuWrapper(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     var showQuickConnect by remember { mutableStateOf(false) }
+    var pendingUnlockUser by remember { mutableStateOf<User?>(null) }
 
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -164,6 +167,22 @@ fun AccountMenuWrapper(
                 if (state.quickConnectSuccess == false) stringResource(CoreR.string.invalid_code)
                 else null,
             isSuccess = state.quickConnectSuccess == true,
+        )
+    }
+
+    pendingUnlockUser?.let { targetUser ->
+        AccountUnlockOverlay(
+            user = targetUser,
+            isDismissible = true,
+            onUnlocked = {
+                pendingUnlockUser = null
+                viewModel.onAction(AccountAction.SwitchUser(targetUser.id))
+            },
+            onAccountRemoved = {
+                pendingUnlockUser = null
+                viewModel.loadData()
+            },
+            onDismiss = { pendingUnlockUser = null },
         )
     }
 
@@ -233,10 +252,17 @@ fun AccountMenuWrapper(
                         onOpenQuickConnect = { showQuickConnect = true },
                         onNavigateToSettings = { onNavigateToSettings() },
                         onNavigateToAbout = { onNavigateToAbout() },
+                        onManageAccount = {
+                            state.user?.id?.let { userId -> onManageAccount(userId.toString()) }
+                        },
                         onAddUser = onAddUser,
                         onManageAccounts = onManageAccounts,
                         onSwitchUser = { user ->
-                            viewModel.onAction(AccountAction.SwitchUser(user.id))
+                            if (user.isLocked) {
+                                pendingUnlockUser = user
+                            } else {
+                                viewModel.onAction(AccountAction.SwitchUser(user.id))
+                            }
                         },
                         showSyncPlay = syncPlayState.canJoinGroup,
                         syncPlaySummary = syncPlaySummary,
@@ -291,6 +317,7 @@ fun AccountMenuContent(
     onOpenQuickConnect: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToAbout: () -> Unit,
+    onManageAccount: () -> Unit,
     onAddUser: () -> Unit,
     onManageAccounts: () -> Unit,
     onSwitchUser: (User) -> Unit,
@@ -340,6 +367,7 @@ fun AccountMenuContent(
                     AccountMenuProfileSection(
                         userName = userName,
                         userImageUrl = userImageUrl,
+                        onManageAccount = onManageAccount,
                         modifier = Modifier.padding(top = 16.dp),
                     )
                     AccountMenuFooter()
@@ -388,6 +416,7 @@ fun AccountMenuContent(
                 AccountMenuProfileSection(
                     userName = userName,
                     userImageUrl = userImageUrl,
+                    onManageAccount = onManageAccount,
                 )
 
                 Spacer(modifier = Modifier.height(32.dp))
@@ -574,6 +603,7 @@ fun AccountMenuContentExpandedPreview() {
                         onOpenQuickConnect = {},
                         onNavigateToSettings = {},
                         onNavigateToAbout = {},
+                        onManageAccount = {},
                         onAddUser = {},
                         onManageAccounts = {},
                         onSwitchUser = {},
@@ -605,6 +635,7 @@ fun AccountMenuContentPreview() {
                     onOpenQuickConnect = {},
                     onNavigateToSettings = {},
                     onNavigateToAbout = {},
+                    onManageAccount = {},
                     onAddUser = {},
                     onManageAccounts = {},
                     onSwitchUser = {},
@@ -636,6 +667,7 @@ fun AccountMenuContentDarkPreview() {
                     onOpenQuickConnect = {},
                     onNavigateToSettings = {},
                     onNavigateToAbout = {},
+                    onManageAccount = {},
                     onAddUser = {},
                     onManageAccounts = {},
                     onSwitchUser = {},
@@ -667,6 +699,7 @@ fun AccountMenuContentOfflinePreview() {
                     onOpenQuickConnect = {},
                     onNavigateToSettings = {},
                     onNavigateToAbout = {},
+                    onManageAccount = {},
                     onAddUser = {},
                     onManageAccounts = {},
                     onSwitchUser = {},

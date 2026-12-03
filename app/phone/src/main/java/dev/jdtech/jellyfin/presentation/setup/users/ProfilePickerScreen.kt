@@ -54,6 +54,7 @@ import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.presentation.account.security.AccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
@@ -76,6 +77,7 @@ fun ProfilePickerScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
+    var pendingUnlockUser by remember { mutableStateOf<User?>(null) }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -91,6 +93,7 @@ fun ProfilePickerScreen(
         when (event) {
             is ProfilePickerEvent.NavigateToHome -> onProfileSelected()
             is ProfilePickerEvent.NavigateToLogin -> onNavigateToLogin()
+            is ProfilePickerEvent.RequireUnlock -> pendingUnlockUser = event.user
         }
     }
 
@@ -100,6 +103,22 @@ fun ProfilePickerScreen(
         onManageClick = onManageClick,
         onSwitchServer = viewModel::switchServer,
     )
+
+    pendingUnlockUser?.let { targetUser ->
+        AccountUnlockOverlay(
+            user = targetUser,
+            isDismissible = true,
+            onUnlocked = {
+                pendingUnlockUser = null
+                viewModel.confirmUserUnlocked(targetUser.id)
+            },
+            onAccountRemoved = {
+                pendingUnlockUser = null
+                viewModel.load()
+            },
+            onDismiss = { pendingUnlockUser = null },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

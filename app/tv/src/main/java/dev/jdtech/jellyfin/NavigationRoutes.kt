@@ -38,3 +38,5 @@ data class LibraryRoute(
 @Serializable data object SettingsRoute : NavKey
 
 @Serializable data class SettingsSubRoute(val indexes: List<Int>) : NavKey
+
+@Serializable data object TvAccountSecurityRoute : NavKey

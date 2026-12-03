@@ -5,6 +5,8 @@ import android.content.Intent
 sealed interface SettingsEvent {
     data object NavigateToUsers : SettingsEvent
 
+    data object NavigateToAccountSecurity : SettingsEvent
+
     data object NavigateToServers : SettingsEvent
 
     data object NavigateToAbout : SettingsEvent

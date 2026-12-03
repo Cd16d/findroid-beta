@@ -42,6 +42,39 @@ interface ServerDatabaseDao {
 
     @Query("SELECT * FROM users WHERE id = :id") suspend fun getUser(id: UUID): User?
 
+    @Query("SELECT * FROM users WHERE id = :id") fun observeUser(id: UUID): Flow<User?>
+
+    @Query(
+        "UPDATE users SET name = :name, primaryImageTag = :primaryImageTag WHERE id = :userId",
+    )
+    suspend fun updateUserProfile(userId: UUID, name: String, primaryImageTag: String?)
+
+    @Query("UPDATE users SET accessToken = :accessToken WHERE id = :userId")
+    suspend fun updateUserAccessToken(userId: UUID, accessToken: String)
+
+    @Query(
+        "UPDATE users SET lockType = :lockType, lockHash = :lockHash, lockSalt = :lockSalt, biometricEnabled = :biometricEnabled, lockTimeout = :lockTimeout, failedUnlockAttempts = 0, lockoutUntilEpochMs = 0 WHERE id = :userId",
+    )
+    suspend fun updateUserSecurity(
+        userId: UUID,
+        lockType: String,
+        lockHash: String?,
+        lockSalt: String?,
+        biometricEnabled: Boolean,
+        lockTimeout: String,
+    )
+
+    @Query("UPDATE users SET biometricEnabled = :biometricEnabled WHERE id = :userId")
+    suspend fun updateUserBiometric(userId: UUID, biometricEnabled: Boolean)
+
+    @Query("UPDATE users SET lockTimeout = :lockTimeout WHERE id = :userId")
+    suspend fun updateUserLockTimeout(userId: UUID, lockTimeout: String)
+
+    @Query(
+        "UPDATE users SET failedUnlockAttempts = :failedAttempts, lockoutUntilEpochMs = :lockoutUntilEpochMs WHERE id = :userId",
+    )
+    suspend fun updateUserLockout(userId: UUID, failedAttempts: Int, lockoutUntilEpochMs: Long)
+
     @Transaction
     @Query("SELECT * FROM servers WHERE id = :id")
     suspend fun getServerWithAddresses(id: String): ServerWithAddresses

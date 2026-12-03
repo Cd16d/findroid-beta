@@ -11,6 +11,7 @@ import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.getProfileImageModel
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.repository.JellyfinRepository
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
 import java.util.UUID
@@ -36,6 +37,7 @@ constructor(
     private val userAvatarStore: UserAvatarStore,
     private val homeCacheStore: HomeCacheStore,
     private val serverConnectionManager: ServerConnectionManager,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AccountState())
@@ -95,6 +97,7 @@ constructor(
                 homeCacheStore.setActiveKey(serverId, userId)
             }
             repository.setCurrentUser(userId)
+            accountSecurityManager.markUnlocked(userId)
             val baseUrl = repository.getBaseUrl()
             val imageTag = repository.refreshUser(userId)
             val updatedUser = database.getUser(userId)

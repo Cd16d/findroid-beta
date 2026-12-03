@@ -8,7 +8,9 @@ import dev.jdtech.jellyfin.models.Server
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -33,6 +36,7 @@ constructor(
     private val appPreferences: AppPreferences,
     private val database: ServerDatabaseDao,
     private val serverConnectionManager: ServerConnectionManager,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
@@ -61,6 +65,10 @@ constructor(
     fun requestProfilePicker(serverId: String? = null) {
         pendingPickerServerId = serverId ?: appPreferences.getValue(appPreferences.currentServer)
         _showProfilePicker.value = true
+    }
+
+    fun unlockActiveUser(userId: UUID) {
+        accountSecurityManager.markUnlocked(userId)
     }
 
     /**
@@ -118,8 +126,10 @@ constructor(
                                 SetupFlags(
                                     serverId = null,
                                     hasServers = serverCount > 0,
+                                    serversCount = serverCount,
                                     hasCurrentServer = false,
                                     hasCurrentUser = false,
+                                    currentUserId = null,
                                     savedUsersCount = 0,
                                 )
                             }
@@ -133,8 +143,10 @@ constructor(
                                 SetupFlags(
                                     serverId = serverId,
                                     hasServers = serverCount > 0,
+                                    serversCount = serverCount,
                                     hasCurrentServer = server != null,
                                     hasCurrentUser = currentUserId != null,
+                                    currentUserId = currentUserId,
                                     savedUsersCount = savedUsersCount,
                                 )
                             }
@@ -178,12 +190,46 @@ constructor(
                         }
                     }
 
+            val activeUserFlow =
+                setupFlags
+                    .map { it.currentUserId }
+                    .distinctUntilChanged()
+                    .flatMapLatest { userId ->
+                        if (userId == null) flowOf(null) else database.observeUser(userId)
+                    }
+                    .onEach { accountSecurityManager.setActiveUserSnapshot(it) }
+
             combine(
                     setupFlags,
+                    activeUserFlow,
+                    accountSecurityManager.unlockedUserId,
                     appPreferences.observe(appPreferences.dynamicColors),
-                    serverConnectionManager.state.map { it.isOffline }.distinctUntilChanged(),
-                    _showProfilePicker,
-                ) { flags, dynamicColors, offlineMode, showProfilePicker ->
+                    combine(
+                        serverConnectionManager.state.map { it.isOffline }.distinctUntilChanged(),
+                        _showProfilePicker,
+                    ) { offline, showPicker ->
+                        offline to showPicker
+                    },
+                ) {
+                    flags,
+                    activeUser,
+                    unlockedUserId,
+                    dynamicColors,
+                    (offlineMode, showProfilePicker) ->
+                    val setupComplete =
+                        flags.hasServers && flags.hasCurrentServer && flags.hasCurrentUser
+                    val lockedActiveUser =
+                        if (
+                            setupComplete &&
+                                !showProfilePicker &&
+                                activeUser != null &&
+                                activeUser.isLocked &&
+                                unlockedUserId != activeUser.id
+                        ) {
+                            activeUser
+                        } else {
+                            null
+                        }
                     MainState(
                         isLoading = false,
                         isDynamicColors = dynamicColors,
@@ -192,6 +238,9 @@ constructor(
                         hasCurrentUser = flags.hasCurrentUser,
                         isOfflineMode = offlineMode,
                         showProfilePicker = showProfilePicker,
+                        lockedActiveUser = lockedActiveUser,
+                        canSwitchProfileFromLock =
+                            flags.savedUsersCount > 1 || flags.serversCount > 1,
                     )
                 }
                 .collect { mainState -> _state.emit(mainState) }
@@ -201,8 +250,10 @@ constructor(
     private data class SetupFlags(
         val serverId: String?,
         val hasServers: Boolean,
+        val serversCount: Int,
         val hasCurrentServer: Boolean,
         val hasCurrentUser: Boolean,
+        val currentUserId: UUID?,
         val savedUsersCount: Int,
     )
 }
@@ -215,4 +266,6 @@ data class MainState(
     val hasCurrentUser: Boolean = false,
     val isOfflineMode: Boolean = false,
     val showProfilePicker: Boolean = false,
+    val lockedActiveUser: User? = null,
+    val canSwitchProfileFromLock: Boolean = false,
 )

@@ -64,6 +64,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.navigation.AccountMenuHost
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
@@ -75,6 +76,8 @@ import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveDefaultSyncPlayGroupName
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
+import dev.jdtech.jellyfin.presentation.account.AccountManagementScreen
+import dev.jdtech.jellyfin.presentation.account.security.AccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.cast.CastNavigationHost
 import dev.jdtech.jellyfin.presentation.download.DownloadsScreen
 import dev.jdtech.jellyfin.presentation.download.ShowDownloadsScreen
@@ -155,6 +158,9 @@ fun NavigationRoot(
     hasCurrentServer: Boolean,
     hasCurrentUser: Boolean,
     showProfilePicker: Boolean = false,
+    lockedActiveUser: User? = null,
+    canSwitchProfileFromLock: Boolean = false,
+    onActiveUserUnlocked: (UUID) -> Unit = {},
     onDismissProfilePicker: () -> Unit = {},
     onRequestProfilePicker: () -> Unit = {},
 ) {
@@ -245,6 +251,14 @@ fun NavigationRoot(
                     onDismissProfilePicker()
                 },
             )
+        } else if (lockedActiveUser != null) {
+            AccountUnlockOverlay(
+                user = lockedActiveUser,
+                isDismissible = false,
+                onUnlocked = { unlockedId -> onActiveUserUnlocked(unlockedId) },
+                onAccountRemoved = {},
+                onSwitchProfile = if (canSwitchProfileFromLock) onRequestProfilePicker else null,
+            )
         } else {
             MainNavigation(
                 navigationState = navigationState,
@@ -312,6 +326,16 @@ private fun ProfilePickerNavigation(
                 onAddUserClick = dropUnlessResumed { backStack.add(LoginRoute()) },
                 onPublicUserClick =
                     resumedAction { username -> backStack.add(LoginRoute(username = username)) },
+                onManageUserClick =
+                    resumedAction { userId ->
+                        backStack.add(AccountManagementRoute(userId = userId.toString()))
+                    },
+                navigateBack = dropUnlessResumed { goBack() },
+            )
+        }
+        entry<AccountManagementRoute> { key ->
+            AccountManagementScreen(
+                userId = UUID.fromString(key.userId),
                 navigateBack = dropUnlessResumed { goBack() },
             )
         }
@@ -869,6 +893,16 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             onAddUserClick = dropUnlessResumed { navigator.navigate(LoginRoute()) },
             onPublicUserClick =
                 resumedAction { username -> navigator.navigate(LoginRoute(username = username)) },
+            onManageUserClick =
+                resumedAction { userId ->
+                    navigator.navigate(AccountManagementRoute(userId = userId.toString()))
+                },
+            navigateBack = dropUnlessResumed { navigator.goBack() },
+        )
+    }
+    entry<AccountManagementRoute> { key ->
+        AccountManagementScreen(
+            userId = UUID.fromString(key.userId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
         )
     }
@@ -932,6 +966,7 @@ private fun isExcludedFromNavigation(route: NavKey?): Boolean =
         is SettingsServersRoute,
         is SettingsServerNetworkRoute,
         is SettingsUsersRoute,
+        is AccountManagementRoute,
         is AboutRoute,
         is DeviceRoute,
         is SmartDownloadsRoute,

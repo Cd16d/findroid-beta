@@ -69,3 +69,5 @@ data class CollectionRoute(val collectionId: String, val collectionName: String)
 @Serializable data class SettingsServerNetworkRoute(val serverId: String) : NavKey
 
 @Serializable data class SettingsUsersRoute(val serverId: String? = null) : NavKey
+
+@Serializable data class AccountManagementRoute(val userId: String) : NavKey

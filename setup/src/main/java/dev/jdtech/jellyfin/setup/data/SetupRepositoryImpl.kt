@@ -14,6 +14,7 @@ import dev.jdtech.jellyfin.models.ServerWithAddresses
 import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
@@ -38,6 +39,7 @@ class SetupRepositoryImpl(
     private val userAvatarStore: UserAvatarStore,
     private val homeCacheStore: HomeCacheStore,
     private val serverConnectionManager: ServerConnectionManager,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : SetupRepository {
     override fun discoverServers(): Flow<ServerDiscoveryInfo> {
         return jellyfinApi.jellyfin.discovery.discoverLocalServers()
@@ -262,13 +264,25 @@ class SetupRepositoryImpl(
     }
 
     private suspend fun saveAuthenticationResult(authenticationResult: AuthenticationResult) {
+        val authUserId = authenticationResult.user!!.id
+        val existing = database.getUser(authUserId)
         val user =
             User(
-                id = authenticationResult.user!!.id,
+                id = authUserId,
                 name = authenticationResult.user!!.name!!,
                 serverId = authenticationResult.serverId!!,
                 accessToken = authenticationResult.accessToken!!,
                 primaryImageTag = authenticationResult.user?.primaryImageTag,
+                lockType =
+                    existing?.lockType ?: dev.jdtech.jellyfin.models.AccountLockType.NONE.name,
+                lockHash = existing?.lockHash,
+                lockSalt = existing?.lockSalt,
+                biometricEnabled = existing?.biometricEnabled ?: false,
+                lockTimeout =
+                    existing?.lockTimeout
+                        ?: dev.jdtech.jellyfin.models.AccountLockTimeout.IMMEDIATE.name,
+                failedUnlockAttempts = existing?.failedUnlockAttempts ?: 0,
+                lockoutUntilEpochMs = existing?.lockoutUntilEpochMs ?: 0L,
             )
 
         val isSwitchingUser = jellyfinApi.userId != null && jellyfinApi.userId != user.id
@@ -278,6 +292,7 @@ class SetupRepositoryImpl(
 
         database.insertUser(user)
         database.updateServerCurrentUser(authenticationResult.serverId!!, user.id)
+        accountSecurityManager.markUnlocked(user.id)
 
         jellyfinApi.apply {
             api.update(accessToken = authenticationResult.accessToken)
@@ -322,6 +337,7 @@ class SetupRepositoryImpl(
 
     override suspend fun deleteUser(userId: UUID) {
         database.deleteUserAndClearServer(userId)
+        userAvatarStore.clearUserAvatar(userId)
         if (jellyfinApi.userId == userId) {
             jellyfinApi.apply {
                 api.update(accessToken = null)

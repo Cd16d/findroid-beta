@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.getProfileImageModel
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import java.util.UUID
@@ -26,8 +28,10 @@ class UsersViewModel
 constructor(
     @ApplicationContext private val context: Context,
     private val repository: SetupRepository,
+    private val database: ServerDatabaseDao,
     private val userAvatarStore: UserAvatarStore,
     private val appPreferences: AppPreferences,
+    private val accountSecurityManager: AccountSecurityManager,
 ) : ViewModel() {
     private val _state = MutableStateFlow(UsersState())
     val state = _state.asStateFlow()
@@ -117,6 +121,23 @@ constructor(
 
     private fun loginAsUser(userId: UUID) {
         viewModelScope.launch {
+            val user = database.getUser(userId)
+            if (user != null && user.isLocked) {
+                eventsChannel.send(UsersEvent.RequireUnlock(user))
+                return@launch
+            }
+            if (repository.setCurrentUser(userId)) {
+                accountSecurityManager.markUnlocked(userId)
+                eventsChannel.send(UsersEvent.NavigateToHome)
+            } else {
+                loadUsers(lastIncludePublicUsers)
+            }
+        }
+    }
+
+    fun confirmUserUnlocked(userId: UUID) {
+        viewModelScope.launch {
+            accountSecurityManager.markUnlocked(userId)
             if (repository.setCurrentUser(userId)) {
                 eventsChannel.send(UsersEvent.NavigateToHome)
             } else {
