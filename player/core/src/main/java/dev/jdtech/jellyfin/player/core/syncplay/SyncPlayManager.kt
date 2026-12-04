@@ -49,6 +49,7 @@ import org.jellyfin.sdk.model.api.IgnoreWaitRequestDto
 import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.NewGroupRequestDto
 import org.jellyfin.sdk.model.api.NextItemRequestDto
+import org.jellyfin.sdk.model.api.PingRequestDto
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.PlayRequestDto
 import org.jellyfin.sdk.model.api.PlaybackRequestType
@@ -189,6 +190,8 @@ constructor(
     @Volatile private var pendingPlayQueueUpdate: PlayQueueUpdate? = null
     @Volatile private var lastNotInGroupRecoveryElapsedMs: Long = 0L
     @Volatile private var lastRecoverySucceededAtElapsedMs: Long = 0L
+    @Volatile private var lastMissingQueueResyncElapsedMs: Long = 0L
+    @Volatile private var lastMembershipProbeElapsedMs: Long = 0L
     @Volatile private var isRecoveryInFlight: Boolean = false
     @Volatile private var recoveryRetryAttempt: Int = 0
     @Volatile private var participantEventVersion: Long = 0L
@@ -356,10 +359,14 @@ constructor(
     /** Ensures the persistent WebSocket and any active SyncPlay room recover when foregrounded. */
     fun onAppForegrounded() {
         if (serverConnectionManager.state.value.isOffline || !hasValidCredentials()) return
-        if (jellyfinApi.webSocket.state.value !is JellyfinWebSocketState.Connected) {
+        if (
+            jellyfinApi.webSocket.state.value !is JellyfinWebSocketState.Connected ||
+                jellyfinApi.webSocket.isKeepAliveOverdue()
+        ) {
             jellyfinApi.webSocket.reconnectNow("app_foregrounded")
         } else {
             jellyfinApi.webSocket.ensureStarted()
+            jellyfinApi.webSocket.sendKeepAliveNow()
             val groupId = desiredGroupId
             if (groupId != null) {
                 val needsRecovery =
@@ -370,7 +377,7 @@ constructor(
                         recoveryRetryAttempt = 0
                         recoverActiveSession(groupId, notifyOnSuccess = false)
                     } else {
-                        refreshActiveGroup()
+                        refreshActiveGroup(probeMembership = true)
                     }
                 }
             }
@@ -684,7 +691,7 @@ constructor(
     }
 
     /** Refreshes the active group's snapshot (e.g. participant roster) from the server. */
-    suspend fun refreshActiveGroup() {
+    suspend fun refreshActiveGroup(probeMembership: Boolean = true) {
         val groupId = _state.value.activeGroup?.groupId ?: return
         if (serverConnectionManager.state.value.isOffline) return
         try {
@@ -723,6 +730,11 @@ constructor(
                 )
             }
             triggerAdminAvatarResolutionIfNeeded()
+            if (syncedGroup.state != GroupStateType.IDLE && _state.value.activeGroupMedia == null) {
+                resyncMissingPlayQueueIfNeeded(groupId)
+            } else if (probeMembership) {
+                probeGroupMembership(groupId)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -745,6 +757,9 @@ constructor(
                 _state.update { it.copy(isBusy = true, errorMessage = null) }
                 try {
                     ensureCapabilitiesPosted()
+                    if (jellyfinApi.webSocket.isKeepAliveOverdue()) {
+                        jellyfinApi.webSocket.reconnectNow("stale_socket_before_group_action")
+                    }
                     val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
                     if (!connected) {
                         throw IOException(
@@ -812,6 +827,9 @@ constructor(
                 _state.update { it.copy(isBusy = true, errorMessage = null) }
                 try {
                     ensureCapabilitiesPosted()
+                    if (jellyfinApi.webSocket.isKeepAliveOverdue()) {
+                        jellyfinApi.webSocket.reconnectNow("stale_socket_before_group_action")
+                    }
                     val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
                     if (!connected) {
                         throw IOException(
@@ -856,6 +874,10 @@ constructor(
                             timeSync.start(reportPingToServer = true)
                         }
                         syncEffectiveIgnoreWaitAsync()
+                        // REST join succeeded but no WebSocket GroupJoined frame arrived in time;
+                        // recycle the socket so recovery re-subscribes to live group and PlayQueue
+                        // updates.
+                        jellyfinApi.webSocket.reconnectNow("join_ws_timeout")
                     } else {
                         _state.update { it.copy(isBusy = false) }
                     }
@@ -1246,6 +1268,9 @@ constructor(
                     ),
             )
         }
+        if (_state.value.activeGroupMedia == null) {
+            resyncMissingPlayQueueIfNeeded(activeGroupId)
+        }
 
         _commands.tryEmit(SyncPlayCommandEnvelope(command = command))
 
@@ -1364,7 +1389,7 @@ constructor(
                 }
                 timeSync.triggerFastResync()
                 lastSentServerIgnoreWait = null
-                syncEffectiveIgnoreWaitAsync()
+                syncEffectiveIgnoreWaitNow()
                 triggerAdminAvatarResolutionIfNeeded()
                 if (notifyOnSuccess) {
                     _notifications.tryEmit(SyncPlayNotification.Reconnected)
@@ -1500,7 +1525,7 @@ constructor(
                 if (updatedGroup != null && updatedGroup.groupId == update.groupId) {
                     _notifications.tryEmit(SyncPlayNotification.UserJoined(update.data))
                     triggerAdminAvatarResolutionIfNeeded()
-                    appScope.launch { refreshActiveGroup() }
+                    appScope.launch { refreshActiveGroup(probeMembership = false) }
                 }
             }
             is SyncPlayUserLeftUpdate -> {
@@ -1532,7 +1557,7 @@ constructor(
                 val updatedGroup = updatedState.activeGroup
                 if (updatedGroup != null && updatedGroup.groupId == update.groupId) {
                     _notifications.tryEmit(SyncPlayNotification.UserLeft(update.data))
-                    appScope.launch { refreshActiveGroup() }
+                    appScope.launch { refreshActiveGroup(probeMembership = false) }
                 }
             }
             is SyncPlayStateUpdate -> {
@@ -1591,6 +1616,12 @@ constructor(
                         activeGroupMedia = updatedMedia,
                     )
                 }
+                if (
+                    update.data.state != GroupStateType.IDLE &&
+                        _state.value.activeGroupMedia == null
+                ) {
+                    resyncMissingPlayQueueIfNeeded(activeGroupId)
+                }
             }
             is SyncPlayPlayQueueUpdate -> {
                 val activeGroupId = _state.value.activeGroup?.groupId
@@ -1606,7 +1637,23 @@ constructor(
                 val updatedState = _state.updateAndGet { current ->
                     val group = current.activeGroup ?: return@updateAndGet current
                     if (group.groupId != update.groupId) return@updateAndGet current
+                    val resolvedGroupState =
+                        if (parsed.activeMedia != null && group.state == GroupStateType.IDLE) {
+                            if (queueUpdate.isPlaying) {
+                                GroupStateType.PLAYING
+                            } else {
+                                GroupStateType.WAITING
+                            }
+                        } else {
+                            group.state
+                        }
                     current.copy(
+                        activeGroup =
+                            if (resolvedGroupState != group.state) {
+                                group.copy(state = resolvedGroupState)
+                            } else {
+                                group
+                            },
                         queue = parsed.entries,
                         playingItemIndex = queueUpdate.playingItemIndex,
                         shuffleMode = queueUpdate.shuffleMode,
@@ -1615,6 +1662,12 @@ constructor(
                     )
                 }
                 if (updatedState.activeGroup?.groupId != update.groupId) return
+                if (
+                    parsed.activeMedia != null &&
+                        (lastGroupState == null || lastGroupState == GroupStateType.IDLE)
+                ) {
+                    lastGroupState = updatedState.activeGroup?.state
+                }
                 val activeMedia = parsed.activeMedia
                 if (
                     activeMedia != null &&
@@ -1783,6 +1836,8 @@ constructor(
         suppressNextUnpauseNotificationUntilMs = 0L
         lastNotInGroupRecoveryElapsedMs = 0L
         lastRecoverySucceededAtElapsedMs = 0L
+        lastMissingQueueResyncElapsedMs = 0L
+        lastMembershipProbeElapsedMs = 0L
     }
 
     private fun refreshTimingConfig() {
@@ -1839,6 +1894,81 @@ constructor(
 
     private fun syncEffectiveIgnoreWaitAsync() {
         appScope.launch { syncEffectiveIgnoreWaitNow() }
+    }
+
+    private fun resyncMissingPlayQueueIfNeeded(groupId: UUID) {
+        if (desiredGroupId != groupId || isRecoveryInFlight) return
+        if (serverConnectionManager.state.value.isOffline) return
+        val current = _state.value
+        val activeGroup = current.activeGroup ?: return
+        if (activeGroup.groupId != groupId) return
+        if (activeGroup.state == GroupStateType.IDLE || current.activeGroupMedia != null) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (
+            lastMissingQueueResyncElapsedMs > 0L &&
+                now - lastMissingQueueResyncElapsedMs < MISSING_QUEUE_RESYNC_COOLDOWN_MS
+        ) {
+            return
+        }
+        lastMissingQueueResyncElapsedMs = now
+
+        appScope.launch {
+            if (desiredGroupId != groupId || serverConnectionManager.state.value.isOffline) {
+                return@launch
+            }
+            try {
+                jellyfinApi.syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+                if (!isPlayerAttached || isAppBackgroundedFlag) {
+                    lastSentServerIgnoreWait = null
+                    syncEffectiveIgnoreWaitNow()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: InvalidStatusException) {
+                if (e.status == 404 || e.status == 400) {
+                    desiredGroupId = null
+                    resetLocalSession(notifyLeft = false)
+                    _notifications.tryEmit(SyncPlayNotification.GroupDoesNotExist)
+                } else {
+                    Timber.d(
+                        e,
+                        "Failed to resync missing SyncPlay play queue for group %s (HTTP %d)",
+                        groupId,
+                        e.status,
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.d(e, "Failed to resync missing SyncPlay play queue for group %s", groupId)
+            }
+        }
+    }
+
+    private fun probeGroupMembership(groupId: UUID) {
+        if (desiredGroupId != groupId || isRecoveryInFlight) return
+        if (serverConnectionManager.state.value.isOffline) return
+        val now = SystemClock.elapsedRealtime()
+        if (
+            lastMembershipProbeElapsedMs > 0L &&
+                now - lastMembershipProbeElapsedMs < MEMBERSHIP_PROBE_COOLDOWN_MS
+        ) {
+            return
+        }
+        lastMembershipProbeElapsedMs = now
+
+        appScope.launch {
+            if (desiredGroupId != groupId || serverConnectionManager.state.value.isOffline) {
+                return@launch
+            }
+            try {
+                val pingMs = (timeSync.telemetry.value.rttMs / 2L).coerceAtLeast(0L)
+                jellyfinApi.syncPlayApi.syncPlayPing(PingRequestDto(ping = pingMs))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.d(e, "Failed to probe SyncPlay membership for group %s", groupId)
+            }
+        }
     }
 
     private suspend inline fun executeSyncPlayRequest(
@@ -1924,6 +2054,8 @@ constructor(
         private const val COMMAND_PENDING_SAFETY_TIMEOUT_MS = 3_500L
         private const val NOT_IN_GROUP_RECOVERY_COOLDOWN_MS = 10_000L
         private const val POST_RECOVERY_NOT_IN_GROUP_GRACE_MS = 2_500L
+        private const val MISSING_QUEUE_RESYNC_COOLDOWN_MS = 5_000L
+        private const val MEMBERSHIP_PROBE_COOLDOWN_MS = 3_000L
         private const val MAX_REQUEST_ATTEMPTS = 3
         private val REQUEST_RETRY_BACKOFF_MS = longArrayOf(150L, 350L)
         private val RECOVERY_RETRY_BACKOFF_MS = longArrayOf(1_500L, 4_000L, 8_000L)

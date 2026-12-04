@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.api
 
+import android.os.SystemClock
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
@@ -86,6 +87,8 @@ class JellyfinWebSocket(
 
     @Volatile private var shouldBeConnected: Boolean = false
     @Volatile private var activeWebSocket: WebSocket? = null
+    @Volatile private var lastKeepAliveSentElapsedMs: Long = 0L
+    @Volatile private var keepAliveLostTimeoutMs: Long = DEFAULT_KEEP_ALIVE_LOST_TIMEOUT_MS
     private var reconnectAttempt: Int = 0
     private var reconnectJob: Job? = null
     private var keepAliveJob: Job? = null
@@ -165,12 +168,43 @@ class JellyfinWebSocket(
         } != null
     }
 
+    /**
+     * Returns `true` when the socket is marked connected but outbound keepalive heartbeats have
+     * fallen behind Jellyfin's lost-socket timeout (e.g. coroutine `delay()` frozen during Doze).
+     */
+    fun isKeepAliveOverdue(): Boolean {
+        if (_state.value !is JellyfinWebSocketState.Connected) return false
+        val lastSent = lastKeepAliveSentElapsedMs
+        if (lastSent <= 0L) return false
+        val thresholdMs =
+            (keepAliveLostTimeoutMs - KEEP_ALIVE_OVERDUE_MARGIN_MS).coerceAtLeast(
+                MIN_KEEP_ALIVE_OVERDUE_MS,
+            )
+        return (SystemClock.elapsedRealtime() - lastSent) >= thresholdMs
+    }
+
+    /**
+     * Sends an immediate keepalive frame on foreground resume, reconnecting if the socket is dead.
+     */
+    fun sendKeepAliveNow() {
+        if (_state.value !is JellyfinWebSocketState.Connected) return
+        val ws = activeWebSocket ?: return
+        val payload = ApiSerializer.encodeSocketMessage(InboundKeepAliveMessage())
+        if (ws.send(payload)) {
+            lastKeepAliveSentElapsedMs = SystemClock.elapsedRealtime()
+        } else {
+            Timber.d("JellyfinWebSocket immediate keepalive send returned false")
+            reconnectIfDesired("keepalive_send_failed")
+        }
+    }
+
     private fun closeActiveSocketLocked() {
         activeSocketId.incrementAndGet()
         openPromoteJob?.cancel()
         openPromoteJob = null
         keepAliveJob?.cancel()
         keepAliveJob = null
+        lastKeepAliveSentElapsedMs = 0L
         val previous = activeWebSocket
         activeWebSocket = null
         previous?.close(CLOSE_REASON_NORMAL, null)
@@ -237,7 +271,9 @@ class JellyfinWebSocket(
     }
 
     private fun resetKeepAlive(socketId: Long, lostTimeoutSeconds: Int) {
-        val intervalSeconds = (lostTimeoutSeconds.coerceAtLeast(10) / 2).toLong()
+        val clampedLostSeconds = lostTimeoutSeconds.coerceAtLeast(10)
+        keepAliveLostTimeoutMs = clampedLostSeconds * 1_000L
+        val intervalSeconds = (clampedLostSeconds / 2).toLong()
         scope.launch {
             lifecycleMutex.withLock {
                 if (socketId != activeSocketId.get()) return@withLock
@@ -247,8 +283,12 @@ class JellyfinWebSocket(
                         ApiSerializer.encodeSocketMessage(InboundKeepAliveMessage())
                     val initialWs = activeWebSocket
                     if (initialWs != null && socketId == activeSocketId.get()) {
-                        if (!initialWs.send(keepAlivePayload)) {
+                        if (initialWs.send(keepAlivePayload)) {
+                            lastKeepAliveSentElapsedMs = SystemClock.elapsedRealtime()
+                        } else {
                             Timber.d("JellyfinWebSocket initial keepalive send returned false")
+                            reconnectIfDesired("keepalive_send_failed")
+                            return@launch
                         }
                     }
                     while (isActive && socketId == activeSocketId.get()) {
@@ -256,8 +296,12 @@ class JellyfinWebSocket(
                         if (!isActive || socketId != activeSocketId.get()) break
                         val ws = activeWebSocket ?: break
                         val sent = ws.send(keepAlivePayload)
-                        if (!sent) {
+                        if (sent) {
+                            lastKeepAliveSentElapsedMs = SystemClock.elapsedRealtime()
+                        } else {
                             Timber.d("JellyfinWebSocket keepalive send returned false")
+                            reconnectIfDesired("keepalive_send_failed")
+                            break
                         }
                     }
                 }
@@ -286,6 +330,7 @@ class JellyfinWebSocket(
                 openPromoteJob = null
                 keepAliveJob?.cancel()
                 keepAliveJob = null
+                lastKeepAliveSentElapsedMs = 0L
                 activeWebSocket = null
                 _state.value = JellyfinWebSocketState.Disconnected(error)
                 if (shouldBeConnected) {
@@ -317,6 +362,7 @@ class JellyfinWebSocket(
             scope.launch {
                 lifecycleMutex.withLock {
                     if (socketId != activeSocketId.get()) return@withLock
+                    lastKeepAliveSentElapsedMs = SystemClock.elapsedRealtime()
                     openPromoteJob?.cancel()
                     openPromoteJob = scope.launch {
                         delay(OPEN_PROMOTE_FALLBACK_MS.milliseconds)
@@ -335,7 +381,7 @@ class JellyfinWebSocket(
                 try {
                     ApiSerializer.decodeSocketMessage(text)
                 } catch (e: Exception) {
-                    Timber.d(e, "Failed to decode WebSocket message")
+                    Timber.w(e, "Failed to decode WebSocket message")
                     return
                 }
             when (decoded) {
@@ -374,6 +420,9 @@ class JellyfinWebSocket(
         private const val PING_INTERVAL_SECONDS = 20L
         private const val OPEN_PROMOTE_FALLBACK_MS = 500L
         private const val DEFAULT_AWAIT_TIMEOUT_MS = 6_000L
+        private const val DEFAULT_KEEP_ALIVE_LOST_TIMEOUT_MS = 60_000L
+        private const val KEEP_ALIVE_OVERDUE_MARGIN_MS = 10_000L
+        private const val MIN_KEEP_ALIVE_OVERDUE_MS = 15_000L
         private val RECONNECT_BACKOFF_MS =
             longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
     }

@@ -17,6 +17,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,16 +33,21 @@ import org.jellyfin.sdk.api.operations.UserApi
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.GroupStateUpdate
 import org.jellyfin.sdk.model.api.IgnoreWaitRequestDto
+import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
+import org.jellyfin.sdk.model.api.PingRequestDto
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
+import org.jellyfin.sdk.model.api.PlaybackRequestType
 import org.jellyfin.sdk.model.api.SyncPlayGroupJoinedUpdate
 import org.jellyfin.sdk.model.api.SyncPlayGroupLeftUpdate
 import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
 import org.jellyfin.sdk.model.api.SyncPlayNotInGroupUpdate
 import org.jellyfin.sdk.model.api.SyncPlayPlayQueueUpdate
 import org.jellyfin.sdk.model.api.SyncPlayQueueItem
+import org.jellyfin.sdk.model.api.SyncPlayStateUpdate
 import org.jellyfin.sdk.model.api.SyncPlayUserJoinedUpdate
 import org.jellyfin.sdk.model.api.SyncPlayUserLeftUpdate
 import org.jellyfin.sdk.model.api.UserDto
@@ -152,6 +158,16 @@ class SyncPlayManagerTest {
                                     )
                                 },
                         )
+                    }
+                every { applyGroupStateToActiveMedia(any(), any(), any()) } answers
+                    {
+                        val groupState = firstArg<GroupStateType>()
+                        val currentMedia = secondArg<SyncPlayActiveGroupMedia?>()
+                        if (groupState == GroupStateType.IDLE) null else currentMedia
+                    }
+                every { applyCommandToActiveMedia(any(), any(), any()) } answers
+                    {
+                        secondArg<SyncPlayActiveGroupMedia?>()
                     }
             }
     }
@@ -1009,4 +1025,196 @@ class SyncPlayManagerTest {
 
         assertEquals(SyncPlayConnectionStatus.DISCONNECTED, manager.state.value.connectionStatus)
     }
+
+    @Test
+    fun `PlayQueueUpdate transitions IDLE group to WAITING so playback indicator activates immediately`() =
+        runTest {
+            val manager = createManager(this)
+            val groupId = UUID.randomUUID()
+            val itemId = UUID.randomUUID()
+            val playlistItemId = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.IDLE,
+                                    participants = listOf("Alice", "David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+            assertEquals(GroupStateType.IDLE, manager.state.value.activeGroup?.state)
+
+            val queueUpdate =
+                mockk<PlayQueueUpdate>(relaxed = true) {
+                    every { playlist } returns
+                        listOf(
+                            SyncPlayQueueItem(
+                                itemId = itemId,
+                                playlistItemId = playlistItemId,
+                            ),
+                        )
+                    every { playingItemIndex } returns 0
+                    every { startPositionTicks } returns 0L
+                    every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
+                    every { isPlaying } returns false
+                    every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+                }
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                ),
+            )
+            runCurrent()
+
+            assertEquals(GroupStateType.WAITING, manager.state.value.activeGroup?.state)
+            assertNotNull(manager.state.value.activeGroupMedia)
+            assertEquals(itemId, manager.state.value.activeMediaItemId)
+        }
+
+    @Test
+    fun `StateUpdate PLAYING without activeGroupMedia triggers throttled queue resync`() = runTest {
+        val manager = createManager(this)
+        val groupId = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = groupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = groupId,
+                                groupName = "Movie Night",
+                                state = GroupStateType.IDLE,
+                                participants = listOf("Alice", "David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        runCurrent()
+
+        val stateUpdate =
+            mockk<GroupStateUpdate>(relaxed = true) {
+                every { state } returns GroupStateType.PLAYING
+                every { reason } returns PlaybackRequestType.UNPAUSE
+            }
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data = SyncPlayStateUpdate(groupId = groupId, data = stateUpdate),
+            ),
+        )
+        runCurrent()
+
+        coVerify(exactly = 1) {
+            syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+        }
+
+        // Second StateUpdate within cooldown must not trigger duplicate resync request.
+        monoClockMs += 1_000L
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data = SyncPlayStateUpdate(groupId = groupId, data = stateUpdate),
+            ),
+        )
+        runCurrent()
+
+        coVerify(exactly = 1) {
+            syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+        }
+    }
+
+    @Test
+    fun `onAppForegrounded reconnects immediately when WebSocket keepalive is overdue`() = runTest {
+        val manager = createManager(this)
+        val groupId = UUID.randomUUID()
+
+        wsMessages.tryEmit(
+            SyncPlayGroupUpdateMessage(
+                messageId = UUID.randomUUID(),
+                data =
+                    SyncPlayGroupJoinedUpdate(
+                        groupId = groupId,
+                        data =
+                            GroupInfoDto(
+                                groupId = groupId,
+                                groupName = "Sleep Room",
+                                state = GroupStateType.IDLE,
+                                participants = listOf("David"),
+                                lastUpdatedAt = DateTime.now(),
+                            ),
+                    ),
+            ),
+        )
+        runCurrent()
+
+        every { webSocket.isKeepAliveOverdue() } returns true
+        manager.onAppForegrounded()
+        runCurrent()
+
+        verify(exactly = 1) { webSocket.reconnectNow("app_foregrounded") }
+    }
+
+    @Test
+    fun `refreshActiveGroup probes server membership via ping so same-account zombie session recovers on NotInGroup`() =
+        runTest {
+            val manager = createManager(this)
+            val groupId = UUID.randomUUID()
+            val groupSnapshot =
+                GroupInfoDto(
+                    groupId = groupId,
+                    groupName = "Shared Account Room",
+                    state = GroupStateType.IDLE,
+                    participants = listOf("David"),
+                    lastUpdatedAt = DateTime.now(),
+                )
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayGroupJoinedUpdate(groupId = groupId, data = groupSnapshot),
+                ),
+            )
+            runCurrent()
+
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+                mockk { every { content } returns groupSnapshot }
+
+            manager.refreshActiveGroup()
+            runCurrent()
+
+            coVerify(exactly = 1) { syncPlayApi.syncPlayPing(PingRequestDto(ping = 0L)) }
+            coVerify(exactly = 0) { syncPlayApi.syncPlayJoinGroup(any()) }
+
+            // Server detects orphaned session on ping and emits NotInGroup -> triggers recovery.
+            val notInGroup =
+                mockk<SyncPlayNotInGroupUpdate>(relaxed = true) {
+                    every { this@mockk.groupId } returns groupId
+                }
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = notInGroup,
+                ),
+            )
+            runCurrent()
+
+            coVerify(exactly = 1) {
+                syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+            }
+        }
 }
