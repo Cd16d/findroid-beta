@@ -56,13 +56,14 @@ constructor(
 ) {
     private data class TimeSample(
         val offsetMs: Double,
+        val monoOffsetMs: Double,
         val rttMs: Double,
     )
 
     private data class TimeAnchor(
-        val serverUtcMs: Double,
-        val elapsedRealtimeMs: Long,
+        val monoOffsetMs: Double,
         val rawOffsetMs: Double,
+        val rawRttMs: Double,
     )
 
     private val _telemetry = MutableStateFlow(SyncPlayTimeTelemetry())
@@ -97,15 +98,15 @@ constructor(
         }
     }
 
+    private fun elapsedRealtimeMsDouble(): Double = SystemClock.elapsedRealtimeNanos() / 1_000_000.0
+
     /**
      * Returns the pure estimated server UTC epoch milliseconds using `Double` precision (without
      * local [extraTimeOffsetMs] audio/display compensation).
      */
     fun nowServerUtcMsDouble(): Double {
         val current = anchor ?: return System.currentTimeMillis().toDouble()
-        val elapsedDelta =
-            (SystemClock.elapsedRealtime() - current.elapsedRealtimeMs).coerceAtLeast(0L).toDouble()
-        return current.serverUtcMs + elapsedDelta
+        return elapsedRealtimeMsDouble() + current.monoOffsetMs
     }
 
     /** Returns the pure estimated server UTC epoch milliseconds using the monotonic anchor. */
@@ -204,26 +205,31 @@ constructor(
         }
     }
 
-    /** Executes a single `GET /GetUtcTime` NTP probe and updates the filtered monotonic anchor. */
+    /**
+     * Executes a single `GET /GetUtcTime` NTP probe and updates the lowest-RTT monotonic anchor.
+     */
     suspend fun measureOnce(): Boolean {
         if (isStopped) {
             return false
         }
         val probeGeneration = generation.get()
         return try {
-            val t0Wall = System.currentTimeMillis().toDouble()
-            val t0Mono = SystemClock.elapsedRealtime()
-            val response = jellyfinApi.systemApi.getUtcTime().content
-            val t3Mono = SystemClock.elapsedRealtime()
+            val probe = jellyfinApi.probeUtcTime()
 
-            val clientElapsedMs = (t3Mono - t0Mono).coerceAtLeast(0L).toDouble()
+            val clientElapsedMs =
+                (probe.responseReceivedMonoMs - probe.requestSentMonoMs).coerceAtLeast(0.0)
+            val t0Wall = probe.requestSentWallMs
             val t3Wall = t0Wall + clientElapsedMs
-            val t1 = response.requestReceptionTime.toEpochMillisDoubleSystemDefault()
-            val t2 = response.responseTransmissionTime.toEpochMillisDoubleSystemDefault()
+            val t1 = probe.requestReceptionTimeUtcMs
+            val t2 = probe.responseTransmissionTimeUtcMs
 
-            val rttMs = ((t3Wall - t0Wall) - (t2 - t1)).coerceAtLeast(0.0)
+            val rttMs = (clientElapsedMs - (t2 - t1)).coerceAtLeast(0.0)
             val offsetMs = ((t1 - t0Wall) + (t2 - t3Wall)) / 2.0
+            val monoOffsetMs =
+                ((t1 - probe.requestSentMonoMs) + (t2 - probe.responseReceivedMonoMs)) / 2.0
 
+            val bestSample: TimeSample
+            val sampleCount: Int
             synchronized(sampleLock) {
                 if (isStopped || probeGeneration != generation.get()) {
                     return false
@@ -231,24 +237,41 @@ constructor(
                 if (samples.size >= MAX_HISTORY_SIZE) {
                     samples.removeFirst()
                 }
-                samples.addLast(TimeSample(offsetMs = offsetMs, rttMs = rttMs))
-                val (chosenOffsetMs, chosenRttMs) = selectFilteredSampleLocked()
+                samples.addLast(
+                    TimeSample(
+                        offsetMs = offsetMs,
+                        monoOffsetMs = monoOffsetMs,
+                        rttMs = rttMs,
+                    ),
+                )
+                // Match jellyfin-web's TimeSync.updateTimeOffset(): always select the minimum-RTT
+                // sample in the sliding window so congested downlink samples cannot bias offset.
+                bestSample = samples.minBy { it.rttMs }
+                sampleCount = samples.size
 
                 anchor =
                     TimeAnchor(
-                        serverUtcMs = t3Wall + chosenOffsetMs,
-                        elapsedRealtimeMs = t3Mono,
-                        rawOffsetMs = chosenOffsetMs,
+                        monoOffsetMs = bestSample.monoOffsetMs,
+                        rawOffsetMs = bestSample.offsetMs,
+                        rawRttMs = bestSample.rttMs,
                     )
 
                 _telemetry.update { current ->
                     current.copy(
-                        offsetMs = chosenOffsetMs + extraTimeOffsetMs.toDouble(),
-                        rttMs = chosenRttMs.roundToLong(),
+                        offsetMs = bestSample.offsetMs + extraTimeOffsetMs.toDouble(),
+                        rttMs = bestSample.rttMs.roundToLong(),
                         isCalibrated = true,
                     )
                 }
             }
+            Timber.d(
+                "SyncPlay time-sync probe rtt=%.2fms offset=%.2fms (best rtt=%.2fms offset=%.2fms samples=%d)",
+                rttMs,
+                offsetMs,
+                bestSample.rttMs,
+                bestSample.offsetMs,
+                sampleCount,
+            )
             true
         } catch (e: CancellationException) {
             throw e
@@ -273,10 +296,12 @@ constructor(
     }
 
     private suspend fun reportPing() {
-        val currentTelemetry = _telemetry.value
-        if (!currentTelemetry.isCalibrated) return
+        val currentAnchor = anchor
+        if (!_telemetry.value.isCalibrated || currentAnchor == null) return
         try {
-            jellyfinApi.syncPlayApi.syncPlayPing(PingRequestDto(ping = currentTelemetry.rttMs))
+            // Jellyfin Server and jellyfin-web expect one-way ping latency (round(RTT / 2)).
+            val oneWayPingMs = (currentAnchor.rawRttMs / 2.0).roundToLong()
+            jellyfinApi.syncPlayApi.syncPlayPing(PingRequestDto(ping = oneWayPingMs))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -284,48 +309,11 @@ constructor(
         }
     }
 
-    /**
-     * Retains the lowest-RTT samples (matching Jellyfin Web's lowest-delay selection) and rejects
-     * transient jitter spikes before computing the median offset and RTT.
-     */
-    private fun selectFilteredSampleLocked(): Pair<Double, Double> {
-        val bestByRtt = samples.sortedBy { it.rttMs }.take(BEST_SAMPLE_COUNT)
-        val minRtt = bestByRtt.first().rttMs
-        val maxAllowedRtt =
-            minOf(MAX_OUTLIER_RTT_MS.toDouble(), minRtt * 2.0 + OUTLIER_RTT_MARGIN_MS)
-        val kept = bestByRtt.filter { it.rttMs <= maxAllowedRtt }
-        return if (kept.size >= MIN_SAMPLES_FOR_MEDIAN) {
-            val sortedOffsets = kept.map { it.offsetMs }.sorted()
-            val sortedRtts = kept.map { it.rttMs }.sorted()
-            val mid = sortedOffsets.size / 2
-            val medianOffset =
-                if (sortedOffsets.size % 2 == 0) {
-                    (sortedOffsets[mid - 1] + sortedOffsets[mid]) / 2.0
-                } else {
-                    sortedOffsets[mid]
-                }
-            val medianRtt =
-                if (sortedRtts.size % 2 == 0) {
-                    (sortedRtts[mid - 1] + sortedRtts[mid]) / 2.0
-                } else {
-                    sortedRtts[mid]
-                }
-            medianOffset to medianRtt
-        } else {
-            val best = bestByRtt.first()
-            best.offsetMs to best.rttMs
-        }
-    }
-
     companion object {
-        private const val GREEDY_BURST_COUNT = 8
-        private const val GREEDY_BURST_INTERVAL_MS = 120L
+        private const val GREEDY_BURST_COUNT = 5
+        private const val GREEDY_BURST_INTERVAL_MS = 1_000L
         private const val STEADY_INTERVAL_MS = 60_000L
-        private const val MAX_HISTORY_SIZE = 12
-        private const val BEST_SAMPLE_COUNT = 8
-        private const val MIN_SAMPLES_FOR_MEDIAN = 3
-        private const val MAX_OUTLIER_RTT_MS = 1_500L
-        private const val OUTLIER_RTT_MARGIN_MS = 50L
+        private const val MAX_HISTORY_SIZE = 8
         private const val SERVER_PING_REPORT_INTERVAL_MS = 10_000L
         private const val INITIAL_CALIBRATION_TIMEOUT_MS = 2_500L
     }
