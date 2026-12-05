@@ -116,9 +116,22 @@ class JellyfinWebSocket(
 
     fun reconnectNow(reason: String = "manual") {
         shouldBeConnected = true
-        Timber.d("JellyfinWebSocket reconnectNow: %s", reason)
+        reconnectInternal(requireDesired = false, reason = reason)
+    }
+
+    fun reconnectIfDesired(reason: String = "manual") {
+        reconnectInternal(requireDesired = true, reason = reason)
+    }
+
+    private fun reconnectInternal(requireDesired: Boolean, reason: String) {
+        Timber.d(
+            "JellyfinWebSocket reconnect (%s): %s",
+            if (requireDesired) "ifDesired" else "now",
+            reason,
+        )
         scope.launch {
             lifecycleMutex.withLock {
+                if (requireDesired && !shouldBeConnected) return@withLock
                 reconnectJob?.cancel()
                 reconnectJob = null
                 reconnectAttempt = 0
@@ -126,20 +139,6 @@ class JellyfinWebSocket(
                 if (shouldBeConnected) {
                     openSocketLocked()
                 }
-            }
-        }
-    }
-
-    fun reconnectIfDesired(reason: String = "manual") {
-        Timber.d("JellyfinWebSocket reconnectIfDesired: %s", reason)
-        scope.launch {
-            lifecycleMutex.withLock {
-                if (!shouldBeConnected) return@withLock
-                reconnectJob?.cancel()
-                reconnectJob = null
-                reconnectAttempt = 0
-                closeActiveSocketLocked()
-                openSocketLocked()
             }
         }
     }

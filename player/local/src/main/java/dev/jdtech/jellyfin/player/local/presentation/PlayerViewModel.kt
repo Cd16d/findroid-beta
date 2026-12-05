@@ -2505,11 +2505,7 @@ constructor(
         val syncMethod =
             when (telemetry.correctionMode) {
                 SyncPlayCorrectionMode.SPEED_TO_SYNC ->
-                    String.format(
-                        Locale.US,
-                        "SpeedToSync (×%.2f)",
-                        telemetry.playbackSpeed,
-                    )
+                    "SpeedToSync (×${formatSyncPlaySpeed(telemetry.playbackSpeed)})"
 
                 SyncPlayCorrectionMode.SKIP_TO_SYNC -> "SkipToSync"
                 SyncPlayCorrectionMode.NONE -> application.getString(CoreR.string.none)
@@ -2523,6 +2519,11 @@ constructor(
                     syncMethod = syncMethod,
                 ),
         )
+    }
+
+    private fun formatSyncPlaySpeed(speed: Float): String {
+        val fixed = String.format(Locale.US, "%.3f", speed)
+        return if (fixed.endsWith("0")) fixed.dropLast(1) else fixed
     }
 
     private fun formatFileSize(sizeBytes: Long): String {

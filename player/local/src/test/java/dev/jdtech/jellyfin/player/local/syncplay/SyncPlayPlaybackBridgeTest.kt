@@ -564,4 +564,70 @@ class SyncPlayPlaybackBridgeTest {
         verify(exactly = 0) { player.seekTo(any<Long>()) }
         assertTrue(playerPlaying)
     }
+
+    @Test
+    fun `default 15ms SpeedToSync threshold converges below 5ms with fine speed adjustments`() =
+        runTest {
+            syncPlayState.value =
+                syncPlayState.value.copy(
+                    timingConfig = SyncPlayTimingConfig(),
+                )
+            val bridge =
+                SyncPlayPlaybackBridge(
+                    player = player,
+                    syncPlayManager = syncPlayManager,
+                    timeSync = timeSync,
+                    scope = backgroundScope,
+                    callbacks = callbacks,
+                )
+            bridge.start()
+            runCurrent()
+
+            val baseServerMs = 1_700_000_000_000L + monoClockMs
+            playerPositionMs = 20_000L
+            val queueUpdate =
+                mockk<PlayQueueUpdate>(relaxed = true) {
+                    every { playlist } returns
+                        listOf(
+                            SyncPlayQueueItem(itemId = itemId, playlistItemId = playlistItemId),
+                        )
+                    every { playingItemIndex } returns 0
+                    every { startPositionTicks } returns 20_000L * 10_000L
+                    every { lastUpdate } returns baseServerMs.toSdkDateTime()
+                    every { isPlaying } returns true
+                }
+            queueUpdatesFlow.tryEmit(queueUpdate)
+            runCurrent()
+
+            // Wait past initial post-start window and drift behind by 20ms (> 15ms default).
+            monoClockMs += 2_000L
+            playerPositionMs = 21_980L
+            advanceTimeBy(250L)
+            runCurrent()
+
+            assertTrue(bridge.isSyncSpeedOverrideActive)
+            assertEquals(SyncPlayCorrectionMode.SPEED_TO_SYNC, telemetryCaptor.last().third)
+            verify(atLeast = 1) { player.setPlaybackSpeed(match { it > 1.005f }) }
+
+            // Converge down to 7ms (>= 4.5ms deadband exit): SpeedToSync stays active with gentle
+            // speed.
+            monoClockMs += 200L
+            playerPositionMs = 22_193L
+            advanceTimeBy(200L)
+            runCurrent()
+
+            assertTrue(bridge.isSyncSpeedOverrideActive)
+            assertEquals(SyncPlayCorrectionMode.SPEED_TO_SYNC, telemetryCaptor.last().third)
+            verify(atLeast = 1) { player.setPlaybackSpeed(match { it in 1.002f..1.008f }) }
+
+            // Converge below 4.5ms (3ms): SpeedToSync exits back to 1.0f.
+            monoClockMs += 200L
+            playerPositionMs = 22_397L
+            advanceTimeBy(200L)
+            runCurrent()
+
+            assertFalse(bridge.isSyncSpeedOverrideActive)
+            assertEquals(SyncPlayCorrectionMode.NONE, telemetryCaptor.last().third)
+            verify(atLeast = 1) { player.setPlaybackSpeed(1.0f) }
+        }
 }

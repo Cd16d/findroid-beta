@@ -41,6 +41,9 @@ import org.jellyfin.sdk.model.api.PingRequestDto
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
 import org.jellyfin.sdk.model.api.PlaybackRequestType
+import org.jellyfin.sdk.model.api.SendCommand
+import org.jellyfin.sdk.model.api.SendCommandType
+import org.jellyfin.sdk.model.api.SyncPlayCommandMessage
 import org.jellyfin.sdk.model.api.SyncPlayGroupJoinedUpdate
 import org.jellyfin.sdk.model.api.SyncPlayGroupLeftUpdate
 import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
@@ -167,7 +170,9 @@ class SyncPlayManagerTest {
                     }
                 every { applyCommandToActiveMedia(any(), any(), any()) } answers
                     {
-                        secondArg<SyncPlayActiveGroupMedia?>()
+                        val cmd = firstArg<SendCommand>()
+                        val currentMedia = secondArg<SyncPlayActiveGroupMedia?>()
+                        if (cmd.command == SendCommandType.STOP) null else currentMedia
                     }
             }
     }
@@ -1216,5 +1221,123 @@ class SyncPlayManagerTest {
             coVerify(exactly = 1) {
                 syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
             }
+        }
+
+    @Test
+    fun `SendCommand STOP clearing activeGroupMedia does not trigger missing queue resync`() =
+        runTest {
+            val manager = createManager(this)
+            val groupId = UUID.randomUUID()
+            val itemId = UUID.randomUUID()
+            val playlistItemId = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupId,
+                                    groupName = "Movie Night",
+                                    state = GroupStateType.PLAYING,
+                                    participants = listOf("David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            val queueUpdate =
+                mockk<PlayQueueUpdate>(relaxed = true) {
+                    every { playlist } returns
+                        listOf(
+                            SyncPlayQueueItem(itemId = itemId, playlistItemId = playlistItemId),
+                        )
+                    every { playingItemIndex } returns 0
+                    every { startPositionTicks } returns 0L
+                    every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
+                    every { isPlaying } returns true
+                    every { reason } returns PlayQueueUpdateReason.NEW_PLAYLIST
+                }
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                ),
+            )
+            runCurrent()
+            assertNotNull(manager.state.value.activeGroupMedia)
+
+            val stopCmd =
+                mockk<SendCommand>(relaxed = true) {
+                    every { this@mockk.groupId } returns groupId
+                    every { this@mockk.playlistItemId } returns playlistItemId
+                    every { command } returns SendCommandType.STOP
+                }
+            wsMessages.tryEmit(
+                SyncPlayCommandMessage(messageId = UUID.randomUUID(), data = stopCmd),
+            )
+            runCurrent()
+
+            assertNull(manager.state.value.activeGroupMedia)
+            coVerify(exactly = 0) { syncPlayApi.syncPlayJoinGroup(any()) }
+        }
+
+    @Test
+    fun `joining new group with overdue WebSocket skips old group recovery and suppresses false Reconnected banner on fallback`() =
+        runTest {
+            val manager = createManager(this)
+            val notifications = mutableListOf<SyncPlayNotification>()
+            backgroundScope.launch { manager.notifications.collect { notifications.add(it) } }
+
+            val groupA = UUID.randomUUID()
+            val groupB = UUID.randomUUID()
+
+            wsMessages.tryEmit(
+                SyncPlayGroupUpdateMessage(
+                    messageId = UUID.randomUUID(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupA,
+                            data =
+                                GroupInfoDto(
+                                    groupId = groupA,
+                                    groupName = "Room A",
+                                    state = GroupStateType.IDLE,
+                                    participants = listOf("David"),
+                                    lastUpdatedAt = DateTime.now(),
+                                ),
+                        ),
+                ),
+            )
+            runCurrent()
+
+            every { webSocket.isKeepAliveOverdue() } returns true
+            every { webSocket.reconnectNow(any()) } answers
+                {
+                    wsState.value = JellyfinWebSocketState.Disconnected()
+                    wsState.value = JellyfinWebSocketState.Connected
+                }
+            val groupBDto =
+                GroupInfoDto(
+                    groupId = groupB,
+                    groupName = "Room B",
+                    state = GroupStateType.IDLE,
+                    participants = listOf("David"),
+                    lastUpdatedAt = DateTime.now(),
+                )
+            coEvery { syncPlayApi.syncPlayGetGroup(groupB) } returns
+                mockk { every { content } returns groupBDto }
+
+            val result = manager.joinGroup(groupB)
+            runCurrent()
+
+            assertTrue(result.isSuccess)
+            assertEquals(groupB, manager.state.value.activeGroup?.groupId)
+            coVerify(exactly = 0) {
+                syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupA))
+            }
+            assertFalse(notifications.any { it is SyncPlayNotification.Reconnected })
         }
 }

@@ -307,4 +307,37 @@ class SyncPlayTimeSyncTest {
 
         timeSync.stop()
     }
+
+    @Test
+    fun `start runs greedy burst followed by 30s steady probes`() = runTest {
+        val jellyfinApi = mockk<JellyfinApi>(relaxed = true)
+        val timeSync = SyncPlayTimeSync(jellyfinApi = jellyfinApi, appScope = backgroundScope)
+
+        coEvery { jellyfinApi.probeUtcTime() } answers
+            {
+                buildProbe(
+                    sentWallMs = 1_700_000_000_000.0 + monoClockMs,
+                    sentMonoMs = monoClockMs.toDouble(),
+                    rttMs = 12.0,
+                    offsetMs = -350.0,
+                )
+            }
+
+        timeSync.start(reportPingToServer = false)
+        advanceTimeBy(4_500L)
+        runCurrent()
+        coVerify(exactly = 5) { jellyfinApi.probeUtcTime() }
+
+        // Next steady probe at t = 34s.
+        advanceTimeBy(30_000L)
+        runCurrent()
+        coVerify(exactly = 6) { jellyfinApi.probeUtcTime() }
+
+        // Following steady probe at t = 64s.
+        advanceTimeBy(30_000L)
+        runCurrent()
+        coVerify(exactly = 7) { jellyfinApi.probeUtcTime() }
+
+        timeSync.stop()
+    }
 }

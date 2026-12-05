@@ -1168,10 +1168,10 @@ class SyncPlayPlaybackBridge(
             return
         }
 
-        val minDelaySpeedMs = config.minDelaySpeedToSyncMs.coerceAtLeast(10L).toDouble()
+        val minDelaySpeedMs = config.minDelaySpeedToSyncMs.coerceAtLeast(5L).toDouble()
         val maxDelaySpeedMs =
             config.maxDelaySpeedToSyncMs
-                .coerceAtLeast(config.minDelaySpeedToSyncMs.coerceAtLeast(10L))
+                .coerceAtLeast(config.minDelaySpeedToSyncMs.coerceAtLeast(5L))
                 .toDouble()
         val minDelaySkipMs = config.minDelaySkipToSyncMs.coerceAtLeast(100L).toDouble()
         val effectiveMaxDelaySpeedMs =
@@ -1186,7 +1186,7 @@ class SyncPlayPlaybackBridge(
             } else {
                 minDelaySkipMs
             }
-        val deadbandExitMs = (minDelaySpeedMs * 0.25).coerceIn(10.0, 15.0)
+        val deadbandExitMs = (minDelaySpeedMs * 0.3).coerceIn(2.5, 10.0)
         val maxSpeedDelta = config.maxSpeedAdjustment.coerceIn(0.01f, 0.5f)
         val speedDurationMs = config.speedToSyncDurationMs.coerceAtLeast(250L).toDouble()
 
@@ -1577,7 +1577,7 @@ class SyncPlayPlaybackBridge(
         private const val SAME_ITEM_SEEK_TOLERANCE_MS = 500L
         private const val SYNC_NOW_SEEK_TOLERANCE_MS = 150L
 
-        private const val DRIFT_CHECK_INTERVAL_MS = 300L
+        private const val DRIFT_CHECK_INTERVAL_MS = 200L
         private const val POST_SEEK_GRACE_MS = 1_500L
         private const val POST_UNPAUSE_NO_SEEK_GRACE_MS = 400L
         private const val TRANSCODE_POST_SEEK_GRACE_MS = 2_500L
@@ -1602,6 +1602,6 @@ class SyncPlayPlaybackBridge(
         private const val RELOAD_RESUME_FALLBACK_DELAY_MS = 1_800L
         private const val WAITING_READY_RETRY_INTERVAL_MS = 4_000L
         private const val MAX_WAITING_READY_RETRIES = 4
-        private const val SPEED_EPSILON = 0.005f
+        private const val SPEED_EPSILON = 0.0015f
     }
 }

@@ -312,7 +312,7 @@ constructor(
     companion object {
         private const val GREEDY_BURST_COUNT = 5
         private const val GREEDY_BURST_INTERVAL_MS = 1_000L
-        private const val STEADY_INTERVAL_MS = 60_000L
+        private const val STEADY_INTERVAL_MS = 30_000L
         private const val MAX_HISTORY_SIZE = 8
         private const val SERVER_PING_REPORT_INTERVAL_MS = 10_000L
         private const val INITIAL_CALIBRATION_TIMEOUT_MS = 2_500L

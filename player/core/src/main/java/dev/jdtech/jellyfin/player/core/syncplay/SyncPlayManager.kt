@@ -193,6 +193,8 @@ constructor(
     @Volatile private var lastMissingQueueResyncElapsedMs: Long = 0L
     @Volatile private var lastMembershipProbeElapsedMs: Long = 0L
     @Volatile private var isRecoveryInFlight: Boolean = false
+    @Volatile private var isGroupJoinOrCreateInFlight: Boolean = false
+    @Volatile private var suppressNextReconnectNotification: Boolean = false
     @Volatile private var recoveryRetryAttempt: Int = 0
     @Volatile private var participantEventVersion: Long = 0L
 
@@ -617,27 +619,16 @@ constructor(
                                         groups.firstOrNull { it.groupId == active.groupId }
                                     }
                                 if (matchingGroup != null) {
-                                    val syncedGroup = matchingGroup.toSyncPlayGroup()
-                                    val existingGroup = current.activeGroup
-                                    val resolvedRawParticipants =
-                                        if (participantEventVersion != versionBeforeRequest) {
-                                            existingGroup.participants
-                                        } else {
-                                            reconcileSyncPlayParticipants(
-                                                currentParticipants = existingGroup.participants,
-                                                snapshotParticipants = syncedGroup.participants,
-                                            )
-                                        }
-                                    val resolvedGroup =
-                                        syncedGroup.copy(participants = resolvedRawParticipants)
+                                    val (resolvedGroup, resolvedParticipants) =
+                                        resolveSyncedGroupAndParticipants(
+                                            current = current,
+                                            syncedGroup = matchingGroup.toSyncPlayGroup(),
+                                            versionBeforeRequest = versionBeforeRequest,
+                                        )
                                     current.copy(
                                         availableGroups = groups,
                                         activeGroup = resolvedGroup,
-                                        participants =
-                                            queueManager.buildParticipantsList(
-                                                rawParticipants = resolvedRawParticipants,
-                                                selfName = currentUsername,
-                                            ),
+                                        participants = resolvedParticipants,
                                         isLoadingGroups = false,
                                         errorMessage = null,
                                     )
@@ -708,25 +699,16 @@ constructor(
                 } ?: return
             val syncedGroup = dto.toSyncPlayGroup()
             _state.update { current ->
-                val existingGroup = current.activeGroup ?: return@update current
-                if (existingGroup.groupId != groupId) return@update current
-                val resolvedRawParticipants =
-                    if (participantEventVersion != versionBeforeRequest) {
-                        existingGroup.participants
-                    } else {
-                        reconcileSyncPlayParticipants(
-                            currentParticipants = existingGroup.participants,
-                            snapshotParticipants = syncedGroup.participants,
-                        )
-                    }
-                val resolvedGroup = syncedGroup.copy(participants = resolvedRawParticipants)
+                if (current.activeGroup?.groupId != groupId) return@update current
+                val (resolvedGroup, resolvedParticipants) =
+                    resolveSyncedGroupAndParticipants(
+                        current = current,
+                        syncedGroup = syncedGroup,
+                        versionBeforeRequest = versionBeforeRequest,
+                    )
                 current.copy(
                     activeGroup = resolvedGroup,
-                    participants =
-                        queueManager.buildParticipantsList(
-                            rawParticipants = resolvedRawParticipants,
-                            selfName = currentUsername,
-                        ),
+                    participants = resolvedParticipants,
                 )
             }
             triggerAdminAvatarResolutionIfNeeded()
@@ -755,17 +737,9 @@ constructor(
         return appScope
             .async {
                 _state.update { it.copy(isBusy = true, errorMessage = null) }
+                isGroupJoinOrCreateInFlight = true
                 try {
-                    ensureCapabilitiesPosted()
-                    if (jellyfinApi.webSocket.isKeepAliveOverdue()) {
-                        jellyfinApi.webSocket.reconnectNow("stale_socket_before_group_action")
-                    }
-                    val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
-                    if (!connected) {
-                        throw IOException(
-                            context.getString(R.string.syncplay_error_websocket_connect),
-                        )
-                    }
+                    ensureGroupSocketConnected()
 
                     val created =
                         jellyfinApi.syncPlayApi
@@ -809,6 +783,8 @@ constructor(
                     _state.update { it.copy(isBusy = false, errorMessage = message) }
                     _notifications.tryEmit(SyncPlayNotification.Error(message))
                     Result.failure(e)
+                } finally {
+                    isGroupJoinOrCreateInFlight = false
                 }
             }
             .await()
@@ -825,17 +801,9 @@ constructor(
         return appScope
             .async {
                 _state.update { it.copy(isBusy = true, errorMessage = null) }
+                isGroupJoinOrCreateInFlight = true
                 try {
-                    ensureCapabilitiesPosted()
-                    if (jellyfinApi.webSocket.isKeepAliveOverdue()) {
-                        jellyfinApi.webSocket.reconnectNow("stale_socket_before_group_action")
-                    }
-                    val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
-                    if (!connected) {
-                        throw IOException(
-                            context.getString(R.string.syncplay_error_websocket_connect),
-                        )
-                    }
+                    ensureGroupSocketConnected()
 
                     desiredGroupId = groupId
                     jellyfinApi.syncPlayApi.syncPlayJoinGroup(
@@ -875,8 +843,10 @@ constructor(
                         }
                         syncEffectiveIgnoreWaitAsync()
                         // REST join succeeded but no WebSocket GroupJoined frame arrived in time;
-                        // recycle the socket so recovery re-subscribes to live group and PlayQueue
-                        // updates.
+                        // recycle the socket silently so recovery re-subscribes without flashing
+                        // a false Reconnected banner.
+                        isGroupJoinOrCreateInFlight = false
+                        suppressNextReconnectNotification = true
                         jellyfinApi.webSocket.reconnectNow("join_ws_timeout")
                     } else {
                         _state.update { it.copy(isBusy = false) }
@@ -896,6 +866,8 @@ constructor(
                     _state.update { it.copy(isBusy = false, errorMessage = message) }
                     _notifications.tryEmit(SyncPlayNotification.Error(message))
                     Result.failure(e)
+                } finally {
+                    isGroupJoinOrCreateInFlight = false
                 }
             }
             .await()
@@ -1268,7 +1240,7 @@ constructor(
                     ),
             )
         }
-        if (_state.value.activeGroupMedia == null) {
+        if (command.command != SendCommandType.STOP && _state.value.activeGroupMedia == null) {
             resyncMissingPlayQueueIfNeeded(activeGroupId)
         }
 
@@ -1325,10 +1297,15 @@ constructor(
         if (
             wasDisconnected &&
                 socketState is JellyfinWebSocketState.Connected &&
-                groupToRecover != null
+                groupToRecover != null &&
+                !isGroupJoinOrCreateInFlight
         ) {
+            val notifyOnSuccess = !suppressNextReconnectNotification
+            suppressNextReconnectNotification = false
             recoveryRetryAttempt = 0
-            appScope.launch { recoverActiveSession(groupToRecover, notifyOnSuccess = true) }
+            appScope.launch {
+                recoverActiveSession(groupToRecover, notifyOnSuccess = notifyOnSuccess)
+            }
         }
     }
 
@@ -1363,27 +1340,16 @@ constructor(
                 recoveryRetryAttempt = 0
                 _state.update { current ->
                     if (desiredGroupId != groupId) return@update current
-                    val existingGroup = current.activeGroup?.takeIf { it.groupId == groupId }
-                    val resolvedRawParticipants =
-                        when {
-                            existingGroup == null -> syncedGroup.participants
-                            participantEventVersion != versionBeforeRequest ->
-                                existingGroup.participants
-                            else ->
-                                reconcileSyncPlayParticipants(
-                                    currentParticipants = existingGroup.participants,
-                                    snapshotParticipants = syncedGroup.participants,
-                                )
-                        }
-                    val resolvedGroup = syncedGroup.copy(participants = resolvedRawParticipants)
+                    val (resolvedGroup, resolvedParticipants) =
+                        resolveSyncedGroupAndParticipants(
+                            current = current,
+                            syncedGroup = syncedGroup,
+                            versionBeforeRequest = versionBeforeRequest,
+                        )
                     current.copy(
                         activeGroup = resolvedGroup,
                         connectionStatus = SyncPlayConnectionStatus.CONNECTED,
-                        participants =
-                            queueManager.buildParticipantsList(
-                                rawParticipants = resolvedRawParticipants,
-                                selfName = currentUsername,
-                            ),
+                        participants = resolvedParticipants,
                         errorMessage = null,
                     )
                 }
@@ -1457,36 +1423,28 @@ constructor(
                 }
                 isDetachedFromPlayback = !isPlayerAttached
                 _state.update { current ->
-                    val existingGroup = current.activeGroup?.takeIf { it.groupId == group.groupId }
-                    val resolvedRawParticipants =
-                        if (existingGroup != null) {
-                            reconcileSyncPlayParticipants(
-                                currentParticipants = existingGroup.participants,
-                                snapshotParticipants = group.participants,
-                            )
-                        } else {
-                            group.participants
-                        }
-                    val resolvedGroup = group.copy(participants = resolvedRawParticipants)
+                    val (resolvedGroup, resolvedParticipants) =
+                        resolveSyncedGroupAndParticipants(
+                            current = current,
+                            syncedGroup = group,
+                        )
                     current.copy(
                         activeGroup = resolvedGroup,
                         connectionStatus = SyncPlayConnectionStatus.CONNECTED,
-                        participants =
-                            queueManager.buildParticipantsList(
-                                rawParticipants = resolvedRawParticipants,
-                                selfName = currentUsername,
-                            ),
+                        participants = resolvedParticipants,
                         isBusy = false,
                         isCommandPending = false,
                         errorMessage = null,
                     )
                 }
-                if (isSameGroupRecovery && timeSync.telemetry.value.isCalibrated) {
-                    timeSync.triggerFastResync()
-                } else {
-                    timeSync.start(reportPingToServer = true)
+                if (!isRecoveryInFlight) {
+                    if (isSameGroupRecovery && timeSync.telemetry.value.isCalibrated) {
+                        timeSync.triggerFastResync()
+                    } else {
+                        timeSync.start(reportPingToServer = true)
+                    }
+                    syncEffectiveIgnoreWaitAsync()
                 }
-                syncEffectiveIgnoreWaitAsync()
                 triggerAdminAvatarResolutionIfNeeded()
             }
             is SyncPlayGroupLeftUpdate -> {
@@ -1838,6 +1796,46 @@ constructor(
         lastRecoverySucceededAtElapsedMs = 0L
         lastMissingQueueResyncElapsedMs = 0L
         lastMembershipProbeElapsedMs = 0L
+        suppressNextReconnectNotification = false
+    }
+
+    private suspend fun ensureGroupSocketConnected() {
+        ensureCapabilitiesPosted()
+        if (jellyfinApi.webSocket.isKeepAliveOverdue()) {
+            jellyfinApi.webSocket.reconnectNow("stale_socket_before_group_action")
+        }
+        val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
+        if (!connected) {
+            throw IOException(
+                context.getString(R.string.syncplay_error_websocket_connect),
+            )
+        }
+    }
+
+    private fun resolveSyncedGroupAndParticipants(
+        current: SyncPlayState,
+        syncedGroup: SyncPlayGroup,
+        versionBeforeRequest: Long? = null,
+    ): Pair<SyncPlayGroup, List<SyncPlayParticipant>> {
+        val existingGroup = current.activeGroup?.takeIf { it.groupId == syncedGroup.groupId }
+        val resolvedRawParticipants =
+            when {
+                existingGroup == null -> syncedGroup.participants
+                versionBeforeRequest != null && participantEventVersion != versionBeforeRequest ->
+                    existingGroup.participants
+                else ->
+                    reconcileSyncPlayParticipants(
+                        currentParticipants = existingGroup.participants,
+                        snapshotParticipants = syncedGroup.participants,
+                    )
+            }
+        val resolvedGroup = syncedGroup.copy(participants = resolvedRawParticipants)
+        val resolvedParticipants =
+            queueManager.buildParticipantsList(
+                rawParticipants = resolvedRawParticipants,
+                selfName = currentUsername,
+            )
+        return resolvedGroup to resolvedParticipants
     }
 
     private fun refreshTimingConfig() {
