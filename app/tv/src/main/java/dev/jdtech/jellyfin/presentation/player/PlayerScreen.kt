@@ -1,6 +1,8 @@
 package dev.jdtech.jellyfin.presentation.player
 
 import android.content.Context
+import android.os.Build
+import android.view.SurfaceView
 import android.view.View
 import android.view.accessibility.CaptioningManager
 import androidx.activity.compose.BackHandler
@@ -10,6 +12,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,7 +83,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -112,6 +114,8 @@ import androidx.tv.material3.Surface
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.AmbientPlayerBackground
+import dev.jdtech.jellyfin.core.presentation.components.computeAmbientBorderAlpha
+import dev.jdtech.jellyfin.core.presentation.components.hasAmbientBlackBars
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerOverlayBackground
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSurface
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSurfaceFocused
@@ -399,25 +403,16 @@ fun PlayerScreen(
         }
     }
 
-    val panelAnimSpec = tween<Dp>(durationMillis = 350, easing = FastOutSlowInEasing)
-    val videoPaddingEnd by
-        animateDpAsState(
-            targetValue = if (isPanelOpen) 400.dp else 0.dp,
-            animationSpec = panelAnimSpec,
-            label = "videoPaddingEnd",
+    val panelProgress by
+        animateFloatAsState(
+            targetValue = if (isPanelOpen) 1f else 0f,
+            animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+            label = "tvPanelProgress",
         )
-    val videoPaddingInset by
-        animateDpAsState(
-            targetValue = if (isPanelOpen) 32.dp else 0.dp,
-            animationSpec = panelAnimSpec,
-            label = "videoPaddingInset",
-        )
-    val videoCornerRadius by
-        animateDpAsState(
-            targetValue = if (isPanelOpen) 24.dp else 0.dp,
-            animationSpec = panelAnimSpec,
-            label = "videoCornerRadius",
-        )
+    val videoPaddingEnd = 400.dp * panelProgress
+    val videoPaddingInset = 32.dp * panelProgress
+    val videoCornerRadius = 24.dp * panelProgress
+    val isPanelOpenOrAnimating = isPanelOpen || panelProgress > 0f
 
     val segment = uiState.currentSegment
     val showFloatingSkipButton =
@@ -620,7 +615,8 @@ fun PlayerScreen(
                 },
     ) {
         val effectiveResizeMode =
-            if (isPanelOpen) AspectRatioFrameLayout.RESIZE_MODE_FIT else resizeMode.aspectRatioMode
+            if (isPanelOpenOrAnimating) AspectRatioFrameLayout.RESIZE_MODE_FIT
+            else resizeMode.aspectRatioMode
 
         BoxWithConstraints(
             modifier =
@@ -633,7 +629,7 @@ fun PlayerScreen(
                     ),
             contentAlignment = Alignment.Center,
         ) {
-            val shouldApplyAspectRatio = isPanelOpen || videoCornerRadius > 0.dp
+            val shouldApplyAspectRatio = isPanelOpenOrAnimating
             val (targetWidth, targetHeight) =
                 if (shouldApplyAspectRatio && videoAspectRatio > 0f && maxHeight.value > 0f) {
                     val containerRatio = maxWidth.value / maxHeight.value
@@ -646,23 +642,30 @@ fun PlayerScreen(
                     maxWidth to maxHeight
                 }
 
-            val isAmbientActive =
-                isAmbientModeEnabled && (isPanelOpen || resizeMode == PlayerResizeMode.FIT)
+            val hasBlackBars =
+                hasAmbientBlackBars(
+                    containerWidthDp = maxWidth.value,
+                    containerHeightDp = maxHeight.value,
+                    videoAspectRatio = videoAspectRatio,
+                    isFitMode = resizeMode == PlayerResizeMode.FIT,
+                    isShrunkOrAnimating = isPanelOpenOrAnimating,
+                )
+            val isAmbientActive = isAmbientModeEnabled && hasBlackBars
             val ambientWidth = targetWidth + 600.dp
             val ambientHeight = targetHeight + 600.dp
 
-            if (isAmbientActive) {
-                AmbientPlayerBackground(
-                    playerView = capturedPlayerView,
-                    isPlaying = isPlaying,
-                    enabled = true,
-                    ambientAlpha = 0.55f,
-                    currentPositionMs = currentPosition,
-                    isPanelOpen = isPanelOpen,
-                    applyBlackBorder = isPanelOpen,
-                    modifier = Modifier.requiredSize(ambientWidth, ambientHeight),
-                )
-            }
+            AmbientPlayerBackground(
+                playerView = capturedPlayerView,
+                isPlaying = isPlaying,
+                enabled = isAmbientActive,
+                ambientAlpha = 0.55f,
+                currentPositionMs = currentPosition,
+                isPanelOpen = isPanelOpen,
+                applyBlackBorder = isPanelOpenOrAnimating,
+                blackBorderAlpha = computeAmbientBorderAlpha(panelProgress),
+                isHdrContent = uiState.isHdrContent,
+                modifier = Modifier.requiredSize(ambientWidth, ambientHeight),
+            )
 
             Box(
                 modifier =
@@ -672,6 +675,10 @@ fun PlayerScreen(
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).also { playerView ->
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                (playerView.videoSurfaceView as? SurfaceView)
+                                    ?.setZOrderMediaOverlay(true)
+                            }
                             playerView.useController = false
                             playerView.controllerAutoShow = false
                             playerView.player = viewModel.player

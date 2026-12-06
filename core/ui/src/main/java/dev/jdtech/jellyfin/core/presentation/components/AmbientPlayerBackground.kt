@@ -1,22 +1,35 @@
 package dev.jdtech.jellyfin.core.presentation.components
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Half
+import android.view.Display
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,16 +48,24 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.createBitmap
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -53,6 +74,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
 
 private const val GRID_WIDTH = 16
 private const val GRID_HEIGHT = 9
@@ -61,10 +83,53 @@ private const val SAMPLE_INTERVAL_MS = 250L
 private const val FRAME_TIMEOUT_MS = 1000L
 private const val MORPH_TIME_CONSTANT_SECONDS = 1f
 private const val MIN_FRAME_INTERVAL_NANOS = 16_000_000L
+private const val HDR_MORPH_EPSILON = 0.0008f
+private const val HDR_PIXEL_COPY_MAX_FAILURES = 3
+
+/**
+ * Maps a linear side-panel transition progress (`0f` fullscreen .. `1f` shrunk) to a smooth
+ * black-border strength that stays strong while outer margins remain on-screen and dissolves
+ * seamlessly as the video reaches fullscreen.
+ */
+fun computeAmbientBorderAlpha(panelProgress: Float): Float {
+    val p = panelProgress.coerceIn(0f, 1f)
+    return 1f - (1f - p) * (1f - p)
+}
+
+/**
+ * Returns `true` when ambient background regions are actually visible around the video, avoiding
+ * unnecessary frame sampling and rendering when the video fills the available screen.
+ */
+fun hasAmbientBlackBars(
+    containerWidthDp: Float,
+    containerHeightDp: Float,
+    videoAspectRatio: Float,
+    isFitMode: Boolean,
+    isShrunkOrAnimating: Boolean,
+    toleranceDp: Float = 1f,
+): Boolean {
+    if (isShrunkOrAnimating) return true
+    if (!isFitMode || videoAspectRatio <= 0f || containerWidthDp <= 0f || containerHeightDp <= 0f) {
+        return false
+    }
+    val containerRatio = containerWidthDp / containerHeightDp
+    val (fittedWidth, fittedHeight) =
+        if (containerRatio > videoAspectRatio) {
+            (containerHeightDp * videoAspectRatio) to containerHeightDp
+        } else {
+            containerWidthDp to (containerWidthDp / videoAspectRatio)
+        }
+    return fittedWidth < containerWidthDp - toleranceDp ||
+        fittedHeight < containerHeightDp - toleranceDp
+}
 
 /**
  * Ambient background component that renders a diffused edge glow around the video surface using
  * 9-slice edge extrusion and continuous pixel-level color morphing.
+ *
+ * When [isHdrContent] is `true` on an HDR-capable Android 14+ display, sampling and rendering stay
+ * in BT.2020 PQ via a dedicated HDR [SurfaceView] behind the video layer so HDR gamut and luminance
+ * match the video without triggering SDR dimming.
  *
  * @param playerView Active [View] containing the rendering [SurfaceView].
  * @param isPlaying Whether media is currently actively playing.
@@ -75,6 +140,8 @@ private const val MIN_FRAME_INTERVAL_NANOS = 16_000_000L
  * @param isPanelOpen Whether the side panel is currently open.
  * @param applyBlackBorder Whether to apply edge falloff towards dark borders when shrunk.
  * @param videoMargin Margin surrounding the active video rect to extrude edges into.
+ * @param isHdrContent Whether active video output uses HDR (PQ or HLG).
+ * @param blackBorderAlpha Optional explicit alpha (`0f..1f`) driving the black-border vignette.
  */
 @Composable
 fun AmbientPlayerBackground(
@@ -87,6 +154,8 @@ fun AmbientPlayerBackground(
     isPanelOpen: Boolean = false,
     applyBlackBorder: Boolean = false,
     videoMargin: Dp = 300.dp,
+    isHdrContent: Boolean = false,
+    blackBorderAlpha: Float? = null,
 ) {
     val enabledAlpha by
         animateFloatAsState(
@@ -94,11 +163,75 @@ fun AmbientPlayerBackground(
             animationSpec = tween(durationMillis = 400, easing = LinearEasing),
             label = "ambientEnabledAlpha",
         )
+    val animatedBorderAlpha by
+        animateFloatAsState(
+            targetValue = if (applyBlackBorder) 1f else 0f,
+            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            label = "ambientBlackBorderAlpha",
+        )
+    val resolvedBlackBorderAlpha = (blackBorderAlpha ?: animatedBorderAlpha).coerceIn(0f, 1f)
 
     if (playerView == null || (enabledAlpha <= 0f && !enabled)) return
 
+    val context = LocalContext.current
+    var hdrFallbackTriggered by remember(playerView, isHdrContent) { mutableStateOf(false) }
+    val isDisplayHdr = remember(context) { context.isHdrDisplayCapable() }
+    val canUseHdrSurface =
+        isHdrContent &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !hdrFallbackTriggered &&
+            isDisplayHdr
+
+    if (canUseHdrSurface) {
+        HdrAmbientPlayerBackground(
+            playerView = playerView,
+            isPlaying = isPlaying,
+            enabled = enabled,
+            enabledAlpha = enabledAlpha,
+            modifier = modifier,
+            currentPositionMs = currentPositionMs,
+            blackBorderAlpha = resolvedBlackBorderAlpha,
+            videoMargin = videoMargin,
+            onFallbackToSdr = { hdrFallbackTriggered = true },
+        )
+    } else {
+        SdrAmbientPlayerBackground(
+            playerView = playerView,
+            isPlaying = isPlaying,
+            enabled = enabled,
+            enabledAlpha = enabledAlpha,
+            modifier = modifier,
+            currentPositionMs = currentPositionMs,
+            blackBorderAlpha = resolvedBlackBorderAlpha,
+            videoMargin = videoMargin,
+        )
+    }
+}
+
+private fun Context.isHdrDisplayCapable(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        return false
+    }
+    val resolvedDisplay =
+        runCatching { display }.getOrNull()
+            ?: getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+    return resolvedDisplay?.isHdr == true
+}
+
+@Composable
+private fun SdrAmbientPlayerBackground(
+    playerView: View,
+    isPlaying: Boolean,
+    enabled: Boolean,
+    enabledAlpha: Float,
+    modifier: Modifier,
+    currentPositionMs: Long,
+    blackBorderAlpha: Float,
+    videoMargin: Dp,
+) {
     val currentIsPlaying by rememberUpdatedState(isPlaying)
-    val currentApplyBlackBorder by rememberUpdatedState(applyBlackBorder)
+    val currentPositionState by rememberUpdatedState(currentPositionMs)
+    val currentBlackBorderAlpha by rememberUpdatedState(blackBorderAlpha)
     val captureMutex = remember { Mutex() }
 
     // Persistent bitmaps for capture and display
@@ -218,7 +351,7 @@ fun AmbientPlayerBackground(
     }
 
     // Continuous pixel interpolation loop running on display VSync (capped at 60 FPS)
-    LaunchedEffect(enabled, isPlaying) {
+    LaunchedEffect(enabled) {
         if (!enabled) return@LaunchedEffect
         var lastDrawnNanos = 0L
         while (isActive) {
@@ -289,23 +422,38 @@ fun AmbientPlayerBackground(
     }
 
     // Sampling loop capturing frames at regular intervals
-    LaunchedEffect(playerView, enabled, isPlaying, applyBlackBorder) {
+    LaunchedEffect(playerView, enabled) {
         if (!enabled) return@LaunchedEffect
 
-        captureAndSetTarget(immediate = true)
+        captureAndSetTarget(immediate = !hasDrawnFirstFrame)
 
         coroutineScope {
-            // Re-capture immediately on position seeks
+            // Capture smoothly on seeks without restarting or snapping already-rendered colors
             launch {
-                var lastPos = currentPositionMs
-                snapshotFlow { currentPositionMs }
+                var lastPos = currentPositionState
+                var seekCaptureJob: Job? = null
+                snapshotFlow { currentPositionState }
                     .collect { pos ->
-                        if (abs(pos - lastPos) > 1500L) {
-                            lastPos = pos
-                            delay(100.milliseconds)
-                            captureAndSetTarget(immediate = true)
-                        } else {
-                            lastPos = pos
+                        val delta = abs(pos - lastPos)
+                        lastPos = pos
+                        if (delta > 1500L) {
+                            seekCaptureJob?.cancel()
+                            seekCaptureJob = launch {
+                                delay(100.milliseconds)
+                                captureAndSetTarget(immediate = false)
+                            }
+                        }
+                    }
+            }
+
+            // Smoothly morph towards the paused or resumed frame instead of jumping
+            launch {
+                var previousPlaying = currentIsPlaying
+                snapshotFlow { currentIsPlaying }
+                    .collect { playing ->
+                        if (playing != previousPlaying) {
+                            previousPlaying = playing
+                            captureAndSetTarget(immediate = false)
                         }
                     }
             }
@@ -334,80 +482,424 @@ fun AmbientPlayerBackground(
                             },
                         ),
             ) {
-                // Read revision state to trigger redraw when pixel buffer updates
+                // Read revision and border states to trigger redraw when buffers or border fade
+                // change
                 val rev = frameRevision
+                val borderAlpha = currentBlackBorderAlpha
                 if (rev >= 0L && !displayBitmap.isRecycled) {
-                    val marginXPx = videoMargin.toPx().coerceAtMost(size.width * 0.4f)
-                    val marginYPx = videoMargin.toPx().coerceAtMost(size.height * 0.4f)
-                    val videoWidthPx = (size.width - 2 * marginXPx).coerceAtLeast(1f)
-                    val videoHeightPx = (size.height - 2 * marginYPx).coerceAtLeast(1f)
-
-                    drawExtrudedAmbient(
+                    drawAmbientCanvasContent(
                         image = displayImageBitmap,
-                        alpha = 1f,
-                        marginX = marginXPx,
-                        marginY = marginYPx,
-                        videoWidth = videoWidthPx,
-                        videoHeight = videoHeightPx,
+                        videoMarginPx = videoMargin.toPx(),
+                        blackBorderAlpha = borderAlpha,
                     )
+                }
+            }
+        }
+    }
+}
 
-                    // Apply edge falloff gradients when shrunk
-                    if (currentApplyBlackBorder) {
-                        if (marginYPx > 0f) {
-                            drawRect(
-                                brush =
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Black, Color.Transparent),
-                                        startY = 0f,
-                                        endY = marginYPx,
-                                    ),
-                                topLeft = Offset.Zero,
-                                size = Size(size.width, marginYPx),
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+@Composable
+private fun HdrAmbientPlayerBackground(
+    playerView: View,
+    isPlaying: Boolean,
+    enabled: Boolean,
+    enabledAlpha: Float,
+    modifier: Modifier,
+    currentPositionMs: Long,
+    blackBorderAlpha: Float,
+    videoMargin: Dp,
+    onFallbackToSdr: () -> Unit,
+) {
+    val captureBitmapResult = remember {
+        runCatching {
+            createBitmap(
+                GRID_WIDTH,
+                GRID_HEIGHT,
+                Bitmap.Config.RGBA_F16,
+                true,
+                ColorSpace.get(ColorSpace.Named.BT2020_PQ),
+            )
+        }
+    }
+    val captureBitmapF16 = captureBitmapResult.getOrNull()
+    if (captureBitmapF16 == null) {
+        LaunchedEffect(Unit) {
+            Timber.w(
+                captureBitmapResult.exceptionOrNull(),
+                "HDR ambient: failed to allocate BT2020_PQ RGBA_F16 bitmap, falling back to SDR",
+            )
+            onFallbackToSdr()
+        }
+        return
+    }
+
+    val density = LocalDensity.current
+    val currentIsPlaying by rememberUpdatedState(isPlaying)
+    val currentPositionState by rememberUpdatedState(currentPositionMs)
+    val currentBlackBorderAlpha by rememberUpdatedState(blackBorderAlpha)
+    val currentOnFallback by rememberUpdatedState(onFallbackToSdr)
+    val captureMutex = remember { Mutex() }
+
+    val captureShortBuffer = remember {
+        ByteBuffer.allocateDirect(PIXEL_COUNT * 4 * 2)
+            .order(ByteOrder.nativeOrder())
+            .asShortBuffer()
+    }
+    val rawR = remember { FloatArray(PIXEL_COUNT) }
+    val rawG = remember { FloatArray(PIXEL_COUNT) }
+    val rawB = remember { FloatArray(PIXEL_COUNT) }
+    val blurredR = remember { FloatArray(PIXEL_COUNT) }
+    val blurredG = remember { FloatArray(PIXEL_COUNT) }
+    val blurredB = remember { FloatArray(PIXEL_COUNT) }
+    val tempBlur = remember { FloatArray(PIXEL_COUNT) }
+
+    val targetR = remember { FloatArray(PIXEL_COUNT) }
+    val targetG = remember { FloatArray(PIXEL_COUNT) }
+    val targetB = remember { FloatArray(PIXEL_COUNT) }
+
+    val currentR = remember { FloatArray(PIXEL_COUNT) }
+    val currentG = remember { FloatArray(PIXEL_COUNT) }
+    val currentB = remember { FloatArray(PIXEL_COUNT) }
+
+    var hasDrawnFirstFrame by remember { mutableStateOf(false) }
+    var consecutiveCopyFailures by remember { mutableIntStateOf(0) }
+    var containerSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var copyHandler by remember { mutableStateOf<Handler?>(null) }
+
+    val hdrController = remember {
+        HdrAmbientSurfaceController(
+            gridWidth = GRID_WIDTH,
+            gridHeight = GRID_HEIGHT,
+            onHdrUnsupported = { currentOnFallback() },
+        )
+    }
+
+    fun buildRenderParams(hasFrame: Boolean = hasDrawnFirstFrame): HdrAmbientRenderParams {
+        val w = containerSizePx.width.toFloat()
+        val h = containerSizePx.height.toFloat()
+        if (w <= 0f || h <= 0f) {
+            return HdrAmbientRenderParams(
+                alpha = enabledAlpha,
+                blackBorderAlpha = currentBlackBorderAlpha,
+                hasFrame = hasFrame,
+            )
+        }
+        val marginPx = with(density) { videoMargin.toPx() }
+        val marginNormX = (marginPx.coerceAtMost(w * 0.4f) / w).coerceIn(0f, 0.4f)
+        val marginNormY = (marginPx.coerceAtMost(h * 0.4f) / h).coerceIn(0f, 0.4f)
+        val blurPx = with(density) { 64.dp.toPx() }
+        val blurNormX = (blurPx / w).coerceIn(0f, 0.25f)
+        val blurNormY = (blurPx / h).coerceIn(0f, 0.25f)
+        return HdrAmbientRenderParams(
+            alpha = enabledAlpha,
+            blackBorderAlpha = currentBlackBorderAlpha,
+            marginNormX = marginNormX,
+            marginNormY = marginNormY,
+            blurRadiusNormX = blurNormX,
+            blurRadiusNormY = blurNormY,
+            hasFrame = hasFrame,
+        )
+    }
+
+    val currentBuildParams by rememberUpdatedState(::buildRenderParams)
+
+    DisposableEffect(Unit) {
+        val copyThread = HandlerThread("FindroidAmbientHdrPixelCopy").apply { start() }
+        copyHandler = Handler(copyThread.looper)
+        onDispose {
+            copyThread.quitSafely()
+            copyHandler = null
+            hdrController.release()
+            if (!captureBitmapF16.isRecycled) captureBitmapF16.recycle()
+        }
+    }
+
+    LaunchedEffect(
+        enabledAlpha,
+        blackBorderAlpha,
+        videoMargin,
+        containerSizePx,
+        hasDrawnFirstFrame,
+    ) {
+        hdrController.updateParams(buildRenderParams(hasDrawnFirstFrame))
+    }
+
+    suspend fun captureAndSetTarget(immediate: Boolean = false) {
+        if (!captureMutex.tryLock()) return
+        try {
+            val handler = copyHandler ?: return
+            val surfaceView = findSurfaceView(playerView)
+            if (
+                surfaceView != null &&
+                    surfaceView.holder.surface.isValid &&
+                    surfaceView.width > 0 &&
+                    surfaceView.height > 0
+            ) {
+                val success = requestTinyFrame(surfaceView, captureBitmapF16, handler)
+                if (!success) {
+                    consecutiveCopyFailures++
+                    if (consecutiveCopyFailures >= HDR_PIXEL_COPY_MAX_FAILURES) {
+                        Timber.w("HDR ambient: PixelCopy failed 3 times, falling back to SDR")
+                        currentOnFallback()
+                    }
+                    return
+                }
+                consecutiveCopyFailures = 0
+
+                if (!captureBitmapF16.isRecycled) {
+                    val pushImmediate =
+                        withContext(Dispatchers.Default) {
+                            captureShortBuffer.clear()
+                            captureBitmapF16.copyPixelsToBuffer(captureShortBuffer)
+                            captureShortBuffer.rewind()
+
+                            for (i in 0 until PIXEL_COUNT) {
+                                val base = i * 4
+                                rawR[i] = readPqHalfChannel(captureShortBuffer.get(base))
+                                rawG[i] = readPqHalfChannel(captureShortBuffer.get(base + 1))
+                                rawB[i] = readPqHalfChannel(captureShortBuffer.get(base + 2))
+                            }
+
+                            applySeparableBlurFloat(
+                                src = rawR,
+                                dst = blurredR,
+                                temp = tempBlur,
+                                width = GRID_WIDTH,
+                                height = GRID_HEIGHT,
+                                passes = 2,
                             )
-                        }
-                        val bottomY = marginYPx + videoHeightPx
-                        val bottomH = size.height - bottomY
-                        if (bottomH > 0f) {
-                            drawRect(
-                                brush =
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black),
-                                        startY = bottomY,
-                                        endY = size.height,
-                                    ),
-                                topLeft = Offset(0f, bottomY),
-                                size = Size(size.width, bottomH),
+                            applySeparableBlurFloat(
+                                src = rawG,
+                                dst = blurredG,
+                                temp = tempBlur,
+                                width = GRID_WIDTH,
+                                height = GRID_HEIGHT,
+                                passes = 2,
                             )
-                        }
-                        if (marginXPx > 0f) {
-                            drawRect(
-                                brush =
-                                    Brush.horizontalGradient(
-                                        colors = listOf(Color.Black, Color.Transparent),
-                                        startX = 0f,
-                                        endX = marginXPx,
-                                    ),
-                                topLeft = Offset.Zero,
-                                size = Size(marginXPx, size.height),
+                            applySeparableBlurFloat(
+                                src = rawB,
+                                dst = blurredB,
+                                temp = tempBlur,
+                                width = GRID_WIDTH,
+                                height = GRID_HEIGHT,
+                                passes = 2,
                             )
+
+                            val shouldSnap = immediate || !hasDrawnFirstFrame
+                            for (i in 0 until PIXEL_COUNT) {
+                                targetR[i] = blurredR[i]
+                                targetG[i] = blurredG[i]
+                                targetB[i] = blurredB[i]
+                                if (shouldSnap) {
+                                    currentR[i] = blurredR[i]
+                                    currentG[i] = blurredG[i]
+                                    currentB[i] = blurredB[i]
+                                }
+                            }
+                            shouldSnap
                         }
-                        val rightX = marginXPx + videoWidthPx
-                        val rightW = size.width - rightX
-                        if (rightW > 0f) {
-                            drawRect(
-                                brush =
-                                    Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black),
-                                        startX = rightX,
-                                        endX = size.width,
-                                    ),
-                                topLeft = Offset(rightX, 0f),
-                                size = Size(rightW, size.height),
+
+                    if (pushImmediate) {
+                        withContext(Dispatchers.Main.immediate) {
+                            hasDrawnFirstFrame = true
+                            hdrController.updateFrame(
+                                currentR,
+                                currentG,
+                                currentB,
+                                currentBuildParams(true),
                             )
                         }
                     }
                 }
             }
+        } finally {
+            captureMutex.unlock()
+        }
+    }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) return@LaunchedEffect
+        var lastDrawnNanos = 0L
+        while (isActive) {
+            withFrameNanos { now ->
+                if (lastDrawnNanos == 0L) {
+                    lastDrawnNanos = now
+                    return@withFrameNanos
+                }
+
+                val dtNanos = now - lastDrawnNanos
+                if (dtNanos < MIN_FRAME_INTERVAL_NANOS) {
+                    return@withFrameNanos
+                }
+
+                val dt = (dtNanos / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+                lastDrawnNanos = now
+
+                if (!hasDrawnFirstFrame) return@withFrameNanos
+
+                val factor = 1f - exp(-dt / MORPH_TIME_CONSTANT_SECONDS)
+                var hasChanges = false
+
+                for (i in 0 until PIXEL_COUNT) {
+                    val diffR = targetR[i] - currentR[i]
+                    val diffG = targetG[i] - currentG[i]
+                    val diffB = targetB[i] - currentB[i]
+
+                    if (
+                        abs(diffR) > HDR_MORPH_EPSILON ||
+                            abs(diffG) > HDR_MORPH_EPSILON ||
+                            abs(diffB) > HDR_MORPH_EPSILON
+                    ) {
+                        hasChanges = true
+                        currentR[i] = currentR[i] + diffR * factor
+                        currentG[i] = currentG[i] + diffG * factor
+                        currentB[i] = currentB[i] + diffB * factor
+                    }
+                }
+
+                if (hasChanges) {
+                    hdrController.updateFrame(
+                        currentR,
+                        currentG,
+                        currentB,
+                        currentBuildParams(true),
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(playerView, enabled) {
+        if (!enabled) return@LaunchedEffect
+
+        captureAndSetTarget(immediate = !hasDrawnFirstFrame)
+
+        coroutineScope {
+            launch {
+                var lastPos = currentPositionState
+                var seekCaptureJob: Job? = null
+                snapshotFlow { currentPositionState }
+                    .collect { pos ->
+                        val delta = abs(pos - lastPos)
+                        lastPos = pos
+                        if (delta > 1500L) {
+                            seekCaptureJob?.cancel()
+                            seekCaptureJob = launch {
+                                delay(100.milliseconds)
+                                captureAndSetTarget(immediate = false)
+                            }
+                        }
+                    }
+            }
+
+            launch {
+                var previousPlaying = currentIsPlaying
+                snapshotFlow { currentIsPlaying }
+                    .collect { playing ->
+                        if (playing != previousPlaying) {
+                            previousPlaying = playing
+                            captureAndSetTarget(immediate = false)
+                        }
+                    }
+            }
+
+            while (isActive) {
+                delay(SAMPLE_INTERVAL_MS.milliseconds)
+                if (currentIsPlaying) {
+                    captureAndSetTarget(immediate = false)
+                }
+            }
+        }
+    }
+
+    Box(modifier = modifier.onSizeChanged { containerSizePx = it }) {
+        AndroidView(
+            factory = { ctx -> SurfaceView(ctx).also { hdrController.attachTo(it) } },
+            modifier = Modifier.matchParentSize(),
+        )
+    }
+}
+
+@SuppressLint("HalfFloat")
+private fun readPqHalfChannel(halfBits: Short): Float {
+    val value = Half.toFloat(halfBits)
+    return if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+}
+
+private fun DrawScope.drawAmbientCanvasContent(
+    image: ImageBitmap,
+    videoMarginPx: Float,
+    blackBorderAlpha: Float,
+) {
+    val marginXPx = videoMarginPx.coerceAtMost(size.width * 0.4f)
+    val marginYPx = videoMarginPx.coerceAtMost(size.height * 0.4f)
+    val videoWidthPx = (size.width - 2 * marginXPx).coerceAtLeast(1f)
+    val videoHeightPx = (size.height - 2 * marginYPx).coerceAtLeast(1f)
+
+    drawExtrudedAmbient(
+        image = image,
+        alpha = 1f,
+        marginX = marginXPx,
+        marginY = marginYPx,
+        videoWidth = videoWidthPx,
+        videoHeight = videoHeightPx,
+    )
+
+    val borderAlpha = blackBorderAlpha.coerceIn(0f, 1f)
+    if (borderAlpha > 0.001f) {
+        val borderColor = Color.Black.copy(alpha = borderAlpha)
+        if (marginYPx > 0f) {
+            drawRect(
+                brush =
+                    Brush.verticalGradient(
+                        colors = listOf(borderColor, Color.Transparent),
+                        startY = 0f,
+                        endY = marginYPx,
+                    ),
+                topLeft = Offset.Zero,
+                size = Size(size.width, marginYPx),
+            )
+        }
+        val bottomY = marginYPx + videoHeightPx
+        val bottomH = size.height - bottomY
+        if (bottomH > 0f) {
+            drawRect(
+                brush =
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, borderColor),
+                        startY = bottomY,
+                        endY = size.height,
+                    ),
+                topLeft = Offset(0f, bottomY),
+                size = Size(size.width, bottomH),
+            )
+        }
+        if (marginXPx > 0f) {
+            drawRect(
+                brush =
+                    Brush.horizontalGradient(
+                        colors = listOf(borderColor, Color.Transparent),
+                        startX = 0f,
+                        endX = marginXPx,
+                    ),
+                topLeft = Offset.Zero,
+                size = Size(marginXPx, size.height),
+            )
+        }
+        val rightX = marginXPx + videoWidthPx
+        val rightW = size.width - rightX
+        if (rightW > 0f) {
+            drawRect(
+                brush =
+                    Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, borderColor),
+                        startX = rightX,
+                        endX = size.width,
+                    ),
+                topLeft = Offset(rightX, 0f),
+                size = Size(rightW, size.height),
+            )
         }
     }
 }
@@ -668,4 +1160,80 @@ private fun applyFastSeparableBlur(
             input = output
         }
     }
+}
+
+@Composable
+private fun AmbientGlowPreviewContent(
+    applyBlackBorder: Boolean,
+    videoMargin: Dp,
+) {
+    val previewImage = remember {
+        val pixels =
+            IntArray(PIXEL_COUNT) { index ->
+                val x = index % GRID_WIDTH
+                val y = index / GRID_WIDTH
+                val r = (40 + x * 14).coerceIn(0, 255)
+                val g = (30 + y * 22).coerceIn(0, 255)
+                val b = (220 - x * 8).coerceIn(0, 255)
+                (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        createBitmap(GRID_WIDTH, GRID_HEIGHT)
+            .apply {
+                setPixels(pixels, 0, GRID_WIDTH, 0, 0, GRID_WIDTH, GRID_HEIGHT)
+            }
+            .asImageBitmap()
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+            Canvas(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .alpha(0.65f)
+                        .then(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.blur(64.dp)
+                            } else {
+                                Modifier
+                            },
+                        ),
+            ) {
+                drawAmbientCanvasContent(
+                    image = previewImage,
+                    videoMarginPx = videoMargin.toPx(),
+                    blackBorderAlpha = if (applyBlackBorder) 1f else 0f,
+                )
+            }
+        }
+    }
+}
+
+@Preview(
+    name = "Ambient Glow - Fullscreen",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+    widthDp = 360,
+    heightDp = 200,
+)
+@Composable
+private fun AmbientPlayerBackgroundFullscreenPreview() {
+    AmbientGlowPreviewContent(
+        applyBlackBorder = false,
+        videoMargin = 0.dp,
+    )
+}
+
+@Preview(
+    name = "Ambient Glow - Shrunk with Black Border",
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+    widthDp = 360,
+    heightDp = 200,
+)
+@Composable
+private fun AmbientPlayerBackgroundShrunkPreview() {
+    AmbientGlowPreviewContent(
+        applyBlackBorder = true,
+        videoMargin = 48.dp,
+    )
 }

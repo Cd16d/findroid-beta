@@ -6,7 +6,9 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Rect as AndroidRect
 import android.media.AudioManager
+import android.os.Build
 import android.provider.Settings
+import android.view.SurfaceView
 import android.view.View
 import android.view.accessibility.CaptioningManager
 import androidx.activity.compose.BackHandler
@@ -99,6 +101,7 @@ import androidx.media3.ui.SubtitleView
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.PlayerActivity
 import dev.jdtech.jellyfin.core.presentation.components.AmbientPlayerBackground
+import dev.jdtech.jellyfin.core.presentation.components.computeAmbientBorderAlpha
 import dev.jdtech.jellyfin.isControlsLocked
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.player.core.R as PlayerR
@@ -821,9 +824,9 @@ fun PlayerScreen(
 
             val titleTopPadding = maxOf(minTitleTopPadding, (videoTop - titleContentHeight) / 2)
 
-            val ambientWidth = if (shouldShrinkVideo) targetWidth + 600.dp else screenWidth
-            val ambientHeight = if (shouldShrinkVideo) targetHeight + 600.dp else screenHeight
-            val ambientVideoMargin = if (shouldShrinkVideo) 300.dp else 0.dp
+            val ambientWidth = if (isShrunkOrAnimating) targetWidth + 600.dp else screenWidth
+            val ambientHeight = if (isShrunkOrAnimating) targetHeight + 600.dp else screenHeight
+            val ambientVideoMargin = if (isShrunkOrAnimating) 300.dp else 0.dp
 
             val cardWidth = calculateTrickplayCardWidth(uiState.currentTrickplay, videoAspectRatio)
             val cardHalfWidth = cardWidth / 2
@@ -850,7 +853,7 @@ fun PlayerScreen(
                 )
 
             val hasBlackBars =
-                shouldShrinkVideo ||
+                isShrunkOrAnimating ||
                     (currentResizeMode == PlayerResizeMode.FIT &&
                         (fullVideoWidth < screenWidth - 1.dp ||
                             fullVideoHeight < screenHeight - 1.dp))
@@ -895,8 +898,10 @@ fun PlayerScreen(
                             enabled = isAmbientActive,
                             currentPositionMs = currentPosition,
                             isPanelOpen = isPanelOpen,
-                            applyBlackBorder = shouldShrinkVideo,
+                            applyBlackBorder = isShrunkOrAnimating,
+                            blackBorderAlpha = computeAmbientBorderAlpha(panelProgressState.value),
                             videoMargin = ambientVideoMargin,
+                            isHdrContent = uiState.isHdrContent,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -934,6 +939,10 @@ fun PlayerScreen(
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).also { playerView ->
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                    (playerView.videoSurfaceView as? SurfaceView)
+                                        ?.setZOrderMediaOverlay(true)
+                                }
                                 onPlayerViewAvailable(playerView)
                                 playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                                     onPlayerViewAvailable(playerView)
