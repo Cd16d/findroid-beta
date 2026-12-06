@@ -29,13 +29,9 @@ internal class MpvCallQueue(name: String = "mpv-calls") {
      */
     @Volatile private var stuck = false
 
-    /**
-     * Logs [label] and runs [block] on the mpv thread after every call posted before it. Returns at
-     * once.
-     */
+    /** Runs [block] on the mpv thread after every call posted before it. Returns at once. */
     fun post(label: String, block: () -> Unit) {
         if (closed) return
-        Timber.v(label)
         try {
             executor.execute { runLogged(block) }
         } catch (_: RejectedExecutionException) {
@@ -44,13 +40,11 @@ internal class MpvCallQueue(name: String = "mpv-calls") {
     }
 
     /**
-     * Logs [label], runs [block] on the mpv thread and waits up to [timeoutMs] for its result. Null
-     * when it takes longer (the call still runs when mpv gets to it), when it fails or after
-     * [close].
+     * Runs [block] on the mpv thread and waits up to [timeoutMs] for its result. Null when it takes
+     * longer (the call still runs when mpv gets to it), when it fails or after [close].
      */
     fun <T> read(label: String, timeoutMs: Long = READ_TIMEOUT_MS, block: () -> T?): T? {
         if (closed) return null
-        Timber.v(label)
         // Still queued while stuck: the call keeps its place in the order, and when it is done it
         // clears [stuck] again.
         val wasStuck = stuck

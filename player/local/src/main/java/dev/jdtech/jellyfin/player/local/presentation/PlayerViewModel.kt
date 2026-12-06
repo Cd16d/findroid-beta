@@ -222,6 +222,7 @@ constructor(
         val hasPreviousItem: Boolean = false,
         val hasNextItem: Boolean = false,
         val isHdrContent: Boolean = false,
+        val isHdrPq: Boolean = false,
     )
 
     private var items: MutableList<PlayerItem> = mutableListOf()
@@ -607,16 +608,19 @@ constructor(
                 .onEach { outputState ->
                     val formatted = formatMpvVideoOutput(outputState)
                     val hdrActive = outputState.isNativeHdrActive
+                    val hdrPq = outputState.outputMode == MpvHdrOutputMode.HDR10
                     _uiState.update { state ->
                         val cur = state.playbackInfoData
                         if (
                             cur.nerdStats.videoOutput == formatted &&
-                                state.isHdrContent == hdrActive
+                                state.isHdrContent == hdrActive &&
+                                state.isHdrPq == hdrPq
                         ) {
                             state
                         } else {
                             state.copy(
                                 isHdrContent = hdrActive,
+                                isHdrPq = hdrPq,
                                 playbackInfoData =
                                     cur.copy(
                                         nerdStats = cur.nerdStats.copy(videoOutput = formatted),
@@ -1484,27 +1488,40 @@ constructor(
         }
     }
 
-    private fun resolveIsHdrVideoOutput(tracks: Tracks): Boolean {
+    private fun resolveVideoHdrFlags(tracks: Tracks): Pair<Boolean, Boolean> {
         if (isMpv) {
-            return (player as? MPVPlayer)?.videoOutputState?.value?.isNativeHdrActive == true
+            val mode = (player as? MPVPlayer)?.videoOutputState?.value?.outputMode
+            val isHdr = mode == MpvHdrOutputMode.HDR10 || mode == MpvHdrOutputMode.HLG
+            val isPq = mode == MpvHdrOutputMode.HDR10
+            return isHdr to isPq
         }
-        return tracks.groups.any { group ->
-            group.type == C.TRACK_TYPE_VIDEO &&
-                group.isSelected &&
-                (0 until group.length).any { trackIndex ->
-                    group.isTrackSelected(trackIndex) &&
-                        isHdrColorTransfer(
-                            group.getTrackFormat(trackIndex).colorInfo?.colorTransfer
-                                ?: Format.NO_VALUE,
-                        )
+        var isHdr = false
+        var isPq = false
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO || !group.isSelected) continue
+            for (trackIndex in 0 until group.length) {
+                if (!group.isTrackSelected(trackIndex)) continue
+                val transfer =
+                    group.getTrackFormat(trackIndex).colorInfo?.colorTransfer ?: Format.NO_VALUE
+                if (isHdrColorTransfer(transfer)) {
+                    isHdr = true
+                    if (transfer == C.COLOR_TRANSFER_ST2084) {
+                        isPq = true
+                    }
                 }
+            }
         }
+        return isHdr to isPq
     }
 
     override fun onTracksChanged(tracks: Tracks) {
-        val hdrActive = resolveIsHdrVideoOutput(tracks)
+        val (hdrActive, hdrPq) = resolveVideoHdrFlags(tracks)
         _uiState.update { state ->
-            if (state.isHdrContent == hdrActive) state else state.copy(isHdrContent = hdrActive)
+            if (state.isHdrContent == hdrActive && state.isHdrPq == hdrPq) {
+                state
+            } else {
+                state.copy(isHdrContent = hdrActive, isHdrPq = hdrPq)
+            }
         }
         updateAvailableAudioTracks()
         val pendingId = pendingExternalSubtitleId
@@ -2399,7 +2416,6 @@ constructor(
             }
         val videoOutputText =
             (player as? MPVPlayer)?.let { mpvPlayer ->
-                mpvPlayer.refreshVideoOutputState()
                 formatMpvVideoOutput(mpvPlayer.videoOutputState.value)
             }
 

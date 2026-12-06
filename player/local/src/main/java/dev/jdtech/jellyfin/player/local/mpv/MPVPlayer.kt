@@ -36,7 +36,6 @@ import androidx.media3.common.util.ListenerSet
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.Util
 import dev.jdtech.jellyfin.player.core.R as CoreR
-import dev.jdtech.jellyfin.player.local.BuildConfig
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvAo
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvHwdec
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvVo
@@ -252,11 +251,9 @@ private constructor(
         mpvLib =
             MPVLib.create(context) ?: throw IllegalStateException("MPVLib.create() returned null")
 
-        // Only forward info, warning and error messages to logcat on release builds. Debug builds
-        // keep mpv's verbose default.
-        if (!BuildConfig.DEBUG) {
-            mpvLib.requestLogMessages("info")
-        }
+        // Limit mpv log messages to info/warn/error/fatal in all build types to avoid per-frame
+        // verbose MediaCodec/FFmpeg logcat flooding while preserving playback diagnostics.
+        mpvLib.requestLogMessages("info")
 
         // General
         mpvLib.setOptionString("config", "yes")
@@ -337,7 +334,7 @@ private constructor(
                 Property("core-idle", MpvFormat.MPV_FORMAT_FLAG),
                 Property("eof-reached", MpvFormat.MPV_FORMAT_FLAG),
                 Property("seekable", MpvFormat.MPV_FORMAT_FLAG),
-                Property("time-pos", MpvFormat.MPV_FORMAT_INT64),
+                Property("time-pos", MpvFormat.MPV_FORMAT_DOUBLE),
                 Property("duration", MpvFormat.MPV_FORMAT_INT64),
                 Property("demuxer-cache-time", MpvFormat.MPV_FORMAT_INT64),
                 Property("demuxer-cache-duration", MpvFormat.MPV_FORMAT_DOUBLE),
@@ -348,6 +345,8 @@ private constructor(
                 Property("dheight", MpvFormat.MPV_FORMAT_INT64),
                 Property("width", MpvFormat.MPV_FORMAT_INT64),
                 Property("height", MpvFormat.MPV_FORMAT_INT64),
+                Property("frame-drop-count", MpvFormat.MPV_FORMAT_INT64),
+                Property("decoder-frame-drop-count", MpvFormat.MPV_FORMAT_INT64),
                 Property("audio-params/channel-count", MpvFormat.MPV_FORMAT_INT64),
                 Property("video-params/gamma", MpvFormat.MPV_FORMAT_STRING),
                 Property("video-params/primaries", MpvFormat.MPV_FORMAT_STRING),
@@ -455,7 +454,7 @@ private constructor(
     private var currentSurfaceSize: Size = Size.UNKNOWN
     private var isSeekable: Boolean = false
     private var currentMediaItemIndex: Int = 0
-    private var currentPositionMs: Long? = null
+    @Volatile private var currentPositionMs: Long? = null
     private var currentDurationMs: Long? = null
     private var currentCacheTimeMs: Long? = null
     private var currentDemuxerCacheDurationMs: Long? = null
@@ -471,30 +470,59 @@ private constructor(
     private var isEofHandled = false
     private var isPausedForCache = false
     private var isCoreIdle = true
-    private var isSeekInProgress = false
+    @Volatile private var isSeekInProgress = false
+    @Volatile private var observedDWidth: Int? = null
+    @Volatile private var observedDHeight: Int? = null
+    @Volatile private var observedWidth: Int? = null
+    @Volatile private var observedHeight: Int? = null
+    @Volatile private var observedFrameDropCount: Long = 0L
+    @Volatile private var observedDecoderFrameDropCount: Long = 0L
+    private var lastSeekOriginPositionMs: Long = 0L
 
     // mpv events
     override fun eventProperty(property: String) {
         handler.post {
             if (isReleased) return@post
+            val activelyPlayingOrPaused =
+                isPlayerReady && playbackState != STATE_IDLE && playbackState != STATE_ENDED
             when (property) {
                 "video-params/gamma" -> {
-                    currentSourceGamma = null
-                    updateDynamicHdrHints()
-                    emitVideoOutputState()
+                    if (activelyPlayingOrPaused) {
+                        scheduleVideoOutputRefresh()
+                    } else {
+                        currentSourceGamma = null
+                        updateDynamicHdrHints()
+                        emitVideoOutputState()
+                    }
                 }
                 "video-params/primaries" -> {
-                    currentSourcePrimaries = null
-                    emitVideoOutputState()
+                    if (activelyPlayingOrPaused) {
+                        scheduleVideoOutputRefresh()
+                    } else {
+                        currentSourcePrimaries = null
+                        emitVideoOutputState()
+                    }
                 }
                 "video-params/colormatrix" -> {
-                    currentSourceColormatrix = null
-                    emitVideoOutputState()
+                    if (activelyPlayingOrPaused) {
+                        scheduleVideoOutputRefresh()
+                    } else {
+                        currentSourceColormatrix = null
+                        emitVideoOutputState()
+                    }
                 }
                 "video-target-params/gamma" -> {
-                    currentTargetGamma = null
-                    emitVideoOutputState()
+                    if (activelyPlayingOrPaused) {
+                        scheduleVideoOutputRefresh()
+                    } else {
+                        currentTargetGamma = null
+                        emitVideoOutputState()
+                    }
                 }
+                "dwidth" -> if (!isPlayerReady) observedDWidth = null
+                "dheight" -> if (!isPlayerReady) observedDHeight = null
+                "width" -> if (!isPlayerReady) observedWidth = null
+                "height" -> if (!isPlayerReady) observedHeight = null
             }
         }
     }
@@ -593,7 +621,6 @@ private constructor(
             if (isReleased) return@post
             try {
                 when (property) {
-                    "time-pos" -> currentPositionMs = value * C.MILLIS_PER_SECOND
                     "duration" -> {
                         val newDuration = value * C.MILLIS_PER_SECOND
                         if (currentDurationMs != newDuration) {
@@ -601,10 +628,25 @@ private constructor(
                         }
                     }
                     "demuxer-cache-time" -> currentCacheTimeMs = value * C.MILLIS_PER_SECOND
-                    "dwidth",
-                    "dheight",
-                    "width",
-                    "height" -> checkAndUpdateVideoSize()
+                    "dwidth" -> {
+                        observedDWidth = value.toInt()
+                        checkAndUpdateVideoSize()
+                    }
+                    "dheight" -> {
+                        observedDHeight = value.toInt()
+                        checkAndUpdateVideoSize()
+                    }
+                    "width" -> {
+                        observedWidth = value.toInt()
+                        checkAndUpdateVideoSize()
+                    }
+                    "height" -> {
+                        observedHeight = value.toInt()
+                        checkAndUpdateVideoSize()
+                    }
+                    "frame-drop-count" -> observedFrameDropCount = value.coerceAtLeast(0L)
+                    "decoder-frame-drop-count" ->
+                        observedDecoderFrameDropCount = value.coerceAtLeast(0L)
                     "audio-params/channel-count" -> {
                         val channels = value.toInt()
                         if (channels > 0 && channels != currentAudioChannelCount) {
@@ -647,6 +689,12 @@ private constructor(
     }
 
     override fun eventProperty(property: String, value: Double) {
+        if (property == "time-pos") {
+            if (!isReleased && !isSeekInProgress && value.isFinite() && value >= 0.0) {
+                currentPositionMs = (value * C.MILLIS_PER_SECOND).roundToLong()
+            }
+            return
+        }
         handler.post {
             if (isReleased) return@post
             try {
@@ -732,10 +780,16 @@ private constructor(
                         isSeekInProgress = true
                         currentCacheTimeMs = null
                         currentDemuxerCacheDurationMs = 0L
+                        val oldPositionInfo = buildPositionInfo(lastSeekOriginPositionMs)
+                        val newPositionInfo =
+                            buildPositionInfo(currentPositionMs ?: lastSeekOriginPositionMs)
                         setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
                         listeners.sendEvent(EVENT_POSITION_DISCONTINUITY) { listener ->
-                            @Suppress("DEPRECATION")
-                            listener.onPositionDiscontinuity(DISCONTINUITY_REASON_SEEK)
+                            listener.onPositionDiscontinuity(
+                                oldPositionInfo,
+                                newPositionInfo,
+                                DISCONTINUITY_REASON_SEEK,
+                            )
                         }
                     }
                     MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
@@ -750,6 +804,7 @@ private constructor(
                                     } else {
                                         "absolute"
                                     }
+                                lastSeekOriginPositionMs = currentPositionMs ?: 0L
                                 initialSeekTo = 0L
                                 initialSeekExact = false
                                 currentPositionMs = seekToMs
@@ -1235,6 +1290,21 @@ private constructor(
             .build()
     }
 
+    private fun buildPositionInfo(positionMs: Long): Player.PositionInfo {
+        val safePositionMs = positionMs.coerceAtLeast(0L)
+        return Player.PositionInfo(
+            currentMediaItemIndex,
+            currentMediaItemIndex,
+            currentMediaItem,
+            currentMediaItemIndex,
+            currentMediaItemIndex,
+            safePositionMs,
+            safePositionMs,
+            C.INDEX_UNSET,
+            C.INDEX_UNSET,
+        )
+    }
+
     private fun resetInternalState(preserveDuration: Boolean = false) {
         isPlayerReady = false
         isSeekable = false
@@ -1246,6 +1316,13 @@ private constructor(
         playerError = null
         playbackState = STATE_IDLE
         currentPositionMs = null
+        lastSeekOriginPositionMs = 0L
+        observedDWidth = null
+        observedDHeight = null
+        observedWidth = null
+        observedHeight = null
+        observedFrameDropCount = 0L
+        observedDecoderFrameDropCount = 0L
         if (!preserveDuration) {
             currentDurationMs = null
         }
@@ -1472,6 +1549,7 @@ private constructor(
             initialSeekTo =
                 if (isPlayerReady) {
                     if (seekTo > 0L || positionMs != C.TIME_UNSET) {
+                        lastSeekOriginPositionMs = currentPositionMs ?: 0L
                         isSeekInProgress = true
                         currentPositionMs = seekTo
                         currentCacheTimeMs = null
@@ -1507,6 +1585,7 @@ private constructor(
         if (isReleased) return
         val clampedMs = positionMs.coerceAtLeast(0L)
         if (isPlayerReady) {
+            lastSeekOriginPositionMs = currentPositionMs ?: 0L
             isSeekInProgress = true
             initialSeekTo = 0L
             initialSeekExact = false
@@ -1720,12 +1799,6 @@ private constructor(
      * prospective position in milliseconds if the [current timeline][.getCurrentTimeline] is empty.
      */
     override fun getCurrentPosition(): Long {
-        if (isPlayerReady && !isReleased && playbackState != STATE_BUFFERING) {
-            val preciseSeconds = runCatching { mpv.getPropertyDouble("time-pos") }.getOrNull()
-            if (preciseSeconds != null && preciseSeconds.isFinite() && preciseSeconds >= 0.0) {
-                return (preciseSeconds * C.MILLIS_PER_SECOND).roundToLong()
-            }
-        }
         return currentPositionMs ?: if (initialSeekTo > 0L) initialSeekTo else C.TIME_UNSET
     }
 
@@ -1919,18 +1992,17 @@ private constructor(
      */
     override fun getVideoSize(): VideoSize {
         if (isReleased) return VideoSize.UNKNOWN
-        return try {
-            val dw = mpv.getPropertyInt("dwidth")
-            val dh = mpv.getPropertyInt("dheight")
-            if (dw != null && dh != null && dw > 0 && dh > 0) {
-                return VideoSize(dw, dh)
-            }
-            val width = mpv.getPropertyInt("width")
-            val height = mpv.getPropertyInt("height")
-            if (width == null || height == null || width <= 0 || height <= 0) VideoSize.UNKNOWN
-            else VideoSize(width, height)
-        } catch (_: Exception) {
+        val dw = observedDWidth
+        val dh = observedDHeight
+        if (dw != null && dh != null && dw > 0 && dh > 0) {
+            return VideoSize(dw, dh)
+        }
+        val width = observedWidth
+        val height = observedHeight
+        return if (width == null || height == null || width <= 0 || height <= 0) {
             VideoSize.UNKNOWN
+        } else {
+            VideoSize(width, height)
         }
     }
 
@@ -1958,11 +2030,7 @@ private constructor(
         }
     }
 
-    fun getDroppedFrames(): Long {
-        val drop = mpv.getPropertyInt("drop-frame-count") ?: 0
-        val voDrop = mpv.getPropertyInt("vo-drop-frame-count") ?: 0
-        return (drop + voDrop).toLong()
-    }
+    fun getDroppedFrames(): Long = observedFrameDropCount + observedDecoderFrameDropCount
 
     private fun refreshDisplayHdrSupport(display: Display?) {
         if (display == null) return
@@ -2173,17 +2241,17 @@ private constructor(
                 PlayerResizeMode.ZOOM -> {
                     mpv.setPropertyBoolean("keepaspect", true)
                     mpv.setPropertyDouble("panscan", 1.0)
-                    mpv.setPropertyString("video-aspect-override", "-1")
+                    mpv.setPropertyString("video-aspect-override", "no")
                 }
                 PlayerResizeMode.FILL -> {
                     mpv.setPropertyBoolean("keepaspect", false)
                     mpv.setPropertyDouble("panscan", 0.0)
-                    mpv.setPropertyString("video-aspect-override", "-1")
+                    mpv.setPropertyString("video-aspect-override", "no")
                 }
                 PlayerResizeMode.FIT -> {
                     mpv.setPropertyBoolean("keepaspect", true)
                     mpv.setPropertyDouble("panscan", 0.0)
-                    mpv.setPropertyString("video-aspect-override", "-1")
+                    mpv.setPropertyString("video-aspect-override", "no")
                 }
             }
         }

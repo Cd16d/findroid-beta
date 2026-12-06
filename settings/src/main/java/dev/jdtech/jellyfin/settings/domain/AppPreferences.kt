@@ -66,7 +66,7 @@ constructor(
     val showProfilePickerOnStartup = Preference("pref_show_profile_picker_on_startup", true)
 
     // Player
-    val playerBackend = Preference("pref_player_backend", PlayerBackend.EXOPLAYER.name.lowercase())
+    val playerBackend = Preference("pref_player_backend", PlayerBackend.MPV.name.lowercase())
     val playerBrightness = Preference("pref_player_brightness", -1.0f)
     val playerOrientation =
         Preference("pref_player_orientation", PlayerOrientation.SENSOR.name.lowercase())

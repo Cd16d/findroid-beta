@@ -1,8 +1,6 @@
 package dev.jdtech.jellyfin.presentation.player
 
 import android.content.Context
-import android.os.Build
-import android.view.SurfaceView
 import android.view.View
 import android.view.accessibility.CaptioningManager
 import androidx.activity.compose.BackHandler
@@ -278,6 +276,20 @@ fun PlayerScreen(
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     isBuffering = playbackState == Player.STATE_BUFFERING
+                    val pos = viewModel.player.currentPosition
+                    if (pos >= 0L) currentPosition = pos
+                    val buf = viewModel.player.bufferedPosition
+                    if (buf >= 0L) bufferedPosition = buf
+                }
+
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    if (newPosition.positionMs >= 0L) {
+                        currentPosition = newPosition.positionMs
+                    }
                     val buf = viewModel.player.bufferedPosition
                     if (buf >= 0L) bufferedPosition = buf
                 }
@@ -660,10 +672,12 @@ fun PlayerScreen(
                 enabled = isAmbientActive,
                 ambientAlpha = 0.55f,
                 currentPositionMs = currentPosition,
+                isBuffering = isBuffering,
                 isPanelOpen = isPanelOpen,
                 applyBlackBorder = isPanelOpenOrAnimating,
                 blackBorderAlpha = computeAmbientBorderAlpha(panelProgress),
                 isHdrContent = uiState.isHdrContent,
+                isHdrPq = uiState.isHdrPq,
                 modifier = Modifier.requiredSize(ambientWidth, ambientHeight),
             )
 
@@ -675,10 +689,6 @@ fun PlayerScreen(
                 AndroidView(
                     factory = { ctx ->
                         PlayerView(ctx).also { playerView ->
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                (playerView.videoSurfaceView as? SurfaceView)
-                                    ?.setZOrderMediaOverlay(true)
-                            }
                             playerView.useController = false
                             playerView.controllerAutoShow = false
                             playerView.player = viewModel.player
