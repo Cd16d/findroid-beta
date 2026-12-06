@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.core.presentation.components
 
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
 
@@ -10,11 +11,47 @@ private const val PQ_C2 = 2413.0 / 128.0
 private const val PQ_C3 = 2392.0 / 128.0
 
 internal const val PQ_LINEAR_TO_SCRGB = 10_000f / 203f
+internal const val HLG_LINEAR_TO_SCRGB = 1_000f / 203f
 internal const val SCRGB_SOFT_KNEE = 2.0f
 internal const val SCRGB_PEAK_CEILING = 4.0f
 internal const val SCRGB_SDR_WINDOW_SOFT_KNEE = 0.70f
 internal const val SCRGB_SDR_WINDOW_PEAK_CEILING = 1.0f
 private const val SCRGB_MIN_GAMUT_LOBE = -2.0f
+
+private const val HLG_A = 0.17883277
+private const val HLG_B = 0.28466892
+private const val HLG_C = 0.55991073
+private const val HLG_SYSTEM_GAMMA = 1.2
+private const val API_ANDROID_14 = 34
+private const val API_ANDROID_15 = 35
+
+/** How `PixelCopy` frames from an HDR surface should be decoded into linear scRGB. */
+internal enum class HdrCaptureMode {
+    DIRECT_BT2020_PQ,
+    TAGGED_LINEAR_SCRGB,
+    RAW_UNTAGGED_BT2020,
+}
+
+/**
+ * Selects how HDR `SurfaceView` frames are read back based on Android API level and producer:
+ * - API 35+: `Readback.cpp` falls back to `AHardwareBuffer_getDataSpace`, so `BT2020_PQ` works for
+ *   both local EGL and external `MediaCodec` surfaces.
+ * - API 28–34 with external `MediaCodec` (ExoPlayer): `Surface.getBuffersDataSpace` stays `0`, so
+ *   `Readback` defaults to `sRGB`; copying into `EXTENDED_SRGB` preserves raw BT.2020 PQ/HLG code
+ *   values for explicit linearization.
+ * - API 28–34 with in-process EGL (MPV): EGL updates `Surface.mDataSpace`, so API 34 uses
+ *   `BT2020_PQ` directly and API 28–33 uses `LINEAR_EXTENDED_SRGB` with PQ scale compensation.
+ */
+internal fun resolveHdrCaptureMode(
+    sdkInt: Int,
+    isExternalCodecSurface: Boolean,
+): HdrCaptureMode =
+    when {
+        sdkInt >= API_ANDROID_15 -> HdrCaptureMode.DIRECT_BT2020_PQ
+        isExternalCodecSurface -> HdrCaptureMode.RAW_UNTAGGED_BT2020
+        sdkInt >= API_ANDROID_14 -> HdrCaptureMode.DIRECT_BT2020_PQ
+        else -> HdrCaptureMode.TAGGED_LINEAR_SCRGB
+    }
 
 /**
  * Applies a multi-pass 3-tap separable box blur over a single floating-point color channel without
@@ -78,9 +115,23 @@ internal fun pqToLinearChannel(pq: Float): Float {
 }
 
 /**
- * Converts a normalized BT.2020 linear pixel (`1.0 = 10,000 nits`) into linear extended-sRGB
- * (scRGB, BT.709 primaries with `1.0 = 203 nits` SDR white) without clipping wide-gamut negative
- * lobes or extended highlights.
+ * Converts a normalized HLG code value `[0, 1]` to scene linear light `[0, 1]` via ITU-R BT.2100.
+ */
+internal fun hlgToSceneLinearChannel(hlg: Float): Float {
+    if (!hlg.isFinite()) return 0f
+    val v = hlg.coerceIn(0f, 1f).toDouble()
+    if (v <= 0.0) return 0f
+    return if (v <= 0.5) {
+        (v * v / 3.0).toFloat()
+    } else {
+        ((exp((v - HLG_C) / HLG_A) + HLG_B) / 12.0).toFloat()
+    }
+}
+
+/**
+ * Converts a normalized BT.2020 linear pixel into linear extended-sRGB (scRGB, BT.709 primaries
+ * with `1.0 = 203 nits` SDR white) without clipping wide-gamut negative lobes or extended
+ * highlights.
  */
 internal fun bt2020LinearToScRgb(
     r2020: Float,
@@ -90,13 +141,45 @@ internal fun bt2020LinearToScRgb(
     outG: FloatArray,
     outB: FloatArray,
     index: Int,
+    luminanceScale: Float = PQ_LINEAR_TO_SCRGB,
 ) {
     val r = if (r2020.isFinite()) r2020.coerceIn(0f, 1f) else 0f
     val g = if (g2020.isFinite()) g2020.coerceIn(0f, 1f) else 0f
     val b = if (b2020.isFinite()) b2020.coerceIn(0f, 1f) else 0f
-    outR[index] = (1.6604910f * r - 0.5876411f * g - 0.0728499f * b) * PQ_LINEAR_TO_SCRGB
-    outG[index] = (-0.1245505f * r + 1.1328999f * g - 0.0083494f * b) * PQ_LINEAR_TO_SCRGB
-    outB[index] = (-0.0181508f * r - 0.1005789f * g + 1.1187297f * b) * PQ_LINEAR_TO_SCRGB
+    outR[index] = (1.6604910f * r - 0.5876411f * g - 0.0728499f * b) * luminanceScale
+    outG[index] = (-0.1245505f * r + 1.1328999f * g - 0.0083494f * b) * luminanceScale
+    outB[index] = (-0.0181508f * r - 0.1005789f * g + 1.1187297f * b) * luminanceScale
+}
+
+/**
+ * Converts a normalized non-linear BT.2020 HLG pixel into linear scRGB (`1.0 = 203 nits`) by
+ * applying the ITU-R BT.2100 inverse OETF and 1,000-nit reference OOTF (`gamma = 1.2`) followed by
+ * the BT.2020-to-BT.709 gamut transform.
+ */
+internal fun hlgBt2020ToScRgb(
+    rHlg: Float,
+    gHlg: Float,
+    bHlg: Float,
+    outR: FloatArray,
+    outG: FloatArray,
+    outB: FloatArray,
+    index: Int,
+) {
+    val rs = hlgToSceneLinearChannel(rHlg)
+    val gs = hlgToSceneLinearChannel(gHlg)
+    val bs = hlgToSceneLinearChannel(bHlg)
+    val ys = (0.2627f * rs + 0.6780f * gs + 0.0593f * bs).coerceAtLeast(0f)
+    val ootfGain = if (ys > 0f) ys.toDouble().pow(HLG_SYSTEM_GAMMA - 1.0).toFloat() else 0f
+    bt2020LinearToScRgb(
+        r2020 = rs * ootfGain,
+        g2020 = gs * ootfGain,
+        b2020 = bs * ootfGain,
+        outR = outR,
+        outG = outG,
+        outB = outB,
+        index = index,
+        luminanceScale = HLG_LINEAR_TO_SCRGB,
+    )
 }
 
 /**

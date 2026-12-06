@@ -152,6 +152,8 @@ fun hasAmbientBlackBars(
  * @param videoMargin Margin surrounding the active video rect to extrude edges into.
  * @param isHdrContent Whether active video output uses HDR (PQ or HLG).
  * @param isHdrPq Whether active HDR output uses ST.2084 PQ (`true`) rather than HLG (`false`).
+ * @param isExternalCodecSurface Whether video frames are written by an out-of-process codec (such
+ *   as ExoPlayer `MediaCodec`) rather than in-process EGL (MPV).
  * @param blackBorderAlpha Optional explicit alpha (`0f..1f`) driving the black-border vignette.
  */
 @Composable
@@ -168,6 +170,7 @@ fun AmbientPlayerBackground(
     videoMargin: Dp = 300.dp,
     isHdrContent: Boolean = false,
     isHdrPq: Boolean = false,
+    isExternalCodecSurface: Boolean = false,
     blackBorderAlpha: Float? = null,
 ) {
     val enabledAlpha by
@@ -222,6 +225,7 @@ fun AmbientPlayerBackground(
             blackBorderAlpha = resolvedBlackBorderAlpha,
             videoMargin = videoMargin,
             isHdrPq = isHdrPq,
+            isExternalCodecSurface = isExternalCodecSurface,
             onFallbackToSdr = { hdrFallbackTriggered = true },
         )
     } else {
@@ -541,15 +545,26 @@ private fun HdrAmbientPlayerBackground(
     blackBorderAlpha: Float,
     videoMargin: Dp,
     isHdrPq: Boolean,
+    isExternalCodecSurface: Boolean,
     onFallbackToSdr: () -> Unit,
 ) {
-    val useDirectPqCapture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    val captureMode =
+        remember(isExternalCodecSurface) {
+            resolveHdrCaptureMode(Build.VERSION.SDK_INT, isExternalCodecSurface)
+        }
+    val useHdrWindowRange = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val captureColorSpace =
-        remember(useDirectPqCapture) {
-            if (useDirectPqCapture) {
-                ColorSpace.get(ColorSpace.Named.BT2020_PQ)
-            } else {
-                ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
+        remember(captureMode) {
+            when (captureMode) {
+                HdrCaptureMode.DIRECT_BT2020_PQ ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ColorSpace.get(ColorSpace.Named.BT2020_PQ)
+                    } else {
+                        ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
+                    }
+                HdrCaptureMode.TAGGED_LINEAR_SCRGB ->
+                    ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
+                HdrCaptureMode.RAW_UNTAGGED_BT2020 -> ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB)
             }
         }
     val displayColorSpace = remember { ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB) }
@@ -641,8 +656,8 @@ private fun HdrAmbientPlayerBackground(
     var hasDrawnFirstFrame by remember { mutableStateOf(false) }
     var frameRevision by remember { mutableLongStateOf(0L) }
     var consecutiveCopyFailures by remember { mutableIntStateOf(0) }
-    var loggedFirstCapture by remember(playerView, isHdrPq) { mutableStateOf(false) }
-    var loggedFirstCopyError by remember(playerView, isHdrPq) { mutableStateOf(false) }
+    var loggedFirstCapture by remember(playerView, captureMode, isHdrPq) { mutableStateOf(false) }
+    var loggedFirstCopyError by remember(playerView, captureMode, isHdrPq) { mutableStateOf(false) }
     var copyHandler by remember { mutableStateOf<Handler?>(null) }
 
     @SuppressLint("HalfFloat") val halfOne = remember { Half.toHalf(1f) }
@@ -687,7 +702,12 @@ private fun HdrAmbientPlayerBackground(
             ) {
                 var captured = false
                 val isPq = currentIsHdrPq
-                val pqScale = if (!useDirectPqCapture && isPq) PQ_LINEAR_TO_SCRGB else 1f
+                val pqScale =
+                    if (captureMode == HdrCaptureMode.TAGGED_LINEAR_SCRGB && isPq) {
+                        PQ_LINEAR_TO_SCRGB
+                    } else {
+                        1f
+                    }
                 var rawMax = 0f
                 var outMax = 0f
                 val copyResult =
@@ -701,36 +721,86 @@ private fun HdrAmbientPlayerBackground(
                             // highlight compression
                             for (i in 0 until PIXEL_COUNT) {
                                 val base = i * 4
-                                if (useDirectPqCapture) {
-                                    bt2020LinearToScRgb(
-                                        r2020 =
-                                            pqToLinearChannel(
-                                                readPqHalfChannel(captureShortBuffer.get(base)),
-                                            ),
-                                        g2020 =
-                                            pqToLinearChannel(
-                                                readPqHalfChannel(captureShortBuffer.get(base + 1)),
-                                            ),
-                                        b2020 =
-                                            pqToLinearChannel(
-                                                readPqHalfChannel(captureShortBuffer.get(base + 2)),
-                                            ),
-                                        outR = rawR,
-                                        outG = rawG,
-                                        outB = rawB,
-                                        index = i,
-                                    )
-                                    rawMax = maxOf(rawMax, rawR[i], rawG[i], rawB[i])
-                                } else {
-                                    val r = readExtendedHalfChannel(captureShortBuffer.get(base))
-                                    val g =
-                                        readExtendedHalfChannel(captureShortBuffer.get(base + 1))
-                                    val b =
-                                        readExtendedHalfChannel(captureShortBuffer.get(base + 2))
-                                    rawMax = maxOf(rawMax, r, g, b)
-                                    rawR[i] = r * pqScale
-                                    rawG[i] = g * pqScale
-                                    rawB[i] = b * pqScale
+                                when (captureMode) {
+                                    HdrCaptureMode.DIRECT_BT2020_PQ -> {
+                                        bt2020LinearToScRgb(
+                                            r2020 =
+                                                pqToLinearChannel(
+                                                    readNormalizedHalfChannel(
+                                                        captureShortBuffer.get(base),
+                                                    ),
+                                                ),
+                                            g2020 =
+                                                pqToLinearChannel(
+                                                    readNormalizedHalfChannel(
+                                                        captureShortBuffer.get(base + 1),
+                                                    ),
+                                                ),
+                                            b2020 =
+                                                pqToLinearChannel(
+                                                    readNormalizedHalfChannel(
+                                                        captureShortBuffer.get(base + 2),
+                                                    ),
+                                                ),
+                                            outR = rawR,
+                                            outG = rawG,
+                                            outB = rawB,
+                                            index = i,
+                                        )
+                                        rawMax = maxOf(rawMax, rawR[i], rawG[i], rawB[i])
+                                    }
+                                    HdrCaptureMode.TAGGED_LINEAR_SCRGB -> {
+                                        val r =
+                                            readExtendedHalfChannel(captureShortBuffer.get(base))
+                                        val g =
+                                            readExtendedHalfChannel(
+                                                captureShortBuffer.get(base + 1),
+                                            )
+                                        val b =
+                                            readExtendedHalfChannel(
+                                                captureShortBuffer.get(base + 2),
+                                            )
+                                        rawMax = maxOf(rawMax, r, g, b)
+                                        rawR[i] = r * pqScale
+                                        rawG[i] = g * pqScale
+                                        rawB[i] = b * pqScale
+                                    }
+                                    HdrCaptureMode.RAW_UNTAGGED_BT2020 -> {
+                                        val rCode =
+                                            readNormalizedHalfChannel(
+                                                captureShortBuffer.get(base),
+                                            )
+                                        val gCode =
+                                            readNormalizedHalfChannel(
+                                                captureShortBuffer.get(base + 1),
+                                            )
+                                        val bCode =
+                                            readNormalizedHalfChannel(
+                                                captureShortBuffer.get(base + 2),
+                                            )
+                                        rawMax = maxOf(rawMax, rCode, gCode, bCode)
+                                        if (isPq) {
+                                            bt2020LinearToScRgb(
+                                                r2020 = pqToLinearChannel(rCode),
+                                                g2020 = pqToLinearChannel(gCode),
+                                                b2020 = pqToLinearChannel(bCode),
+                                                outR = rawR,
+                                                outG = rawG,
+                                                outB = rawB,
+                                                index = i,
+                                            )
+                                        } else {
+                                            hlgBt2020ToScRgb(
+                                                rHlg = rCode,
+                                                gHlg = gCode,
+                                                bHlg = bCode,
+                                                outR = rawR,
+                                                outG = rawG,
+                                                outB = rawB,
+                                                index = i,
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -762,10 +832,10 @@ private fun HdrAmbientPlayerBackground(
                             )
 
                             val softKnee =
-                                if (useDirectPqCapture) SCRGB_SOFT_KNEE
+                                if (useHdrWindowRange) SCRGB_SOFT_KNEE
                                 else SCRGB_SDR_WINDOW_SOFT_KNEE
                             val peakCeiling =
-                                if (useDirectPqCapture) SCRGB_PEAK_CEILING
+                                if (useHdrWindowRange) SCRGB_PEAK_CEILING
                                 else SCRGB_SDR_WINDOW_PEAK_CEILING
                             for (i in 0 until PIXEL_COUNT) {
                                 softLimitScRgbPixel(
@@ -792,8 +862,9 @@ private fun HdrAmbientPlayerBackground(
                 ) {
                     loggedFirstCopyError = true
                     Timber.d(
-                        "HDR ambient capture error: api=%d cs=%s isPq=%b code=%d",
+                        "HDR ambient capture error: api=%d mode=%s cs=%s isPq=%b code=%d",
                         Build.VERSION.SDK_INT,
+                        captureMode.name,
                         captureColorSpace.name,
                         isPq,
                         copyResult,
@@ -806,8 +877,9 @@ private fun HdrAmbientPlayerBackground(
                         if (!loggedFirstCapture) {
                             loggedFirstCapture = true
                             Timber.d(
-                                "HDR ambient first capture: api=%d cs=%s isPq=%b rawMax=%.4f outMax=%.4f",
+                                "HDR ambient first capture: api=%d mode=%s cs=%s isPq=%b rawMax=%.4f outMax=%.4f",
                                 Build.VERSION.SDK_INT,
+                                captureMode.name,
                                 captureColorSpace.name,
                                 isPq,
                                 rawMax,
@@ -941,7 +1013,7 @@ private fun HdrAmbientPlayerBackground(
 }
 
 @SuppressLint("HalfFloat")
-private fun readPqHalfChannel(halfBits: Short): Float {
+private fun readNormalizedHalfChannel(halfBits: Short): Float {
     val value = Half.toFloat(halfBits)
     return if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
 }

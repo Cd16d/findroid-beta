@@ -678,6 +678,7 @@ fun PlayerScreen(
                 blackBorderAlpha = computeAmbientBorderAlpha(panelProgress),
                 isHdrContent = uiState.isHdrContent,
                 isHdrPq = uiState.isHdrPq,
+                isExternalCodecSurface = !viewModel.isMpv,
                 modifier = Modifier.requiredSize(ambientWidth, ambientHeight),
             )
 

@@ -270,4 +270,104 @@ class HdrAmbientMathTest {
         assertEquals(inG / inR, outG[1] / outR[1], 1e-5f)
         assertEquals(inB / inR, outB[1] / outR[1], 1e-5f)
     }
+
+    @Test
+    fun `hlgToSceneLinearChannel converts reference HLG code values to scene linear light`() {
+        assertEquals(0f, hlgToSceneLinearChannel(0f), 1e-6f)
+        assertEquals(0f, hlgToSceneLinearChannel(-0.5f), 1e-6f)
+        assertEquals(0f, hlgToSceneLinearChannel(Float.NaN), 1e-6f)
+        assertEquals(1f / 12f, hlgToSceneLinearChannel(0.5f), 1e-5f)
+        // Continuous across 0.5 boundary
+        assertEquals(hlgToSceneLinearChannel(0.4999f), hlgToSceneLinearChannel(0.5001f), 5e-4f)
+        // 75% HLG reference white
+        assertEquals(0.26496f, hlgToSceneLinearChannel(0.75f), 2e-4f)
+        assertEquals(1f, hlgToSceneLinearChannel(1f), 1e-5f)
+        assertEquals(1f, hlgToSceneLinearChannel(1.5f), 1e-5f)
+    }
+
+    @Test
+    fun `hlgBt2020ToScRgb maps reference whites and preserves wide-gamut lobes`() {
+        val outR = FloatArray(5)
+        val outG = FloatArray(5)
+        val outB = FloatArray(5)
+
+        // 75% HLG reference white -> ~1.0 in scRGB (203 nits)
+        hlgBt2020ToScRgb(0.75f, 0.75f, 0.75f, outR, outG, outB, 0)
+        assertEquals(1.0f, outR[0], 2e-2f)
+        assertEquals(1.0f, outG[0], 2e-2f)
+        assertEquals(1.0f, outB[0], 2e-2f)
+
+        // 100% HLG peak -> 1000/203 ≈ 4.926 in scRGB
+        val expectedPeak = 1000f / 203f
+        hlgBt2020ToScRgb(1f, 1f, 1f, outR, outG, outB, 1)
+        assertEquals(expectedPeak, outR[1], 1e-2f)
+        assertEquals(expectedPeak, outG[1], 1e-2f)
+        assertEquals(expectedPeak, outB[1], 1e-2f)
+
+        // 50% HLG mid-grey: (1/12)^1.2 * (1000/203) ≈ 0.250
+        hlgBt2020ToScRgb(0.5f, 0.5f, 0.5f, outR, outG, outB, 2)
+        assertEquals(0.25f, outR[2], 1e-2f)
+        assertEquals(0.25f, outG[2], 1e-2f)
+        assertEquals(0.25f, outB[2], 1e-2f)
+
+        // Pure BT.2020 red expands red above 1.0 and yields negative G/B wide-gamut lobes
+        hlgBt2020ToScRgb(0.75f, 0f, 0f, outR, outG, outB, 3)
+        assertTrue(outR[3] > 1.0f)
+        assertTrue(outG[3] < 0f)
+        assertTrue(outB[3] < 0f)
+
+        // Non-finite values sanitize cleanly to 0f
+        hlgBt2020ToScRgb(
+            Float.NaN,
+            Float.POSITIVE_INFINITY,
+            Float.NEGATIVE_INFINITY,
+            outR,
+            outG,
+            outB,
+            4,
+        )
+        assertEquals(0f, outR[4], 1e-6f)
+        assertEquals(0f, outG[4], 1e-6f)
+        assertEquals(0f, outB[4], 1e-6f)
+    }
+
+    @Test
+    fun `resolveHdrCaptureMode selects capture strategy by API level and codec surface`() {
+        assertEquals(
+            HdrCaptureMode.TAGGED_LINEAR_SCRGB,
+            resolveHdrCaptureMode(sdkInt = 28, isExternalCodecSurface = false),
+        )
+        assertEquals(
+            HdrCaptureMode.TAGGED_LINEAR_SCRGB,
+            resolveHdrCaptureMode(sdkInt = 33, isExternalCodecSurface = false),
+        )
+        assertEquals(
+            HdrCaptureMode.RAW_UNTAGGED_BT2020,
+            resolveHdrCaptureMode(sdkInt = 28, isExternalCodecSurface = true),
+        )
+        assertEquals(
+            HdrCaptureMode.RAW_UNTAGGED_BT2020,
+            resolveHdrCaptureMode(sdkInt = 33, isExternalCodecSurface = true),
+        )
+        assertEquals(
+            HdrCaptureMode.RAW_UNTAGGED_BT2020,
+            resolveHdrCaptureMode(sdkInt = 34, isExternalCodecSurface = true),
+        )
+        assertEquals(
+            HdrCaptureMode.DIRECT_BT2020_PQ,
+            resolveHdrCaptureMode(sdkInt = 34, isExternalCodecSurface = false),
+        )
+        assertEquals(
+            HdrCaptureMode.DIRECT_BT2020_PQ,
+            resolveHdrCaptureMode(sdkInt = 35, isExternalCodecSurface = false),
+        )
+        assertEquals(
+            HdrCaptureMode.DIRECT_BT2020_PQ,
+            resolveHdrCaptureMode(sdkInt = 35, isExternalCodecSurface = true),
+        )
+        assertEquals(
+            HdrCaptureMode.DIRECT_BT2020_PQ,
+            resolveHdrCaptureMode(sdkInt = 37, isExternalCodecSurface = true),
+        )
+    }
 }

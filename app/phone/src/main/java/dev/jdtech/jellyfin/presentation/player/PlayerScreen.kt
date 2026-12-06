@@ -906,6 +906,7 @@ fun PlayerScreen(
                             videoMargin = ambientVideoMargin,
                             isHdrContent = uiState.isHdrContent,
                             isHdrPq = uiState.isHdrPq,
+                            isExternalCodecSurface = !viewModel.isMpv,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

@@ -141,4 +141,217 @@ class DisplayHdrSupportTest {
             ),
         )
     }
+
+    @Test
+    fun `isEglHlgExtensionSupported detects exact extension token`() {
+        assertEquals(null, DisplayHdrSupport.isEglHlgExtensionSupported(null))
+        assertEquals(null, DisplayHdrSupport.isEglHlgExtensionSupported("   "))
+        assertEquals(
+            false,
+            DisplayHdrSupport.isEglHlgExtensionSupported(
+                "EGL_EXT_gl_colorspace_bt2020_pq EGL_KHR_gl_colorspace",
+            ),
+        )
+        assertEquals(
+            false,
+            DisplayHdrSupport.isEglHlgExtensionSupported("EGL_EXT_gl_colorspace_bt2020_hlg_foo"),
+        )
+        assertEquals(
+            true,
+            DisplayHdrSupport.isEglHlgExtensionSupported(
+                "EGL_EXT_gl_colorspace_bt2020_pq EGL_EXT_gl_colorspace_bt2020_hlg EGL_KHR_fence",
+            ),
+        )
+    }
+
+    @Test
+    fun `resolveMpvDynamicHdrHints converts HLG to PQ when EGL lacks HLG on HDR10 display`() {
+        val noEglHlgDisplay =
+            DisplayHdrSupport(
+                supportsHdr10 = true,
+                supportsHlg = true,
+                supportsEglHlg = false,
+            )
+        assertEquals(
+            MpvDynamicHdrHints(
+                targetTrc = "pq",
+                targetPrim = "bt.2020",
+                targetColorspaceHint = "yes",
+            ),
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = "gpu-next",
+                displayHdrSupport = noEglHlgDisplay,
+                sourceGamma = "hlg",
+            ),
+        )
+        assertEquals(
+            MpvDynamicHdrHints(
+                targetTrc = "pq",
+                targetPrim = "bt.2020",
+                targetColorspaceHint = "yes",
+            ),
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+                eglHlgRejected = true,
+            ),
+        )
+
+        val hlgWithoutHdr10Display =
+            DisplayHdrSupport(
+                supportsHdr10 = false,
+                supportsHlg = true,
+                supportsEglHlg = false,
+            )
+        assertEquals(
+            MpvDynamicHdrHints(
+                targetTrc = "auto",
+                targetPrim = "auto",
+                targetColorspaceHint = "no",
+            ),
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = "gpu-next",
+                displayHdrSupport = hlgWithoutHdr10Display,
+                sourceGamma = "hlg",
+            ),
+        )
+
+        assertEquals(
+            MpvDynamicHdrHints(
+                targetTrc = "auto",
+                targetPrim = "auto",
+                targetColorspaceHint = "yes",
+            ),
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+            ),
+        )
+        assertEquals(
+            MpvDynamicHdrHints(
+                targetTrc = "auto",
+                targetPrim = "auto",
+                targetColorspaceHint = "yes",
+            ),
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "pq",
+            ),
+        )
+        assertEquals(
+            MpvDynamicHdrHints(
+                targetTrc = "auto",
+                targetPrim = "auto",
+                targetColorspaceHint = "yes",
+            ),
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "bt.1886",
+            ),
+        )
+        assertEquals(
+            MpvDynamicHdrHints(
+                targetTrc = "auto",
+                targetPrim = "auto",
+                targetColorspaceHint = "no",
+            ),
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = "gpu",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+            ),
+        )
+    }
+
+    @Test
+    fun `shouldFallbackHlgToPq triggers only when HLG fell back to non-HDR target`() {
+        assertTrue(
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = "gpu-next",
+                activeVo = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+                targetGamma = "srgb",
+                appliedTargetHint = "yes",
+                appliedTargetTrc = "auto",
+                alreadyRejected = false,
+            ),
+        )
+        assertTrue(
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = "gpu-next",
+                activeVo = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+                targetGamma = "bt.1886",
+                appliedTargetHint = "yes",
+                appliedTargetTrc = "auto",
+                alreadyRejected = false,
+            ),
+        )
+        assertFalse(
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = "gpu-next",
+                activeVo = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+                targetGamma = "hlg",
+                appliedTargetHint = "yes",
+                appliedTargetTrc = "auto",
+                alreadyRejected = false,
+            ),
+        )
+        assertFalse(
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = "gpu-next",
+                activeVo = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+                targetGamma = "pq",
+                appliedTargetHint = "yes",
+                appliedTargetTrc = "auto",
+                alreadyRejected = false,
+            ),
+        )
+        assertFalse(
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = "gpu-next",
+                activeVo = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+                targetGamma = null,
+                appliedTargetHint = "yes",
+                appliedTargetTrc = "auto",
+                alreadyRejected = false,
+            ),
+        )
+        assertFalse(
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = "gpu-next",
+                activeVo = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "hlg",
+                targetGamma = "srgb",
+                appliedTargetHint = "yes",
+                appliedTargetTrc = "auto",
+                alreadyRejected = true,
+            ),
+        )
+        assertFalse(
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = "gpu-next",
+                activeVo = "gpu-next",
+                displayHdrSupport = fullHdrDisplay,
+                sourceGamma = "pq",
+                targetGamma = "srgb",
+                appliedTargetHint = "yes",
+                appliedTargetTrc = "auto",
+                alreadyRejected = false,
+            ),
+        )
+    }
 }

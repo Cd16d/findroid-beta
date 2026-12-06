@@ -137,6 +137,8 @@ private constructor(
     private var currentTargetGamma: String? = null
     private var lastAppliedTargetHint: String? = null
     private var lastAppliedTargetTrc: String? = null
+    private var lastAppliedTargetPrim: String? = null
+    private var eglHlgRejectedAtRuntime: Boolean = false
     private val videoOutputGeneration = AtomicLong(0L)
     private val _videoOutputState =
         MutableStateFlow(
@@ -147,6 +149,7 @@ private constructor(
         )
     val videoOutputState: StateFlow<MpvVideoOutputState> = _videoOutputState.asStateFlow()
     private val refreshVideoOutputRunnable = Runnable { refreshVideoOutputState() }
+    private val hlgFallbackCheckRunnable = Runnable { maybeFallbackHlgToPq() }
 
     private constructor(
         builder: Builder,
@@ -280,6 +283,7 @@ private constructor(
         }
         lastAppliedTargetHint = if (enableHdrHint) "yes" else "no"
         lastAppliedTargetTrc = "auto"
+        lastAppliedTargetPrim = "auto"
 
         // Hardware video decoding
         mpvLib.setOptionString("hwdec", hwDec)
@@ -541,6 +545,10 @@ private constructor(
                     }
                     "video-params/gamma" -> {
                         videoOutputGeneration.incrementAndGet()
+                        if (currentSourceGamma != value) {
+                            currentTargetGamma = null
+                            handler.removeCallbacks(hlgFallbackCheckRunnable)
+                        }
                         currentSourceGamma = value
                         updateDynamicHdrHints()
                         refreshVideoOutputState()
@@ -558,6 +566,7 @@ private constructor(
                         videoOutputGeneration.incrementAndGet()
                         currentTargetGamma = value
                         emitVideoOutputState()
+                        scheduleHlgFallbackCheck()
                     }
                     "current-vo" -> {
                         if (value.isNotBlank() && value != "null") {
@@ -925,6 +934,9 @@ private constructor(
         setPlayerStateAndNotifyIfChanged(
             playbackState = if (shouldBuffer) STATE_BUFFERING else STATE_READY,
         )
+        if (!shouldBuffer) {
+            scheduleHlgFallbackCheck()
+        }
     }
 
     /**
@@ -1331,6 +1343,7 @@ private constructor(
         initialCommands.clear()
         loadedSubtitlePaths.clear()
         handler.removeCallbacks(refreshVideoOutputRunnable)
+        handler.removeCallbacks(hlgFallbackCheckRunnable)
         videoOutputGeneration.incrementAndGet()
         currentSourceGamma = null
         currentSourcePrimaries = null
@@ -2037,6 +2050,8 @@ private constructor(
         val updated = DisplayHdrSupport.fromDisplay(display)
         if (updated != displayHdrSupport) {
             displayHdrSupport = updated
+            eglHlgRejectedAtRuntime = false
+            handler.removeCallbacks(hlgFallbackCheckRunnable)
             updateDynamicHdrHints()
             emitVideoOutputState()
         }
@@ -2044,35 +2059,67 @@ private constructor(
 
     private fun updateDynamicHdrHints() {
         if (isReleased) return
+        val hints =
+            resolveMpvDynamicHdrHints(
+                configuredVideoOutput = configuredVideoOutput,
+                displayHdrSupport = displayHdrSupport,
+                sourceGamma = currentSourceGamma,
+                eglHlgRejected = eglHlgRejectedAtRuntime,
+            )
+        if (hints.targetPrim != lastAppliedTargetPrim) {
+            lastAppliedTargetPrim = hints.targetPrim
+            mpv.setPropertyString("target-prim", hints.targetPrim)
+        }
+        if (hints.targetTrc != lastAppliedTargetTrc) {
+            lastAppliedTargetTrc = hints.targetTrc
+            mpv.setPropertyString("target-trc", hints.targetTrc)
+        }
+        if (hints.targetColorspaceHint != lastAppliedTargetHint) {
+            lastAppliedTargetHint = hints.targetColorspaceHint
+            mpv.setPropertyString("target-colorspace-hint", hints.targetColorspaceHint)
+        }
+    }
+
+    private fun scheduleHlgFallbackCheck() {
+        handler.removeCallbacks(hlgFallbackCheckRunnable)
+        if (isReleased || playbackState != STATE_READY) return
         if (
-            configuredVideoOutput != PlayerMpvVo.GPU_NEXT.value || !displayHdrSupport.isHdrSupported
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = configuredVideoOutput,
+                activeVo = currentActiveVo,
+                displayHdrSupport = displayHdrSupport,
+                sourceGamma = currentSourceGamma,
+                targetGamma = currentTargetGamma,
+                appliedTargetHint = lastAppliedTargetHint,
+                appliedTargetTrc = lastAppliedTargetTrc,
+                alreadyRejected = eglHlgRejectedAtRuntime,
+            )
         ) {
-            if (lastAppliedTargetTrc != "auto") {
-                lastAppliedTargetTrc = "auto"
-                mpv.setPropertyString("target-trc", "auto")
-            }
-            if (lastAppliedTargetHint != "no") {
-                lastAppliedTargetHint = "no"
-                mpv.setPropertyString("target-colorspace-hint", "no")
-            }
-            return
+            handler.postDelayed(hlgFallbackCheckRunnable, HLG_FALLBACK_CHECK_DELAY_MS)
         }
-        val gamma = currentSourceGamma?.trim()?.lowercase()
-        val (desiredTrc, desiredHint) =
-            when {
-                gamma == "hlg" &&
-                    !displayHdrSupport.supportsHlg &&
-                    displayHdrSupport.supportsHdr10 -> "pq" to "yes"
-                gamma == "pq" && !displayHdrSupport.supportsHdr10 -> "auto" to "no"
-                else -> "auto" to "yes"
-            }
-        if (desiredTrc != lastAppliedTargetTrc) {
-            lastAppliedTargetTrc = desiredTrc
-            mpv.setPropertyString("target-trc", desiredTrc)
-        }
-        if (desiredHint != lastAppliedTargetHint) {
-            lastAppliedTargetHint = desiredHint
-            mpv.setPropertyString("target-colorspace-hint", desiredHint)
+    }
+
+    private fun maybeFallbackHlgToPq() {
+        if (isReleased || playbackState != STATE_READY) return
+        if (
+            shouldFallbackHlgToPq(
+                configuredVideoOutput = configuredVideoOutput,
+                activeVo = currentActiveVo,
+                displayHdrSupport = displayHdrSupport,
+                sourceGamma = currentSourceGamma,
+                targetGamma = currentTargetGamma,
+                appliedTargetHint = lastAppliedTargetHint,
+                appliedTargetTrc = lastAppliedTargetTrc,
+                alreadyRejected = eglHlgRejectedAtRuntime,
+            )
+        ) {
+            Timber.i(
+                "MPV HLG EGL surface fell back to %s on HDR10-capable display; retrying with PQ target",
+                currentTargetGamma,
+            )
+            eglHlgRejectedAtRuntime = true
+            updateDynamicHdrHints()
+            scheduleVideoOutputRefresh(delayMs = 150L)
         }
     }
 
@@ -2126,6 +2173,7 @@ private constructor(
                     currentTargetGamma = targetGamma
                 }
                 emitVideoOutputState()
+                scheduleHlgFallbackCheck()
             }
         }
     }
@@ -2411,6 +2459,9 @@ private constructor(
 
         /** Delay after frame/surface transitions before querying swapchain target colorspace. */
         private const val VIDEO_OUTPUT_REFRESH_DELAY_MS = 150L
+
+        /** Delay before falling back from native HLG to HDR10 PQ if EGL rejected HLG. */
+        private const val HLG_FALLBACK_CHECK_DELAY_MS = 250L
 
         private val permanentAvailableCommands: Commands =
             Commands.Builder()
