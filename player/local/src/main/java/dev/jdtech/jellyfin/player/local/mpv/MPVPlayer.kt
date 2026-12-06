@@ -50,6 +50,9 @@ import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.roundToLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -124,6 +127,25 @@ private constructor(
     var mpvAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
         private set
 
+    private val configuredVideoOutput: String = videoOutput
+    private val displayHdrSupport: DisplayHdrSupport = DisplayHdrSupport.fromContext(context)
+    private var currentActiveVo: String = videoOutput
+    private var currentSourceGamma: String? = null
+    private var currentSourcePrimaries: String? = null
+    private var currentSourceColormatrix: String? = null
+    private var currentTargetGamma: String? = null
+    private var lastAppliedTargetHint: String? = null
+    private var lastAppliedTargetTrc: String? = null
+    private val _videoOutputState =
+        MutableStateFlow(
+            MpvVideoOutputState(
+                activeVo = videoOutput,
+                outputMode = MpvHdrOutputMode.SDR,
+            ),
+        )
+    val videoOutputState: StateFlow<MpvVideoOutputState> = _videoOutputState.asStateFlow()
+    private val refreshVideoOutputRunnable = Runnable { refreshVideoOutputState() }
+
     private constructor(
         builder: Builder,
     ) : this(
@@ -158,7 +180,7 @@ private constructor(
         var pauseAtEndOfMediaItems: Boolean = false
             private set
 
-        var videoOutput: String = PlayerMpvVo.GPU.value
+        var videoOutput: String = PlayerMpvVo.GPU_NEXT.value
             private set
 
         var audioOutput: String = PlayerMpvAo.AUDIOTRACK.value
@@ -245,6 +267,19 @@ private constructor(
         mpvLib.setOptionString("ao", audioOutput)
         mpvLib.setOptionString("gpu-context", "android")
         mpvLib.setOptionString("opengl-es", "yes")
+        mpvLib.setOptionString("image-subs-hdr-peak", "sdr")
+
+        val enableHdrHint =
+            videoOutput == PlayerMpvVo.GPU_NEXT.value && displayHdrSupport.isHdrSupported
+        if (enableHdrHint) {
+            mpvLib.setOptionString("target-colorspace-hint", "yes")
+            mpvLib.setOptionString("target-colorspace-hint-mode", "source")
+            mpvLib.setOptionString("target-peak", "auto")
+        } else {
+            mpvLib.setOptionString("target-colorspace-hint", "no")
+        }
+        lastAppliedTargetHint = if (enableHdrHint) "yes" else "no"
+        lastAppliedTargetTrc = "auto"
 
         // Hardware video decoding
         mpvLib.setOptionString("hwdec", hwDec)
@@ -311,6 +346,11 @@ private constructor(
                 Property("width", MpvFormat.MPV_FORMAT_INT64),
                 Property("height", MpvFormat.MPV_FORMAT_INT64),
                 Property("audio-params/channel-count", MpvFormat.MPV_FORMAT_INT64),
+                Property("video-params/gamma", MpvFormat.MPV_FORMAT_STRING),
+                Property("video-params/primaries", MpvFormat.MPV_FORMAT_STRING),
+                Property("video-params/colormatrix", MpvFormat.MPV_FORMAT_STRING),
+                Property("video-target-params/gamma", MpvFormat.MPV_FORMAT_STRING),
+                Property("current-vo", MpvFormat.MPV_FORMAT_STRING),
             )
             .forEach { (name, format) -> mpvLib.observeProperty(name, format) }
 
@@ -432,7 +472,28 @@ private constructor(
 
     // mpv events
     override fun eventProperty(property: String) {
-        // Nothing to do...
+        handler.post {
+            if (isReleased) return@post
+            when (property) {
+                "video-params/gamma" -> {
+                    currentSourceGamma = null
+                    updateDynamicHdrHints()
+                    emitVideoOutputState()
+                }
+                "video-params/primaries" -> {
+                    currentSourcePrimaries = null
+                    emitVideoOutputState()
+                }
+                "video-params/colormatrix" -> {
+                    currentSourceColormatrix = null
+                    emitVideoOutputState()
+                }
+                "video-target-params/gamma" -> {
+                    currentTargetGamma = null
+                    emitVideoOutputState()
+                }
+            }
+        }
     }
 
     override fun eventProperty(property: String, value: String) {
@@ -446,6 +507,30 @@ private constructor(
                         listeners.sendEvent(EVENT_TRACKS_CHANGED) { listener ->
                             listener.onTracksChanged(currentTracks)
                         }
+                    }
+                    "video-params/gamma" -> {
+                        currentSourceGamma = value
+                        updateDynamicHdrHints()
+                        refreshVideoOutputState()
+                        scheduleVideoOutputRefresh()
+                    }
+                    "video-params/primaries" -> {
+                        currentSourcePrimaries = value
+                        emitVideoOutputState()
+                    }
+                    "video-params/colormatrix" -> {
+                        currentSourceColormatrix = value
+                        refreshVideoOutputState()
+                    }
+                    "video-target-params/gamma" -> {
+                        currentTargetGamma = value
+                        emitVideoOutputState()
+                    }
+                    "current-vo" -> {
+                        if (value.isNotBlank() && value != "null") {
+                            currentActiveVo = value
+                        }
+                        refreshVideoOutputState()
                     }
                 }
             } catch (_: Exception) {}
@@ -635,6 +720,7 @@ private constructor(
                     }
                     MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> {
                         checkAndUpdateVideoSize()
+                        scheduleVideoOutputRefresh()
                     }
                     MpvEvent.MPV_EVENT_SEEK -> {
                         isSeekInProgress = true
@@ -648,6 +734,7 @@ private constructor(
                     }
                     MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                         checkAndUpdateVideoSize()
+                        scheduleVideoOutputRefresh()
                         if (!isPlayerReady) {
                             if (initialSeekTo > 0L) {
                                 val seekToMs = initialSeekTo
@@ -1160,6 +1247,12 @@ private constructor(
         currentDemuxerCacheDurationMs = null
         initialCommands.clear()
         loadedSubtitlePaths.clear()
+        handler.removeCallbacks(refreshVideoOutputRunnable)
+        currentSourceGamma = null
+        currentSourcePrimaries = null
+        currentSourceColormatrix = null
+        currentTargetGamma = null
+        emitVideoOutputState()
         if (!isReleased) {
             mpv.setPropertyDouble("sub-delay", 0.0)
         }
@@ -1521,6 +1614,11 @@ private constructor(
         }
         resetInternalState()
         handler.removeCallbacksAndMessages(null)
+        _videoOutputState.value =
+            MpvVideoOutputState(
+                activeVo = currentActiveVo,
+                outputMode = MpvHdrOutputMode.SDR,
+            )
         // Remove the surface callbacks before destroying mpv.
         currentSurfaceView?.holder?.removeCallback(surfaceHolder)
         currentSurfaceView = null
@@ -1858,6 +1956,83 @@ private constructor(
         return (drop + voDrop).toLong()
     }
 
+    private fun updateDynamicHdrHints() {
+        if (isReleased) return
+        if (
+            configuredVideoOutput != PlayerMpvVo.GPU_NEXT.value || !displayHdrSupport.isHdrSupported
+        ) {
+            return
+        }
+        val gamma = currentSourceGamma?.trim()?.lowercase()
+        val (desiredTrc, desiredHint) =
+            when {
+                gamma == "hlg" &&
+                    !displayHdrSupport.supportsHlg &&
+                    displayHdrSupport.supportsHdr10 -> "pq" to "yes"
+                gamma == "pq" && !displayHdrSupport.supportsHdr10 -> "auto" to "no"
+                else -> "auto" to "yes"
+            }
+        if (desiredTrc != lastAppliedTargetTrc) {
+            lastAppliedTargetTrc = desiredTrc
+            mpv.setPropertyString("target-trc", desiredTrc)
+        }
+        if (desiredHint != lastAppliedTargetHint) {
+            lastAppliedTargetHint = desiredHint
+            mpv.setPropertyString("target-colorspace-hint", desiredHint)
+        }
+    }
+
+    private fun emitVideoOutputState() {
+        val mode =
+            resolveMpvHdrOutputMode(
+                activeVo = currentActiveVo,
+                displayHdrSupport = displayHdrSupport,
+                sourceGamma = currentSourceGamma,
+                sourceColormatrix = currentSourceColormatrix,
+                targetGamma = currentTargetGamma,
+            )
+        val nextState =
+            MpvVideoOutputState(
+                activeVo = currentActiveVo,
+                outputMode = mode,
+                sourceGamma = currentSourceGamma,
+                sourcePrimaries = currentSourcePrimaries,
+                targetGamma = currentTargetGamma,
+            )
+        if (_videoOutputState.value != nextState) {
+            _videoOutputState.value = nextState
+        }
+    }
+
+    private fun scheduleVideoOutputRefresh(delayMs: Long = VIDEO_OUTPUT_REFRESH_DELAY_MS) {
+        if (isReleased) return
+        handler.removeCallbacks(refreshVideoOutputRunnable)
+        handler.postDelayed(refreshVideoOutputRunnable, delayMs)
+    }
+
+    /**
+     * Queries mpv's active VO and swapchain target transfer function off the main thread without
+     * blocking, updating [videoOutputState] once the core responds.
+     */
+    fun refreshVideoOutputState() {
+        if (isReleased) return
+        calls.post("refreshVideoOutputState") {
+            val targetGamma = runCatching {
+                mpvLib.getPropertyString("video-target-params/gamma")
+            }
+                .getOrNull()
+            val activeVo = runCatching { mpvLib.getPropertyString("current-vo") }.getOrNull()
+            handler.post {
+                if (isReleased) return@post
+                if (!activeVo.isNullOrBlank() && activeVo != "null") {
+                    currentActiveVo = activeVo
+                }
+                currentTargetGamma = targetGamma
+                emitVideoOutputState()
+            }
+        }
+    }
+
     override fun getSurfaceSize(): Size {
         // Cached from surfaceChanged: the values are its arguments, and a read from mpv could
         // block the caller on a stuck core.
@@ -1999,8 +2174,9 @@ private constructor(
                 attachedSurfaceHolder = holder
                 mpv.attachSurface(holder.surface)
                 mpv.setOptionString("force-window", "yes")
-                mpv.setOptionString("vo", videoOutput)
+                mpv.setOptionString("vo", configuredVideoOutput)
                 updateSurfaceFixedSize(holder)
+                scheduleVideoOutputRefresh()
             }
 
             /**
@@ -2022,6 +2198,7 @@ private constructor(
                 currentSurfaceSize = Size(width, height)
                 mpv.setPropertyString("android-surface-size", "${width}x$height")
                 setResizeMode(currentResizeMode)
+                scheduleVideoOutputRefresh()
             }
 
             /**
@@ -2132,6 +2309,9 @@ private constructor(
 
         /** How long the main thread waits for mpv to detach a surface that goes away. */
         private const val SURFACE_DETACH_TIMEOUT_MS = 2_000L
+
+        /** Delay after frame/surface transitions before querying swapchain target colorspace. */
+        private const val VIDEO_OUTPUT_REFRESH_DELAY_MS = 150L
 
         private val permanentAvailableCommands: Commands =
             Commands.Builder()

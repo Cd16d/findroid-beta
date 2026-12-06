@@ -89,7 +89,7 @@ constructor(
     // Player - mpv
     val playerMpv = Preference("pref_player_mpv", false)
     val playerMpvHwdec = Preference("pref_player_mpv_hwdec", PlayerMpvHwdec.MEDIACODEC.value)
-    val playerMpvVo = Preference("pref_player_mpv_vo", PlayerMpvVo.GPU.value)
+    val playerMpvVo = Preference("pref_player_mpv_vo", PlayerMpvVo.GPU_NEXT.value)
     val playerMpvAo = Preference("pref_player_mpv_ao", PlayerMpvAo.AUDIOTRACK.value)
 
     // Player - gestures
@@ -339,7 +339,8 @@ constructor(
             ?: PlayerMpvHwdec.MEDIACODEC
 
     fun getPlayerMpvVo(): PlayerMpvVo =
-        PlayerMpvVo.entries.firstOrNull { it.value == getValue(playerMpvVo) } ?: PlayerMpvVo.GPU
+        PlayerMpvVo.entries.firstOrNull { it.value == getValue(playerMpvVo) }
+            ?: PlayerMpvVo.GPU_NEXT
 
     fun getPlayerMpvAo(): PlayerMpvAo =
         PlayerMpvAo.entries.firstOrNull { it.value == getValue(playerMpvAo) }

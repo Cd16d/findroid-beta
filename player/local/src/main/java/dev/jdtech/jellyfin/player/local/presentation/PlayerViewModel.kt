@@ -79,6 +79,8 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeSync
 import dev.jdtech.jellyfin.player.local.audio.DialogueAudioProcessor
 import dev.jdtech.jellyfin.player.local.mpv.MPVPlayer
+import dev.jdtech.jellyfin.player.local.mpv.MpvHdrOutputMode
+import dev.jdtech.jellyfin.player.local.mpv.MpvVideoOutputState
 import dev.jdtech.jellyfin.player.local.syncplay.SyncPlayForwardingPlayer
 import dev.jdtech.jellyfin.player.local.syncplay.SyncPlayPlaybackBridge
 import dev.jdtech.jellyfin.player.local.syncplay.SyncPlayPlayerCallbacks
@@ -598,6 +600,32 @@ constructor(
             )
 
         syncPlayBridge.start()
+
+        (player as? MPVPlayer)?.let { mpvPlayer ->
+            mpvPlayer.videoOutputState
+                .onEach { outputState ->
+                    val formatted = formatMpvVideoOutput(outputState)
+                    val hdrActive = outputState.isNativeHdrActive
+                    _uiState.update { state ->
+                        val cur = state.playbackInfoData
+                        if (
+                            cur.nerdStats.videoOutput == formatted &&
+                                state.isHdrContent == hdrActive
+                        ) {
+                            state
+                        } else {
+                            state.copy(
+                                isHdrContent = hdrActive,
+                                playbackInfoData =
+                                    cur.copy(
+                                        nerdStats = cur.nerdStats.copy(videoOutput = formatted),
+                                    ),
+                            )
+                        }
+                    }
+                }
+                .launchIn(viewModelScope)
+        }
     }
 
     val isMpv: Boolean
@@ -1457,7 +1485,7 @@ constructor(
 
     private fun resolveIsHdrVideoOutput(tracks: Tracks): Boolean {
         if (isMpv) {
-            return false
+            return (player as? MPVPlayer)?.videoOutputState?.value?.isNativeHdrActive == true
         }
         return tracks.groups.any { group ->
             group.type == C.TRACK_TYPE_VIDEO &&
@@ -2364,6 +2392,11 @@ constructor(
             } else {
                 null
             }
+        val videoOutputText =
+            (player as? MPVPlayer)?.let { mpvPlayer ->
+                mpvPlayer.refreshVideoOutputState()
+                formatMpvVideoOutput(mpvPlayer.videoOutputState.value)
+            }
 
         _uiState.update { state ->
             val cur = state.playbackInfoData
@@ -2378,6 +2411,7 @@ constructor(
                                     bufferHealth = bufferHealthText,
                                     playbackStatus = statusText,
                                     audioOutput = audioOutputText,
+                                    videoOutput = videoOutputText,
                                     bufferHealthHistory = newBufHistory,
                                 ),
                         ),
@@ -3817,6 +3851,22 @@ constructor(
 
     fun reconnectSyncPlay() {
         syncPlayManager.reconnectNow()
+    }
+
+    private fun formatMpvVideoOutput(state: MpvVideoOutputState): String {
+        val modeLabelRes =
+            when (state.outputMode) {
+                MpvHdrOutputMode.SDR -> CoreR.string.playback_info_video_output_sdr
+                MpvHdrOutputMode.HDR10 -> CoreR.string.playback_info_video_output_hdr10
+                MpvHdrOutputMode.HLG -> CoreR.string.playback_info_video_output_hlg
+                MpvHdrOutputMode.TONE_MAPPED_SDR ->
+                    CoreR.string.playback_info_video_output_tone_mapped_sdr
+            }
+        return application.getString(
+            CoreR.string.playback_info_video_output_format,
+            state.activeVo,
+            application.getString(modeLabelRes),
+        )
     }
 
     private companion object {

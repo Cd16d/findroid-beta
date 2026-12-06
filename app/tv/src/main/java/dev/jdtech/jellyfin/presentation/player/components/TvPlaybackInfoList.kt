@@ -380,6 +380,12 @@ private fun TvNerdStatsSectionCard(nerdStats: PlaybackNerdStats) {
                 value = it,
             )
         }
+        nerdStats.videoOutput?.let {
+            TvPlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_video_output),
+                value = it,
+            )
+        }
         if (nerdStats.bufferHealthHistory.size >= 2) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -676,6 +682,54 @@ private fun PlaybackInfoListPreview() {
                                     ),
                             ),
                         nerdStats = PlaybackNerdStats(droppedFrames = "1"),
+                    ),
+                initialFocusRequester = FocusRequester(),
+            )
+        }
+    }
+}
+
+@Preview(device = "id:tv_1080p")
+@Composable
+private fun PlaybackInfoListMpvHdrPreview() {
+    FindroidTheme {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black).padding(24.dp)) {
+            PlaybackInfoListContent(
+                infoData =
+                    PlaybackInfoData(
+                        playback =
+                            PlaybackSessionInfo(
+                                playerBackend = "MPV",
+                                streamType = "Direct Play",
+                                playerResolution = "3840x2160",
+                            ),
+                        media =
+                            MediaContentInfo(
+                                container = "MKV",
+                                sizeText = "24.8 GiB",
+                                bitrateText = "42.5 Mbps",
+                                video =
+                                    VideoStreamInfo(
+                                        codec = "HEVC",
+                                        profile = "Main 10",
+                                        frameRate = "23.98 fps",
+                                        bitDepth = "10 Bit",
+                                        dynamicRange = "HDR10",
+                                    ),
+                                audio =
+                                    AudioStreamInfo(
+                                        codec = "TRUEHD",
+                                        channels = "7.1",
+                                        sampleRate = "48000 Hz",
+                                    ),
+                            ),
+                        nerdStats =
+                            PlaybackNerdStats(
+                                droppedFrames = "0",
+                                playbackStatus = "Playing",
+                                audioOutput = "AudioTrack",
+                                videoOutput = "gpu-next (EGL · HDR10)",
+                            ),
                     ),
                 initialFocusRequester = FocusRequester(),
             )
