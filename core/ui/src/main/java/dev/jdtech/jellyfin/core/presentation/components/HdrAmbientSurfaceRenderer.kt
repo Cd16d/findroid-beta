@@ -44,6 +44,7 @@ private const val EGL_GL_COLORSPACE_BT2020_PQ_EXT = 0x3340
 private const val EGL_COLOR_COMPONENT_TYPE_EXT = 0x3339
 private const val EGL_COLOR_COMPONENT_TYPE_FLOAT_EXT = 0x333B
 private const val EGL_SURFACE_TEARDOWN_TIMEOUT_MS = 500L
+private const val MAX_CONSECUTIVE_GL_ERRORS = 3
 
 /**
  * Computes a compact, even-dimension fixed size for the ambient [SurfaceView] backing buffer,
@@ -174,6 +175,7 @@ internal class HdrAmbientSurfaceController(
 
     private val unsupportedNotified = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
+    private val surfaceActive = AtomicBoolean(false)
 
     private var attachedSurfaceView: SurfaceView? = null
     private var attachedLayoutListener: View.OnLayoutChangeListener? = null
@@ -187,6 +189,7 @@ internal class HdrAmbientSurfaceController(
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var surfaceWidth = 0
     private var surfaceHeight = 0
+    private var consecutiveGlErrors = 0
     private var glProgram = 0
     private var glTextureId = 0
     private var glVboId = 0
@@ -224,6 +227,7 @@ internal class HdrAmbientSurfaceController(
                 surfaceView.width > 0 &&
                 surfaceView.height > 0
         ) {
+            surfaceActive.set(true)
             val [fixedW, fixedH] = computeFixedSurfaceSize(surfaceView.width, surfaceView.height)
             postSurfaceInit(existingSurface, fixedW, fixedH)
         }
@@ -271,12 +275,13 @@ internal class HdrAmbientSurfaceController(
 
     fun release() {
         if (!released.compareAndSet(false, true)) return
+        surfaceActive.set(false)
         detachCurrentView()
         synchronized(stateLock) { renderScheduled = false }
         if (glThread.isAlive) {
             glHandler.removeCallbacks(renderRunnable)
             val latch = CountDownLatch(1)
-            val posted = glHandler.post {
+            val posted = glHandler.postAtFrontOfQueue {
                 try {
                     releaseEglResourcesOnGlThread()
                 } finally {
@@ -307,6 +312,7 @@ internal class HdrAmbientSurfaceController(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (released.get()) return
+        surfaceActive.set(true)
         val rect = holder.surfaceFrame
         val [w, h] = computeFixedSurfaceSize(rect.width(), rect.height())
         postSurfaceInit(holder.surface, w, h)
@@ -315,7 +321,7 @@ internal class HdrAmbientSurfaceController(
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (released.get() || width <= 0 || height <= 0) return
         glHandler.post {
-            if (!released.get()) {
+            if (!released.get() && surfaceActive.get()) {
                 surfaceWidth = width
                 surfaceHeight = height
                 renderFrameOnGlThread()
@@ -324,9 +330,11 @@ internal class HdrAmbientSurfaceController(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceActive.set(false)
         if (!glThread.isAlive) return
+        glHandler.removeCallbacks(renderRunnable)
         val latch = CountDownLatch(1)
-        val posted = glHandler.post {
+        val posted = glHandler.postAtFrontOfQueue {
             try {
                 destroyWindowSurfaceOnGlThread()
             } finally {
@@ -583,6 +591,7 @@ internal class HdrAmbientSurfaceController(
             notifyHdrUnsupported()
             return false
         }
+        consecutiveGlErrors = 0
         return true
     }
 
@@ -754,7 +763,8 @@ internal class HdrAmbientSurfaceController(
         }
 
         if (
-            released.get() ||
+            !surfaceActive.get() ||
+                released.get() ||
                 eglDisplay == EGL14.EGL_NO_DISPLAY ||
                 eglSurface == EGL14.EGL_NO_SURFACE ||
                 eglContext == EGL14.EGL_NO_CONTEXT ||
@@ -765,6 +775,7 @@ internal class HdrAmbientSurfaceController(
         }
 
         if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            handleGlRenderFailure("eglMakeCurrent")
             return
         }
 
@@ -773,7 +784,11 @@ internal class HdrAmbientSurfaceController(
         if (!params.hasFrame || params.alpha <= 0.0005f) {
             GLES30.glClearColor(0f, 0f, 0f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-            EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+            if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                handleGlRenderFailure("eglSwapBuffers")
+            } else {
+                consecutiveGlErrors = 0
+            }
             return
         }
 
@@ -816,7 +831,24 @@ internal class HdrAmbientSurfaceController(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glUseProgram(0)
 
-        EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+        if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+            handleGlRenderFailure("eglSwapBuffers")
+        } else {
+            consecutiveGlErrors = 0
+        }
+    }
+
+    private fun handleGlRenderFailure(op: String) {
+        if (!surfaceActive.get() || released.get()) {
+            return
+        }
+        val err = EGL14.eglGetError()
+        consecutiveGlErrors++
+        Timber.w("HDR ambient: %s failed (err=0x%x, count=%d)", op, err, consecutiveGlErrors)
+        if (err == EGL14.EGL_CONTEXT_LOST || consecutiveGlErrors >= MAX_CONSECUTIVE_GL_ERRORS) {
+            releaseEglResourcesOnGlThread()
+            notifyHdrUnsupported()
+        }
     }
 
     private fun destroyWindowSurfaceOnGlThread() {

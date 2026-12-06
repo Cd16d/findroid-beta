@@ -2888,7 +2888,7 @@ constructor(
             externalSubtitleCacheFiles.forEach { runCatching { it.delete() } }
             externalSubtitleCacheFiles.clear()
             loadedExternalSubtitles.clear()
-            _uiState.update { it.copy(isExternalSubtitleLoaded = false, isHdrContent = false) }
+            _uiState.update { it.copy(isExternalSubtitleLoaded = false) }
             hasAttemptedDefaultSubtitleSelection = false
         }
         val currentSleepMode = _uiState.value.sleepTimerStatus.mode

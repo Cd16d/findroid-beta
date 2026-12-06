@@ -60,6 +60,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.createBitmap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.exp
@@ -85,6 +86,8 @@ private const val MORPH_TIME_CONSTANT_SECONDS = 1f
 private const val MIN_FRAME_INTERVAL_NANOS = 16_000_000L
 private const val HDR_MORPH_EPSILON = 0.0008f
 private const val HDR_PIXEL_COPY_MAX_FAILURES = 3
+private const val PIXEL_COPY_SKIPPED = -1
+private const val PIXEL_COPY_TIMED_OUT = -2
 
 /**
  * Maps a linear side-panel transition progress (`0f` fullscreen .. `1f` shrunk) to a smooth
@@ -257,16 +260,23 @@ private fun SdrAmbientPlayerBackground(
 
     var hasDrawnFirstFrame by remember { mutableStateOf(false) }
     var frameRevision by remember { mutableLongStateOf(0L) }
+    val copyInFlight = remember { AtomicBoolean(false) }
 
     var copyHandler by remember { mutableStateOf<Handler?>(null) }
 
     DisposableEffect(Unit) {
         val copyThread = HandlerThread("FindroidAmbientPixelCopy").apply { start() }
-        copyHandler = Handler(copyThread.looper)
+        val localHandler = Handler(copyThread.looper)
+        copyHandler = localHandler
         onDispose {
+            val posted = localHandler.post {
+                if (!captureBitmap.isRecycled) captureBitmap.recycle()
+            }
+            if (!posted && !captureBitmap.isRecycled) {
+                captureBitmap.recycle()
+            }
             copyThread.quitSafely()
             copyHandler = null
-            if (!captureBitmap.isRecycled) captureBitmap.recycle()
             if (!displayBitmap.isRecycled) displayBitmap.recycle()
         }
     }
@@ -282,8 +292,8 @@ private fun SdrAmbientPlayerBackground(
                     surfaceView.width > 0 &&
                     surfaceView.height > 0
             ) {
-                val success = requestTinyFrame(surfaceView, captureBitmap, handler)
-                if (success && !captureBitmap.isRecycled) {
+                val copyResult = requestTinyFrame(surfaceView, captureBitmap, handler, copyInFlight)
+                if (copyResult == PixelCopy.SUCCESS && !captureBitmap.isRecycled) {
                     withContext(Dispatchers.Default) {
                         captureBitmap.getPixels(
                             capturePixels,
@@ -301,8 +311,12 @@ private fun SdrAmbientPlayerBackground(
                             dst = blurredTargetPixels,
                             temp = tempPixels,
                         )
+                    }
 
-                        // Update target color channels
+                    // Publish target and snap channels on Main thread to avoid racing the VSync
+                    // loop
+                    withContext(Dispatchers.Main.immediate) {
+                        val snap = immediate || !hasDrawnFirstFrame
                         for (i in 0 until PIXEL_COUNT) {
                             val c = blurredTargetPixels[i]
                             val r = (c ushr 16 and 0xFF).toFloat()
@@ -313,7 +327,7 @@ private fun SdrAmbientPlayerBackground(
                             targetG[i] = g
                             targetB[i] = b
 
-                            if (immediate || !hasDrawnFirstFrame) {
+                            if (snap) {
                                 currentR[i] = r
                                 currentG[i] = g
                                 currentB[i] = b
@@ -325,22 +339,18 @@ private fun SdrAmbientPlayerBackground(
                             }
                         }
 
-                        if (immediate || !hasDrawnFirstFrame) {
-                            withContext(Dispatchers.Main.immediate) {
-                                if (!displayBitmap.isRecycled) {
-                                    displayBitmap.setPixels(
-                                        displayPixels,
-                                        0,
-                                        GRID_WIDTH,
-                                        0,
-                                        0,
-                                        GRID_WIDTH,
-                                        GRID_HEIGHT,
-                                    )
-                                    hasDrawnFirstFrame = true
-                                    frameRevision++
-                                }
-                            }
+                        if (snap && !displayBitmap.isRecycled) {
+                            displayBitmap.setPixels(
+                                displayPixels,
+                                0,
+                                GRID_WIDTH,
+                                0,
+                                0,
+                                GRID_WIDTH,
+                                GRID_HEIGHT,
+                            )
+                            hasDrawnFirstFrame = true
+                            frameRevision++
                         }
                     }
                 }
@@ -566,6 +576,7 @@ private fun HdrAmbientPlayerBackground(
     var consecutiveCopyFailures by remember { mutableIntStateOf(0) }
     var containerSizePx by remember { mutableStateOf(IntSize.Zero) }
     var copyHandler by remember { mutableStateOf<Handler?>(null) }
+    val copyInFlight = remember { AtomicBoolean(false) }
 
     val hdrController = remember {
         HdrAmbientSurfaceController(
@@ -606,12 +617,18 @@ private fun HdrAmbientPlayerBackground(
 
     DisposableEffect(Unit) {
         val copyThread = HandlerThread("FindroidAmbientHdrPixelCopy").apply { start() }
-        copyHandler = Handler(copyThread.looper)
+        val localHandler = Handler(copyThread.looper)
+        copyHandler = localHandler
         onDispose {
+            val posted = localHandler.post {
+                if (!captureBitmapF16.isRecycled) captureBitmapF16.recycle()
+            }
+            if (!posted && !captureBitmapF16.isRecycled) {
+                captureBitmapF16.recycle()
+            }
             copyThread.quitSafely()
             copyHandler = null
             hdrController.release()
-            if (!captureBitmapF16.isRecycled) captureBitmapF16.recycle()
         }
     }
 
@@ -636,72 +653,95 @@ private fun HdrAmbientPlayerBackground(
                     surfaceView.width > 0 &&
                     surfaceView.height > 0
             ) {
-                val success = requestTinyFrame(surfaceView, captureBitmapF16, handler)
-                if (!success) {
-                    consecutiveCopyFailures++
-                    if (consecutiveCopyFailures >= HDR_PIXEL_COPY_MAX_FAILURES) {
-                        Timber.w("HDR ambient: PixelCopy failed 3 times, falling back to SDR")
-                        currentOnFallback()
+                val copyResult =
+                    requestTinyFrame(surfaceView, captureBitmapF16, handler, copyInFlight)
+                when (copyResult) {
+                    PixelCopy.SUCCESS -> consecutiveCopyFailures = 0
+                    PIXEL_COPY_SKIPPED,
+                    PixelCopy.ERROR_SOURCE_NO_DATA -> return
+                    else -> {
+                        consecutiveCopyFailures++
+                        if (consecutiveCopyFailures >= HDR_PIXEL_COPY_MAX_FAILURES) {
+                            Timber.w(
+                                "HDR ambient: PixelCopy failed %d times (code=%d), falling back to SDR",
+                                consecutiveCopyFailures,
+                                copyResult,
+                            )
+                            currentOnFallback()
+                        }
+                        return
                     }
-                    return
                 }
-                consecutiveCopyFailures = 0
 
                 if (!captureBitmapF16.isRecycled) {
-                    val pushImmediate =
-                        withContext(Dispatchers.Default) {
-                            captureShortBuffer.clear()
-                            captureBitmapF16.copyPixelsToBuffer(captureShortBuffer)
-                            captureShortBuffer.rewind()
+                    withContext(Dispatchers.Default) {
+                        captureShortBuffer.clear()
+                        captureBitmapF16.copyPixelsToBuffer(captureShortBuffer)
+                        captureShortBuffer.rewind()
 
-                            for (i in 0 until PIXEL_COUNT) {
-                                val base = i * 4
-                                rawR[i] = readPqHalfChannel(captureShortBuffer.get(base))
-                                rawG[i] = readPqHalfChannel(captureShortBuffer.get(base + 1))
-                                rawB[i] = readPqHalfChannel(captureShortBuffer.get(base + 2))
-                            }
-
-                            applySeparableBlurFloat(
-                                src = rawR,
-                                dst = blurredR,
-                                temp = tempBlur,
-                                width = GRID_WIDTH,
-                                height = GRID_HEIGHT,
-                                passes = 2,
-                            )
-                            applySeparableBlurFloat(
-                                src = rawG,
-                                dst = blurredG,
-                                temp = tempBlur,
-                                width = GRID_WIDTH,
-                                height = GRID_HEIGHT,
-                                passes = 2,
-                            )
-                            applySeparableBlurFloat(
-                                src = rawB,
-                                dst = blurredB,
-                                temp = tempBlur,
-                                width = GRID_WIDTH,
-                                height = GRID_HEIGHT,
-                                passes = 2,
-                            )
-
-                            val shouldSnap = immediate || !hasDrawnFirstFrame
-                            for (i in 0 until PIXEL_COUNT) {
-                                targetR[i] = blurredR[i]
-                                targetG[i] = blurredG[i]
-                                targetB[i] = blurredB[i]
-                                if (shouldSnap) {
-                                    currentR[i] = blurredR[i]
-                                    currentG[i] = blurredG[i]
-                                    currentB[i] = blurredB[i]
-                                }
-                            }
-                            shouldSnap
+                        // Decode captured PQ values into linear light before blurring
+                        for (i in 0 until PIXEL_COUNT) {
+                            val base = i * 4
+                            rawR[i] =
+                                pqToLinearChannel(readPqHalfChannel(captureShortBuffer.get(base)))
+                            rawG[i] =
+                                pqToLinearChannel(
+                                    readPqHalfChannel(captureShortBuffer.get(base + 1)),
+                                )
+                            rawB[i] =
+                                pqToLinearChannel(
+                                    readPqHalfChannel(captureShortBuffer.get(base + 2)),
+                                )
                         }
 
-                    if (pushImmediate) {
-                        withContext(Dispatchers.Main.immediate) {
+                        applySeparableBlurFloat(
+                            src = rawR,
+                            dst = blurredR,
+                            temp = tempBlur,
+                            width = GRID_WIDTH,
+                            height = GRID_HEIGHT,
+                            passes = 2,
+                        )
+                        applySeparableBlurFloat(
+                            src = rawG,
+                            dst = blurredG,
+                            temp = tempBlur,
+                            width = GRID_WIDTH,
+                            height = GRID_HEIGHT,
+                            passes = 2,
+                        )
+                        applySeparableBlurFloat(
+                            src = rawB,
+                            dst = blurredB,
+                            temp = tempBlur,
+                            width = GRID_WIDTH,
+                            height = GRID_HEIGHT,
+                            passes = 2,
+                        )
+
+                        for (i in 0 until PIXEL_COUNT) {
+                            blurredR[i] = linearToPqChannel(blurredR[i])
+                            blurredG[i] = linearToPqChannel(blurredG[i])
+                            blurredB[i] = linearToPqChannel(blurredB[i])
+                        }
+                    }
+
+                    // Publish target and snap channels on Main thread to avoid racing the VSync
+                    // loop
+                    withContext(Dispatchers.Main.immediate) {
+                        val snap = immediate || !hasDrawnFirstFrame
+                        for (i in 0 until PIXEL_COUNT) {
+                            targetR[i] = blurredR[i]
+                            targetG[i] = blurredG[i]
+                            targetB[i] = blurredB[i]
+                            if (snap) {
+                                currentR[i] = blurredR[i]
+                                currentG[i] = blurredG[i]
+                                currentB[i] = blurredB[i]
+                            }
+                        }
+
+                        if (snap) {
                             hasDrawnFirstFrame = true
                             hdrController.updateFrame(
                                 currentR,
@@ -1068,11 +1108,16 @@ private suspend fun requestTinyFrame(
     surfaceView: SurfaceView,
     destination: Bitmap,
     handler: Handler,
-): Boolean =
-    withTimeoutOrNull(FRAME_TIMEOUT_MS.milliseconds) {
+    copyInFlight: AtomicBoolean,
+): Int {
+    if (destination.isRecycled || !copyInFlight.compareAndSet(false, true)) {
+        return PIXEL_COPY_SKIPPED
+    }
+    return withTimeoutOrNull(FRAME_TIMEOUT_MS.milliseconds) {
         suspendCancellableCoroutine { cont ->
             if (destination.isRecycled) {
-                cont.resume(false)
+                copyInFlight.set(false)
+                cont.resume(PIXEL_COPY_SKIPPED)
                 return@suspendCancellableCoroutine
             }
             try {
@@ -1080,19 +1125,22 @@ private suspend fun requestTinyFrame(
                     surfaceView,
                     destination,
                     { result ->
+                        copyInFlight.set(false)
                         if (cont.isActive) {
-                            cont.resume(result == PixelCopy.SUCCESS)
+                            cont.resume(result)
                         }
                     },
                     handler,
                 )
             } catch (_: Exception) {
+                copyInFlight.set(false)
                 if (cont.isActive) {
-                    cont.resume(false)
+                    cont.resume(PixelCopy.ERROR_UNKNOWN)
                 }
             }
         }
-    } ?: false
+    } ?: PIXEL_COPY_TIMED_OUT
+}
 
 /** Two-pass separable box blur applied to the working pixel array. */
 private fun applyFastSeparableBlur(
