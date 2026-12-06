@@ -41,4 +41,6 @@ dependencies {
     implementation(libs.blurhash)
     implementation(libs.jellyfin.core)
     implementation(libs.timber)
+
+    testImplementation(libs.junit)
 }

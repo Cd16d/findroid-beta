@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -217,6 +218,7 @@ constructor(
         val isExternalSubtitleLoaded: Boolean = false,
         val hasPreviousItem: Boolean = false,
         val hasNextItem: Boolean = false,
+        val isHdrContent: Boolean = false,
     )
 
     private var items: MutableList<PlayerItem> = mutableListOf()
@@ -1453,7 +1455,28 @@ constructor(
         }
     }
 
+    private fun resolveIsHdrVideoOutput(tracks: Tracks): Boolean {
+        if (isMpv) {
+            return false
+        }
+        return tracks.groups.any { group ->
+            group.type == C.TRACK_TYPE_VIDEO &&
+                group.isSelected &&
+                (0 until group.length).any { trackIndex ->
+                    group.isTrackSelected(trackIndex) &&
+                        isHdrColorTransfer(
+                            group.getTrackFormat(trackIndex).colorInfo?.colorTransfer
+                                ?: Format.NO_VALUE,
+                        )
+                }
+        }
+    }
+
     override fun onTracksChanged(tracks: Tracks) {
+        val hdrActive = resolveIsHdrVideoOutput(tracks)
+        _uiState.update { state ->
+            if (state.isHdrContent == hdrActive) state else state.copy(isHdrContent = hdrActive)
+        }
         updateAvailableAudioTracks()
         val pendingId = pendingExternalSubtitleId
         val pendingName = pendingExternalSubtitleFileName
@@ -3806,3 +3829,6 @@ sealed interface PlayerEvents {
 
     data class IsPlayingChanged(val isPlaying: Boolean) : PlayerEvents
 }
+
+internal fun isHdrColorTransfer(colorTransfer: Int): Boolean =
+    colorTransfer == C.COLOR_TRANSFER_ST2084 || colorTransfer == C.COLOR_TRANSFER_HLG
