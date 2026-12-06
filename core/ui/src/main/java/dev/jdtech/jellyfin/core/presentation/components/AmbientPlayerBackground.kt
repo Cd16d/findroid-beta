@@ -1,7 +1,10 @@
 package dev.jdtech.jellyfin.core.presentation.components
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.hardware.display.DisplayManager
@@ -14,7 +17,6 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
-import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,19 +50,18 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.createBitmap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.exp
@@ -84,10 +85,14 @@ private const val SAMPLE_INTERVAL_MS = 250L
 private const val FRAME_TIMEOUT_MS = 1000L
 private const val MORPH_TIME_CONSTANT_SECONDS = 1f
 private const val MIN_FRAME_INTERVAL_NANOS = 16_000_000L
-private const val HDR_MORPH_EPSILON = 0.0008f
-private const val HDR_PIXEL_COPY_MAX_FAILURES = 3
+private const val HDR_MORPH_EPSILON = 0.0005f
+private const val HDR_PIXEL_COPY_MAX_FAILURES = 5
 private const val PIXEL_COPY_SKIPPED = -1
 private const val PIXEL_COPY_TIMED_OUT = -2
+private const val COPY_STATE_PENDING = 0
+private const val COPY_STATE_COMPLETED = 1
+private const val COPY_STATE_ORPHANED = 2
+private val PAUSED_SEEK_SETTLE_DELAYS_MS = longArrayOf(300L, 550L, 800L)
 
 /**
  * Maps a linear side-panel transition progress (`0f` fullscreen .. `1f` shrunk) to a smooth
@@ -130,9 +135,10 @@ fun hasAmbientBlackBars(
  * Ambient background component that renders a diffused edge glow around the video surface using
  * 9-slice edge extrusion and continuous pixel-level color morphing.
  *
- * When [isHdrContent] is `true` on an HDR-capable Android 14+ display, sampling and rendering stay
- * in BT.2020 PQ via a dedicated HDR [SurfaceView] behind the video layer so HDR gamut and luminance
- * match the video without triggering SDR dimming.
+ * When [isHdrContent] is `true` on an HDR-capable display, HDR frames are captured as `RGBA_F16`
+ * (`BT2020_PQ` on API 34+, `LINEAR_EXTENDED_SRGB` on API 28–33) and rendered into a
+ * `LINEAR_EXTENDED_SRGB` `RGBA_F16` bitmap onto the Compose `Canvas` while the hosting window uses
+ * [ActivityInfo.COLOR_MODE_HDR], preserving rounded-corner clipping and [Modifier.blur].
  *
  * @param playerView Active [View] containing the rendering [SurfaceView].
  * @param isPlaying Whether media is currently actively playing.
@@ -140,10 +146,14 @@ fun hasAmbientBlackBars(
  * @param modifier [Modifier] applied to the ambient background container.
  * @param ambientAlpha Alpha multiplier for the ambient glow overlay.
  * @param currentPositionMs Current playback position to trigger immediate capture on seek.
+ * @param isBuffering Whether playback is currently buffering or seeking.
  * @param isPanelOpen Whether the side panel is currently open.
  * @param applyBlackBorder Whether to apply edge falloff towards dark borders when shrunk.
  * @param videoMargin Margin surrounding the active video rect to extrude edges into.
  * @param isHdrContent Whether active video output uses HDR (PQ or HLG).
+ * @param isHdrPq Whether active HDR output uses ST.2084 PQ (`true`) rather than HLG (`false`).
+ * @param isExternalCodecSurface Whether video frames are written by an out-of-process codec (such
+ *   as ExoPlayer `MediaCodec`) rather than in-process EGL (MPV).
  * @param blackBorderAlpha Optional explicit alpha (`0f..1f`) driving the black-border vignette.
  */
 @Composable
@@ -154,10 +164,13 @@ fun AmbientPlayerBackground(
     modifier: Modifier = Modifier,
     ambientAlpha: Float = 0.65f,
     currentPositionMs: Long = 0L,
+    isBuffering: Boolean = false,
     isPanelOpen: Boolean = false,
     applyBlackBorder: Boolean = false,
     videoMargin: Dp = 300.dp,
     isHdrContent: Boolean = false,
+    isHdrPq: Boolean = false,
+    isExternalCodecSurface: Boolean = false,
     blackBorderAlpha: Float? = null,
 ) {
     val enabledAlpha by
@@ -174,33 +187,52 @@ fun AmbientPlayerBackground(
         )
     val resolvedBlackBorderAlpha = (blackBorderAlpha ?: animatedBorderAlpha).coerceIn(0f, 1f)
 
-    if (playerView == null || (enabledAlpha <= 0f && !enabled)) return
-
     val context = LocalContext.current
     var hdrFallbackTriggered by remember(playerView, isHdrContent) { mutableStateOf(false) }
     val isDisplayHdr = remember(context) { context.isHdrDisplayCapable() }
-    val canUseHdrSurface =
-        isHdrContent &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            !hdrFallbackTriggered &&
-            isDisplayHdr
+    val canUseHdrCanvas = isHdrContent && !hdrFallbackTriggered && isDisplayHdr
+    val activity = remember(context) { context.findActivity() }
+    val shouldRequestHdrWindow =
+        canUseHdrCanvas && playerView != null && (enabled || enabledAlpha > 0f)
 
-    if (canUseHdrSurface) {
+    DisposableEffect(activity, shouldRequestHdrWindow) {
+        val window = activity?.window
+        if (!shouldRequestHdrWindow || window == null) {
+            return@DisposableEffect onDispose {}
+        }
+        val previousColorMode = window.colorMode
+        if (previousColorMode != ActivityInfo.COLOR_MODE_HDR) {
+            runCatching { window.colorMode = ActivityInfo.COLOR_MODE_HDR }
+        }
+        onDispose {
+            if (previousColorMode != ActivityInfo.COLOR_MODE_HDR) {
+                runCatching { window.colorMode = previousColorMode }
+            }
+        }
+    }
+
+    if (playerView == null || (enabledAlpha <= 0f && !enabled)) return
+
+    if (canUseHdrCanvas) {
         HdrAmbientPlayerBackground(
             playerView = playerView,
             isPlaying = isPlaying,
+            isBuffering = isBuffering,
             enabled = enabled,
             enabledAlpha = enabledAlpha,
             modifier = modifier,
             currentPositionMs = currentPositionMs,
             blackBorderAlpha = resolvedBlackBorderAlpha,
             videoMargin = videoMargin,
+            isHdrPq = isHdrPq,
+            isExternalCodecSurface = isExternalCodecSurface,
             onFallbackToSdr = { hdrFallbackTriggered = true },
         )
     } else {
         SdrAmbientPlayerBackground(
             playerView = playerView,
             isPlaying = isPlaying,
+            isBuffering = isBuffering,
             enabled = enabled,
             enabledAlpha = enabledAlpha,
             modifier = modifier,
@@ -211,20 +243,70 @@ fun AmbientPlayerBackground(
     }
 }
 
-private fun Context.isHdrDisplayCapable(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        return false
+private tailrec fun Context.findActivity(): Activity? =
+    when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
     }
+
+private fun Context.isHdrDisplayCapable(): Boolean {
     val resolvedDisplay =
-        runCatching { display }.getOrNull()
-            ?: getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { display }.getOrNull()
+        } else {
+            null
+        } ?: getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
     return resolvedDisplay?.isHdr == true
+}
+
+@Composable
+private fun AmbientCanvasBox(
+    modifier: Modifier,
+    hasDrawnFirstFrame: Boolean,
+    enabledAlpha: Float,
+    frameRevision: Long,
+    blackBorderAlpha: Float,
+    videoMargin: Dp,
+    displayBitmap: Bitmap,
+    displayImageBitmap: ImageBitmap,
+) {
+    val currentBlackBorderAlpha by rememberUpdatedState(blackBorderAlpha)
+    Box(modifier = modifier) {
+        if (hasDrawnFirstFrame) {
+            Canvas(
+                modifier =
+                    Modifier.matchParentSize()
+                        .alpha(enabledAlpha)
+                        .then(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.blur(64.dp)
+                            } else {
+                                Modifier
+                            },
+                        ),
+            ) {
+                // Read revision and border states to trigger redraw when buffers or border fade
+                // change
+                val rev = frameRevision
+                val borderAlpha = currentBlackBorderAlpha
+                if (rev >= 0L && !displayBitmap.isRecycled) {
+                    drawAmbientCanvasContent(
+                        image = displayImageBitmap,
+                        videoMarginPx = videoMargin.toPx(),
+                        blackBorderAlpha = borderAlpha,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun SdrAmbientPlayerBackground(
     playerView: View,
     isPlaying: Boolean,
+    isBuffering: Boolean,
     enabled: Boolean,
     enabledAlpha: Float,
     modifier: Modifier,
@@ -233,12 +315,11 @@ private fun SdrAmbientPlayerBackground(
     videoMargin: Dp,
 ) {
     val currentIsPlaying by rememberUpdatedState(isPlaying)
+    val currentIsBuffering by rememberUpdatedState(isBuffering)
     val currentPositionState by rememberUpdatedState(currentPositionMs)
-    val currentBlackBorderAlpha by rememberUpdatedState(blackBorderAlpha)
     val captureMutex = remember { Mutex() }
 
-    // Persistent bitmaps for capture and display
-    val captureBitmap = remember { createBitmap(GRID_WIDTH, GRID_HEIGHT) }
+    val copySlot = remember { PixelCopySlot { createBitmap(GRID_WIDTH, GRID_HEIGHT) } }
     val displayBitmap = remember { createBitmap(GRID_WIDTH, GRID_HEIGHT) }
     val displayImageBitmap = remember(displayBitmap) { displayBitmap.asImageBitmap() }
 
@@ -260,7 +341,6 @@ private fun SdrAmbientPlayerBackground(
 
     var hasDrawnFirstFrame by remember { mutableStateOf(false) }
     var frameRevision by remember { mutableLongStateOf(0L) }
-    val copyInFlight = remember { AtomicBoolean(false) }
 
     var copyHandler by remember { mutableStateOf<Handler?>(null) }
 
@@ -269,12 +349,7 @@ private fun SdrAmbientPlayerBackground(
         val localHandler = Handler(copyThread.looper)
         copyHandler = localHandler
         onDispose {
-            val posted = localHandler.post {
-                if (!captureBitmap.isRecycled) captureBitmap.recycle()
-            }
-            if (!posted && !captureBitmap.isRecycled) {
-                captureBitmap.recycle()
-            }
+            copySlot.dispose(localHandler)
             copyThread.quitSafely()
             copyHandler = null
             if (!displayBitmap.isRecycled) displayBitmap.recycle()
@@ -292,10 +367,10 @@ private fun SdrAmbientPlayerBackground(
                     surfaceView.width > 0 &&
                     surfaceView.height > 0
             ) {
-                val copyResult = requestTinyFrame(surfaceView, captureBitmap, handler, copyInFlight)
-                if (copyResult == PixelCopy.SUCCESS && !captureBitmap.isRecycled) {
+                var captured = false
+                copySlot.capture(surfaceView, handler) { bitmap ->
                     withContext(Dispatchers.Default) {
-                        captureBitmap.getPixels(
+                        bitmap.getPixels(
                             capturePixels,
                             0,
                             GRID_WIDTH,
@@ -312,7 +387,10 @@ private fun SdrAmbientPlayerBackground(
                             temp = tempPixels,
                         )
                     }
+                    captured = true
+                }
 
+                if (captured) {
                     // Publish target and snap channels on Main thread to avoid racing the VSync
                     // loop
                     withContext(Dispatchers.Main.immediate) {
@@ -431,127 +509,130 @@ private fun SdrAmbientPlayerBackground(
         }
     }
 
-    // Sampling loop capturing frames at regular intervals
+    // Sampling loop capturing frames at regular intervals, seeks, and buffering transitions
     LaunchedEffect(playerView, enabled) {
         if (!enabled) return@LaunchedEffect
-
-        captureAndSetTarget(immediate = !hasDrawnFirstFrame)
-
-        coroutineScope {
-            // Capture smoothly on seeks without restarting or snapping already-rendered colors
-            launch {
-                var lastPos = currentPositionState
-                var seekCaptureJob: Job? = null
-                snapshotFlow { currentPositionState }
-                    .collect { pos ->
-                        val delta = abs(pos - lastPos)
-                        lastPos = pos
-                        if (delta > 1500L) {
-                            seekCaptureJob?.cancel()
-                            seekCaptureJob = launch {
-                                delay(100.milliseconds)
-                                captureAndSetTarget(immediate = false)
-                            }
-                        }
-                    }
-            }
-
-            // Smoothly morph towards the paused or resumed frame instead of jumping
-            launch {
-                var previousPlaying = currentIsPlaying
-                snapshotFlow { currentIsPlaying }
-                    .collect { playing ->
-                        if (playing != previousPlaying) {
-                            previousPlaying = playing
-                            captureAndSetTarget(immediate = false)
-                        }
-                    }
-            }
-
-            // Periodic sampling loop
-            while (isActive) {
-                delay(SAMPLE_INTERVAL_MS.milliseconds)
-                if (currentIsPlaying) {
-                    captureAndSetTarget(immediate = false)
-                }
-            }
-        }
+        runAmbientSamplingLoop(
+            isPlaying = { currentIsPlaying },
+            isBuffering = { currentIsBuffering },
+            positionMs = { currentPositionState },
+            hasDrawnFirstFrame = { hasDrawnFirstFrame },
+            capture = { immediate -> captureAndSetTarget(immediate) },
+        )
     }
 
-    Box(modifier = modifier) {
-        if (hasDrawnFirstFrame) {
-            Canvas(
-                modifier =
-                    Modifier.matchParentSize()
-                        .alpha(enabledAlpha)
-                        .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.blur(64.dp)
-                            } else {
-                                Modifier
-                            },
-                        ),
-            ) {
-                // Read revision and border states to trigger redraw when buffers or border fade
-                // change
-                val rev = frameRevision
-                val borderAlpha = currentBlackBorderAlpha
-                if (rev >= 0L && !displayBitmap.isRecycled) {
-                    drawAmbientCanvasContent(
-                        image = displayImageBitmap,
-                        videoMarginPx = videoMargin.toPx(),
-                        blackBorderAlpha = borderAlpha,
-                    )
-                }
-            }
-        }
-    }
+    AmbientCanvasBox(
+        modifier = modifier,
+        hasDrawnFirstFrame = hasDrawnFirstFrame,
+        enabledAlpha = enabledAlpha,
+        frameRevision = frameRevision,
+        blackBorderAlpha = blackBorderAlpha,
+        videoMargin = videoMargin,
+        displayBitmap = displayBitmap,
+        displayImageBitmap = displayImageBitmap,
+    )
 }
 
-@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @Composable
 private fun HdrAmbientPlayerBackground(
     playerView: View,
     isPlaying: Boolean,
+    isBuffering: Boolean,
     enabled: Boolean,
     enabledAlpha: Float,
     modifier: Modifier,
     currentPositionMs: Long,
     blackBorderAlpha: Float,
     videoMargin: Dp,
+    isHdrPq: Boolean,
+    isExternalCodecSurface: Boolean,
     onFallbackToSdr: () -> Unit,
 ) {
-    val captureBitmapResult = remember {
-        runCatching {
-            createBitmap(
-                GRID_WIDTH,
-                GRID_HEIGHT,
-                Bitmap.Config.RGBA_F16,
-                true,
-                ColorSpace.get(ColorSpace.Named.BT2020_PQ),
-            )
+    val captureMode =
+        remember(isExternalCodecSurface) {
+            resolveHdrCaptureMode(Build.VERSION.SDK_INT, isExternalCodecSurface)
         }
-    }
-    val captureBitmapF16 = captureBitmapResult.getOrNull()
-    if (captureBitmapF16 == null) {
+    val useHdrWindowRange = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    val captureColorSpace =
+        remember(captureMode) {
+            when (captureMode) {
+                HdrCaptureMode.DIRECT_BT2020_PQ ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ColorSpace.get(ColorSpace.Named.BT2020_PQ)
+                    } else {
+                        ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
+                    }
+                HdrCaptureMode.TAGGED_LINEAR_SCRGB ->
+                    ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
+                HdrCaptureMode.RAW_UNTAGGED_BT2020 -> ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB)
+            }
+        }
+    val displayColorSpace = remember { ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB) }
+    val bitmapsResult =
+        remember(captureColorSpace, displayColorSpace) {
+            var captureBmp: Bitmap? = null
+            runCatching {
+                captureBmp =
+                    createBitmap(
+                        GRID_WIDTH,
+                        GRID_HEIGHT,
+                        Bitmap.Config.RGBA_F16,
+                        true,
+                        captureColorSpace,
+                    )
+                val displayBmp =
+                    createBitmap(
+                        GRID_WIDTH,
+                        GRID_HEIGHT,
+                        Bitmap.Config.RGBA_F16,
+                        true,
+                        displayColorSpace,
+                    )
+                captureBmp!! to displayBmp
+            }
+                .onFailure { captureBmp?.let { bmp -> if (!bmp.isRecycled) bmp.recycle() } }
+        }
+    val bitmaps = bitmapsResult.getOrNull()
+    if (bitmaps == null) {
         LaunchedEffect(Unit) {
             Timber.w(
-                captureBitmapResult.exceptionOrNull(),
-                "HDR ambient: failed to allocate BT2020_PQ RGBA_F16 bitmap, falling back to SDR",
+                bitmapsResult.exceptionOrNull(),
+                "HDR ambient: failed to allocate %s RGBA_F16 bitmaps, falling back to SDR",
+                captureColorSpace.name,
             )
             onFallbackToSdr()
         }
         return
     }
+    val (initialCaptureBitmap, displayBitmap) = bitmaps
+    val displayImageBitmap = remember(displayBitmap) { displayBitmap.asImageBitmap() }
 
-    val density = LocalDensity.current
     val currentIsPlaying by rememberUpdatedState(isPlaying)
+    val currentIsBuffering by rememberUpdatedState(isBuffering)
     val currentPositionState by rememberUpdatedState(currentPositionMs)
-    val currentBlackBorderAlpha by rememberUpdatedState(blackBorderAlpha)
+    val currentIsHdrPq by rememberUpdatedState(isHdrPq)
     val currentOnFallback by rememberUpdatedState(onFallbackToSdr)
     val captureMutex = remember { Mutex() }
 
+    val copySlot =
+        remember(initialCaptureBitmap, captureColorSpace) {
+            PixelCopySlot(initialCaptureBitmap) {
+                createBitmap(
+                    GRID_WIDTH,
+                    GRID_HEIGHT,
+                    Bitmap.Config.RGBA_F16,
+                    true,
+                    captureColorSpace,
+                )
+            }
+        }
+
     val captureShortBuffer = remember {
+        ByteBuffer.allocateDirect(PIXEL_COUNT * 4 * 2)
+            .order(ByteOrder.nativeOrder())
+            .asShortBuffer()
+    }
+    val displayShortBuffer = remember {
         ByteBuffer.allocateDirect(PIXEL_COUNT * 4 * 2)
             .order(ByteOrder.nativeOrder())
             .asShortBuffer()
@@ -573,73 +654,39 @@ private fun HdrAmbientPlayerBackground(
     val currentB = remember { FloatArray(PIXEL_COUNT) }
 
     var hasDrawnFirstFrame by remember { mutableStateOf(false) }
+    var frameRevision by remember { mutableLongStateOf(0L) }
     var consecutiveCopyFailures by remember { mutableIntStateOf(0) }
-    var containerSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var loggedFirstCapture by remember(playerView, captureMode, isHdrPq) { mutableStateOf(false) }
+    var loggedFirstCopyError by remember(playerView, captureMode, isHdrPq) { mutableStateOf(false) }
     var copyHandler by remember { mutableStateOf<Handler?>(null) }
-    val copyInFlight = remember { AtomicBoolean(false) }
 
-    val hdrController = remember {
-        HdrAmbientSurfaceController(
-            gridWidth = GRID_WIDTH,
-            gridHeight = GRID_HEIGHT,
-            onHdrUnsupported = { currentOnFallback() },
-        )
-    }
+    @SuppressLint("HalfFloat") val halfOne = remember { Half.toHalf(1f) }
 
-    fun buildRenderParams(hasFrame: Boolean = hasDrawnFirstFrame): HdrAmbientRenderParams {
-        val w = containerSizePx.width.toFloat()
-        val h = containerSizePx.height.toFloat()
-        if (w <= 0f || h <= 0f) {
-            return HdrAmbientRenderParams(
-                alpha = enabledAlpha,
-                blackBorderAlpha = currentBlackBorderAlpha,
-                hasFrame = hasFrame,
-            )
+    @SuppressLint("HalfFloat")
+    fun publishDisplayPixels() {
+        if (displayBitmap.isRecycled) return
+        displayShortBuffer.rewind()
+        for (i in 0 until PIXEL_COUNT) {
+            displayShortBuffer.put(Half.toHalf(currentR[i]))
+            displayShortBuffer.put(Half.toHalf(currentG[i]))
+            displayShortBuffer.put(Half.toHalf(currentB[i]))
+            displayShortBuffer.put(halfOne)
         }
-        val marginPx = with(density) { videoMargin.toPx() }
-        val marginNormX = (marginPx.coerceAtMost(w * 0.4f) / w).coerceIn(0f, 0.4f)
-        val marginNormY = (marginPx.coerceAtMost(h * 0.4f) / h).coerceIn(0f, 0.4f)
-        val blurPx = with(density) { 64.dp.toPx() }
-        val blurNormX = (blurPx / w).coerceIn(0f, 0.25f)
-        val blurNormY = (blurPx / h).coerceIn(0f, 0.25f)
-        return HdrAmbientRenderParams(
-            alpha = enabledAlpha,
-            blackBorderAlpha = currentBlackBorderAlpha,
-            marginNormX = marginNormX,
-            marginNormY = marginNormY,
-            blurRadiusNormX = blurNormX,
-            blurRadiusNormY = blurNormY,
-            hasFrame = hasFrame,
-        )
+        displayShortBuffer.rewind()
+        displayBitmap.copyPixelsFromBuffer(displayShortBuffer)
+        frameRevision++
     }
 
-    val currentBuildParams by rememberUpdatedState(::buildRenderParams)
-
-    DisposableEffect(Unit) {
+    DisposableEffect(copySlot, displayBitmap) {
         val copyThread = HandlerThread("FindroidAmbientHdrPixelCopy").apply { start() }
         val localHandler = Handler(copyThread.looper)
         copyHandler = localHandler
         onDispose {
-            val posted = localHandler.post {
-                if (!captureBitmapF16.isRecycled) captureBitmapF16.recycle()
-            }
-            if (!posted && !captureBitmapF16.isRecycled) {
-                captureBitmapF16.recycle()
-            }
+            copySlot.dispose(localHandler)
             copyThread.quitSafely()
             copyHandler = null
-            hdrController.release()
+            if (!displayBitmap.isRecycled) displayBitmap.recycle()
         }
-    }
-
-    LaunchedEffect(
-        enabledAlpha,
-        blackBorderAlpha,
-        videoMargin,
-        containerSizePx,
-        hasDrawnFirstFrame,
-    ) {
-        hdrController.updateParams(buildRenderParams(hasDrawnFirstFrame))
     }
 
     suspend fun captureAndSetTarget(immediate: Boolean = false) {
@@ -653,79 +700,221 @@ private fun HdrAmbientPlayerBackground(
                     surfaceView.width > 0 &&
                     surfaceView.height > 0
             ) {
+                var captured = false
+                val isPq = currentIsHdrPq
+                val pqScale =
+                    if (captureMode == HdrCaptureMode.TAGGED_LINEAR_SCRGB && isPq) {
+                        PQ_LINEAR_TO_SCRGB
+                    } else {
+                        1f
+                    }
+                var rawMax = 0f
+                var outMax = 0f
                 val copyResult =
-                    requestTinyFrame(surfaceView, captureBitmapF16, handler, copyInFlight)
-                when (copyResult) {
-                    PixelCopy.SUCCESS -> consecutiveCopyFailures = 0
-                    PIXEL_COPY_SKIPPED,
-                    PixelCopy.ERROR_SOURCE_NO_DATA -> return
-                    else -> {
-                        consecutiveCopyFailures++
-                        if (consecutiveCopyFailures >= HDR_PIXEL_COPY_MAX_FAILURES) {
-                            Timber.w(
-                                "HDR ambient: PixelCopy failed %d times (code=%d), falling back to SDR",
-                                consecutiveCopyFailures,
-                                copyResult,
+                    copySlot.capture(surfaceView, handler) { bitmap ->
+                        withContext(Dispatchers.Default) {
+                            captureShortBuffer.clear()
+                            bitmap.copyPixelsToBuffer(captureShortBuffer)
+                            captureShortBuffer.rewind()
+
+                            // Decode captured pixels into linear scRGB before blurring and soft
+                            // highlight compression
+                            for (i in 0 until PIXEL_COUNT) {
+                                val base = i * 4
+                                when (captureMode) {
+                                    HdrCaptureMode.DIRECT_BT2020_PQ -> {
+                                        bt2020LinearToScRgb(
+                                            r2020 =
+                                                pqToLinearChannel(
+                                                    readNormalizedHalfChannel(
+                                                        captureShortBuffer.get(base),
+                                                    ),
+                                                ),
+                                            g2020 =
+                                                pqToLinearChannel(
+                                                    readNormalizedHalfChannel(
+                                                        captureShortBuffer.get(base + 1),
+                                                    ),
+                                                ),
+                                            b2020 =
+                                                pqToLinearChannel(
+                                                    readNormalizedHalfChannel(
+                                                        captureShortBuffer.get(base + 2),
+                                                    ),
+                                                ),
+                                            outR = rawR,
+                                            outG = rawG,
+                                            outB = rawB,
+                                            index = i,
+                                        )
+                                        rawMax = maxOf(rawMax, rawR[i], rawG[i], rawB[i])
+                                    }
+                                    HdrCaptureMode.TAGGED_LINEAR_SCRGB -> {
+                                        val r =
+                                            readExtendedHalfChannel(captureShortBuffer.get(base))
+                                        val g =
+                                            readExtendedHalfChannel(
+                                                captureShortBuffer.get(base + 1),
+                                            )
+                                        val b =
+                                            readExtendedHalfChannel(
+                                                captureShortBuffer.get(base + 2),
+                                            )
+                                        rawMax = maxOf(rawMax, r, g, b)
+                                        rawR[i] = r * pqScale
+                                        rawG[i] = g * pqScale
+                                        rawB[i] = b * pqScale
+                                    }
+                                    HdrCaptureMode.RAW_UNTAGGED_BT2020 -> {
+                                        val rCode =
+                                            readNormalizedHalfChannel(
+                                                captureShortBuffer.get(base),
+                                            )
+                                        val gCode =
+                                            readNormalizedHalfChannel(
+                                                captureShortBuffer.get(base + 1),
+                                            )
+                                        val bCode =
+                                            readNormalizedHalfChannel(
+                                                captureShortBuffer.get(base + 2),
+                                            )
+                                        rawMax = maxOf(rawMax, rCode, gCode, bCode)
+                                        if (isPq) {
+                                            bt2020LinearToScRgb(
+                                                r2020 = pqToLinearChannel(rCode),
+                                                g2020 = pqToLinearChannel(gCode),
+                                                b2020 = pqToLinearChannel(bCode),
+                                                outR = rawR,
+                                                outG = rawG,
+                                                outB = rawB,
+                                                index = i,
+                                            )
+                                        } else {
+                                            hlgBt2020ToScRgb(
+                                                rHlg = rCode,
+                                                gHlg = gCode,
+                                                bHlg = bCode,
+                                                outR = rawR,
+                                                outG = rawG,
+                                                outB = rawB,
+                                                index = i,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val blurPasses =
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 1 else 2
+                            applySeparableBlurFloat(
+                                src = rawR,
+                                dst = blurredR,
+                                temp = tempBlur,
+                                width = GRID_WIDTH,
+                                height = GRID_HEIGHT,
+                                passes = blurPasses,
                             )
-                            currentOnFallback()
+                            applySeparableBlurFloat(
+                                src = rawG,
+                                dst = blurredG,
+                                temp = tempBlur,
+                                width = GRID_WIDTH,
+                                height = GRID_HEIGHT,
+                                passes = blurPasses,
+                            )
+                            applySeparableBlurFloat(
+                                src = rawB,
+                                dst = blurredB,
+                                temp = tempBlur,
+                                width = GRID_WIDTH,
+                                height = GRID_HEIGHT,
+                                passes = blurPasses,
+                            )
+
+                            val softKnee =
+                                if (useHdrWindowRange) SCRGB_SOFT_KNEE
+                                else SCRGB_SDR_WINDOW_SOFT_KNEE
+                            val peakCeiling =
+                                if (useHdrWindowRange) SCRGB_PEAK_CEILING
+                                else SCRGB_SDR_WINDOW_PEAK_CEILING
+                            for (i in 0 until PIXEL_COUNT) {
+                                softLimitScRgbPixel(
+                                    r = blurredR[i],
+                                    g = blurredG[i],
+                                    b = blurredB[i],
+                                    outR = blurredR,
+                                    outG = blurredG,
+                                    outB = blurredB,
+                                    index = i,
+                                    softKnee = softKnee,
+                                    peakCeiling = peakCeiling,
+                                )
+                                outMax = maxOf(outMax, blurredR[i], blurredG[i], blurredB[i])
+                            }
+                        }
+                        captured = true
+                    }
+
+                if (
+                    copyResult != PixelCopy.SUCCESS &&
+                        copyResult != PIXEL_COPY_SKIPPED &&
+                        !loggedFirstCopyError
+                ) {
+                    loggedFirstCopyError = true
+                    Timber.d(
+                        "HDR ambient capture error: api=%d mode=%s cs=%s isPq=%b code=%d",
+                        Build.VERSION.SDK_INT,
+                        captureMode.name,
+                        captureColorSpace.name,
+                        isPq,
+                        copyResult,
+                    )
+                }
+
+                when (copyResult) {
+                    PixelCopy.SUCCESS -> {
+                        consecutiveCopyFailures = 0
+                        if (!loggedFirstCapture) {
+                            loggedFirstCapture = true
+                            Timber.d(
+                                "HDR ambient first capture: api=%d mode=%s cs=%s isPq=%b rawMax=%.4f outMax=%.4f",
+                                Build.VERSION.SDK_INT,
+                                captureMode.name,
+                                captureColorSpace.name,
+                                isPq,
+                                rawMax,
+                                outMax,
+                            )
+                        }
+                    }
+                    PIXEL_COPY_SKIPPED,
+                    PIXEL_COPY_TIMED_OUT,
+                    PixelCopy.ERROR_SOURCE_NO_DATA,
+                    PixelCopy.ERROR_SOURCE_INVALID -> return
+                    PixelCopy.ERROR_DESTINATION_INVALID -> {
+                        Timber.w(
+                            "HDR ambient: PixelCopy destination format unsupported, falling back to SDR",
+                        )
+                        currentOnFallback()
+                        return
+                    }
+                    else -> {
+                        if (!hasDrawnFirstFrame) {
+                            consecutiveCopyFailures++
+                            if (consecutiveCopyFailures >= HDR_PIXEL_COPY_MAX_FAILURES) {
+                                Timber.w(
+                                    "HDR ambient: PixelCopy failed %d times on startup (code=%d), falling back to SDR",
+                                    consecutiveCopyFailures,
+                                    copyResult,
+                                )
+                                currentOnFallback()
+                            }
                         }
                         return
                     }
                 }
 
-                if (!captureBitmapF16.isRecycled) {
-                    withContext(Dispatchers.Default) {
-                        captureShortBuffer.clear()
-                        captureBitmapF16.copyPixelsToBuffer(captureShortBuffer)
-                        captureShortBuffer.rewind()
-
-                        // Decode captured PQ values into linear light before blurring
-                        for (i in 0 until PIXEL_COUNT) {
-                            val base = i * 4
-                            rawR[i] =
-                                pqToLinearChannel(readPqHalfChannel(captureShortBuffer.get(base)))
-                            rawG[i] =
-                                pqToLinearChannel(
-                                    readPqHalfChannel(captureShortBuffer.get(base + 1)),
-                                )
-                            rawB[i] =
-                                pqToLinearChannel(
-                                    readPqHalfChannel(captureShortBuffer.get(base + 2)),
-                                )
-                        }
-
-                        applySeparableBlurFloat(
-                            src = rawR,
-                            dst = blurredR,
-                            temp = tempBlur,
-                            width = GRID_WIDTH,
-                            height = GRID_HEIGHT,
-                            passes = 2,
-                        )
-                        applySeparableBlurFloat(
-                            src = rawG,
-                            dst = blurredG,
-                            temp = tempBlur,
-                            width = GRID_WIDTH,
-                            height = GRID_HEIGHT,
-                            passes = 2,
-                        )
-                        applySeparableBlurFloat(
-                            src = rawB,
-                            dst = blurredB,
-                            temp = tempBlur,
-                            width = GRID_WIDTH,
-                            height = GRID_HEIGHT,
-                            passes = 2,
-                        )
-
-                        for (i in 0 until PIXEL_COUNT) {
-                            blurredR[i] = linearToPqChannel(blurredR[i])
-                            blurredG[i] = linearToPqChannel(blurredG[i])
-                            blurredB[i] = linearToPqChannel(blurredB[i])
-                        }
-                    }
-
+                if (captured) {
                     // Publish target and snap channels on Main thread to avoid racing the VSync
                     // loop
                     withContext(Dispatchers.Main.immediate) {
@@ -743,12 +932,7 @@ private fun HdrAmbientPlayerBackground(
 
                         if (snap) {
                             hasDrawnFirstFrame = true
-                            hdrController.updateFrame(
-                                currentR,
-                                currentG,
-                                currentB,
-                                currentBuildParams(true),
-                            )
+                            publishDisplayPixels()
                         }
                     }
                 }
@@ -799,12 +983,7 @@ private fun HdrAmbientPlayerBackground(
                 }
 
                 if (hasChanges) {
-                    hdrController.updateFrame(
-                        currentR,
-                        currentG,
-                        currentB,
-                        currentBuildParams(true),
-                    )
+                    publishDisplayPixels()
                 }
             }
         }
@@ -812,59 +991,37 @@ private fun HdrAmbientPlayerBackground(
 
     LaunchedEffect(playerView, enabled) {
         if (!enabled) return@LaunchedEffect
-
-        captureAndSetTarget(immediate = !hasDrawnFirstFrame)
-
-        coroutineScope {
-            launch {
-                var lastPos = currentPositionState
-                var seekCaptureJob: Job? = null
-                snapshotFlow { currentPositionState }
-                    .collect { pos ->
-                        val delta = abs(pos - lastPos)
-                        lastPos = pos
-                        if (delta > 1500L) {
-                            seekCaptureJob?.cancel()
-                            seekCaptureJob = launch {
-                                delay(100.milliseconds)
-                                captureAndSetTarget(immediate = false)
-                            }
-                        }
-                    }
-            }
-
-            launch {
-                var previousPlaying = currentIsPlaying
-                snapshotFlow { currentIsPlaying }
-                    .collect { playing ->
-                        if (playing != previousPlaying) {
-                            previousPlaying = playing
-                            captureAndSetTarget(immediate = false)
-                        }
-                    }
-            }
-
-            while (isActive) {
-                delay(SAMPLE_INTERVAL_MS.milliseconds)
-                if (currentIsPlaying) {
-                    captureAndSetTarget(immediate = false)
-                }
-            }
-        }
-    }
-
-    Box(modifier = modifier.onSizeChanged { containerSizePx = it }) {
-        AndroidView(
-            factory = { ctx -> SurfaceView(ctx).also { hdrController.attachTo(it) } },
-            modifier = Modifier.matchParentSize(),
+        runAmbientSamplingLoop(
+            isPlaying = { currentIsPlaying },
+            isBuffering = { currentIsBuffering },
+            positionMs = { currentPositionState },
+            hasDrawnFirstFrame = { hasDrawnFirstFrame },
+            capture = { immediate -> captureAndSetTarget(immediate) },
         )
     }
+
+    AmbientCanvasBox(
+        modifier = modifier,
+        hasDrawnFirstFrame = hasDrawnFirstFrame,
+        enabledAlpha = enabledAlpha,
+        frameRevision = frameRevision,
+        blackBorderAlpha = blackBorderAlpha,
+        videoMargin = videoMargin,
+        displayBitmap = displayBitmap,
+        displayImageBitmap = displayImageBitmap,
+    )
 }
 
 @SuppressLint("HalfFloat")
-private fun readPqHalfChannel(halfBits: Short): Float {
+private fun readNormalizedHalfChannel(halfBits: Short): Float {
     val value = Half.toFloat(halfBits)
     return if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+}
+
+@SuppressLint("HalfFloat")
+private fun readExtendedHalfChannel(halfBits: Short): Float {
+    val value = Half.toFloat(halfBits)
+    return if (value.isFinite()) value else 0f
 }
 
 private fun DrawScope.drawAmbientCanvasContent(
@@ -1104,42 +1261,200 @@ private fun findSurfaceView(view: View): SurfaceView? {
     return null
 }
 
-private suspend fun requestTinyFrame(
-    surfaceView: SurfaceView,
-    destination: Bitmap,
-    handler: Handler,
-    copyInFlight: AtomicBoolean,
-): Int {
-    if (destination.isRecycled || !copyInFlight.compareAndSet(false, true)) {
-        return PIXEL_COPY_SKIPPED
-    }
-    return withTimeoutOrNull(FRAME_TIMEOUT_MS.milliseconds) {
-        suspendCancellableCoroutine { cont ->
-            if (destination.isRecycled) {
-                copyInFlight.set(false)
-                cont.resume(PIXEL_COPY_SKIPPED)
-                return@suspendCancellableCoroutine
-            }
-            try {
-                PixelCopy.request(
-                    surfaceView,
-                    destination,
-                    { result ->
-                        copyInFlight.set(false)
-                        if (cont.isActive) {
-                            cont.resume(result)
-                        }
-                    },
-                    handler,
-                )
-            } catch (_: Exception) {
-                copyInFlight.set(false)
-                if (cont.isActive) {
-                    cont.resume(PixelCopy.ERROR_UNKNOWN)
+private suspend fun runAmbientSamplingLoop(
+    isPlaying: () -> Boolean,
+    isBuffering: () -> Boolean,
+    positionMs: () -> Long,
+    hasDrawnFirstFrame: () -> Boolean,
+    capture: suspend (immediate: Boolean) -> Unit,
+) {
+    capture(!hasDrawnFirstFrame())
+
+    coroutineScope {
+        var settleJob: Job? = null
+
+        fun scheduleCaptureBurst(pausedSeek: Boolean) {
+            settleJob?.cancel()
+            settleJob = launch {
+                delay(120.milliseconds)
+                capture(false)
+                if (pausedSeek && !isPlaying()) {
+                    for (waitMs in PAUSED_SEEK_SETTLE_DELAYS_MS) {
+                        delay(waitMs.milliseconds)
+                        if (isPlaying()) break
+                        capture(false)
+                    }
                 }
             }
         }
-    } ?: PIXEL_COPY_TIMED_OUT
+
+        // Capture smoothly on seeks even while paused (running a short bounded settle burst for
+        // slow remote/4K keyframe decodes), without sleeping-away battery when idle.
+        launch {
+            var lastPos = positionMs()
+            snapshotFlow(positionMs).collect { pos ->
+                val delta = abs(pos - lastPos)
+                val shouldTrigger =
+                    if (isPlaying()) {
+                        delta > 1500L
+                    } else {
+                        pos != lastPos
+                    }
+                lastPos = pos
+                if (shouldTrigger) {
+                    scheduleCaptureBurst(pausedSeek = !isPlaying())
+                }
+            }
+        }
+
+        // Re-capture when buffering/seeking finishes so long remote paused seeks settle accurately.
+        launch {
+            var previousBuffering = isBuffering()
+            snapshotFlow(isBuffering).collect { buffering ->
+                val finishedBuffering = previousBuffering && !buffering
+                previousBuffering = buffering
+                if (finishedBuffering) {
+                    settleJob?.cancel()
+                    settleJob = launch {
+                        capture(false)
+                        delay(250.milliseconds)
+                        capture(false)
+                    }
+                }
+            }
+        }
+
+        // Smoothly morph towards the paused or resumed frame instead of jumping.
+        launch {
+            var previousPlaying = isPlaying()
+            snapshotFlow(isPlaying).collect { playing ->
+                if (playing != previousPlaying) {
+                    previousPlaying = playing
+                    capture(false)
+                }
+            }
+        }
+
+        while (isActive) {
+            delay(SAMPLE_INTERVAL_MS.milliseconds)
+            if (isPlaying() || !hasDrawnFirstFrame()) {
+                capture(false)
+            }
+        }
+    }
+}
+
+private class PixelCopySlot(
+    initialBitmap: Bitmap? = null,
+    private val allocateBitmap: () -> Bitmap,
+) {
+    private val bitmapRef = AtomicReference<Bitmap?>(initialBitmap)
+    private val inFlight = AtomicBoolean(false)
+    private val disposed = AtomicBoolean(false)
+
+    suspend fun capture(
+        surfaceView: SurfaceView,
+        handler: Handler,
+        onBitmapReady: suspend (Bitmap) -> Unit,
+    ): Int {
+        if (disposed.get() || !inFlight.compareAndSet(false, true)) {
+            return PIXEL_COPY_SKIPPED
+        }
+
+        var reqCompleted = false
+        val reqState = AtomicInteger(COPY_STATE_PENDING)
+        var bitmap: Bitmap? = null
+
+        try {
+            bitmap = bitmapRef.get()
+            if (bitmap == null || bitmap.isRecycled) {
+                bitmap = runCatching { allocateBitmap() }.getOrNull()
+                if (bitmap == null) {
+                    inFlight.set(false)
+                    return PixelCopy.ERROR_UNKNOWN
+                }
+                bitmapRef.set(bitmap)
+            }
+
+            val activeBitmap = bitmap
+            val result =
+                withTimeoutOrNull(FRAME_TIMEOUT_MS.milliseconds) {
+                    suspendCancellableCoroutine { cont ->
+                        if (disposed.get() || activeBitmap.isRecycled) {
+                            if (reqState.compareAndSet(COPY_STATE_PENDING, COPY_STATE_COMPLETED)) {
+                                inFlight.set(false)
+                            }
+                            cont.resume(PIXEL_COPY_SKIPPED)
+                            return@suspendCancellableCoroutine
+                        }
+                        try {
+                            PixelCopy.request(
+                                surfaceView,
+                                activeBitmap,
+                                { copyResult ->
+                                    if (
+                                        reqState.compareAndSet(
+                                            COPY_STATE_PENDING,
+                                            COPY_STATE_COMPLETED,
+                                        )
+                                    ) {
+                                        inFlight.set(false)
+                                        if (cont.isActive) {
+                                            cont.resume(copyResult)
+                                        }
+                                    } else if (!activeBitmap.isRecycled) {
+                                        // Orphaned after timeout or cancellation: retire cleanly.
+                                        activeBitmap.recycle()
+                                    }
+                                },
+                                handler,
+                            )
+                        } catch (_: Exception) {
+                            if (reqState.compareAndSet(COPY_STATE_PENDING, COPY_STATE_COMPLETED)) {
+                                inFlight.set(false)
+                                if (cont.isActive) {
+                                    cont.resume(PixelCopy.ERROR_UNKNOWN)
+                                }
+                            }
+                        }
+                    }
+                }
+
+            if (result == null) {
+                if (reqState.compareAndSet(COPY_STATE_PENDING, COPY_STATE_ORPHANED)) {
+                    bitmapRef.compareAndSet(activeBitmap, null)
+                    inFlight.set(false)
+                }
+                return PIXEL_COPY_TIMED_OUT
+            }
+
+            reqCompleted = true
+            if (result == PixelCopy.SUCCESS && !disposed.get() && !activeBitmap.isRecycled) {
+                onBitmapReady(activeBitmap)
+            }
+            return result
+        } catch (t: Throwable) {
+            if (!reqCompleted && reqState.compareAndSet(COPY_STATE_PENDING, COPY_STATE_ORPHANED)) {
+                if (bitmap != null) {
+                    bitmapRef.compareAndSet(bitmap, null)
+                }
+                inFlight.set(false)
+            }
+            throw t
+        }
+    }
+
+    fun dispose(handler: Handler?) {
+        if (!disposed.compareAndSet(false, true)) return
+        val stale = bitmapRef.getAndSet(null) ?: return
+        val posted =
+            handler?.post {
+                if (!stale.isRecycled) stale.recycle()
+            } == true
+        if (!posted && !inFlight.get() && !stale.isRecycled) {
+            stale.recycle()
+        }
+    }
 }
 
 /** Two-pass separable box blur applied to the working pixel array. */

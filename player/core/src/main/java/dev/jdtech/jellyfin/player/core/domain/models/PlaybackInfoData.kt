@@ -83,5 +83,6 @@ data class PlaybackNerdStats(
     val bufferHealth: String? = null,
     val playbackStatus: String? = null,
     val audioOutput: String? = null,
+    val videoOutput: String? = null,
     val bufferHealthHistory: List<Float> = emptyList(),
 ) : Parcelable

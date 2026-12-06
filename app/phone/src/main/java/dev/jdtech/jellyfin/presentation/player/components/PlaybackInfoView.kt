@@ -350,6 +350,12 @@ private fun NerdStatsSectionCard(nerdStats: PlaybackNerdStats) {
                 value = it,
             )
         }
+        nerdStats.videoOutput?.let {
+            PlaybackInfoRow(
+                label = stringResource(id = PlayerR.string.playback_info_video_output),
+                value = it,
+            )
+        }
         PlaybackInfoRow(
             label = stringResource(id = PlayerR.string.playback_info_dropped_frames),
             value = nerdStats.droppedFrames,
@@ -641,6 +647,57 @@ private fun PlaybackInfoViewPreview() {
                                     bufferHealth = "15.2s",
                                     bufferHealthHistory = listOf(10f, 12f, 13.5f, 15.2f),
                                     audioOutput = "AudioTrack",
+                                ),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0E0E10, widthDp = 400, heightDp = 600)
+@Composable
+private fun PlaybackInfoViewMpvHdrPreview() {
+    FindroidTheme(darkTheme = true) {
+        Surface(color = PlayerSheetContainer) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                PlaybackInfoView(
+                    infoData =
+                        PlaybackInfoData(
+                            playback =
+                                PlaybackSessionInfo(
+                                    playerBackend = "MPV",
+                                    streamType = "Direct Play",
+                                    playerResolution = "3840x2160",
+                                ),
+                            media =
+                                MediaContentInfo(
+                                    container = "MKV",
+                                    sizeText = "24.8 GiB",
+                                    bitrateText = "42.5 Mbps",
+                                    video =
+                                        VideoStreamInfo(
+                                            codec = "HEVC",
+                                            profile = "Main 10",
+                                            frameRate = "23.98 fps",
+                                            bitDepth = "10 Bit",
+                                            dynamicRange = "HDR10",
+                                        ),
+                                    audio =
+                                        AudioStreamInfo(
+                                            codec = "TRUEHD",
+                                            channels = "7.1",
+                                            sampleRate = "48000 Hz",
+                                        ),
+                                ),
+                            nerdStats =
+                                PlaybackNerdStats(
+                                    droppedFrames = "0",
+                                    bufferHealth = "18.0s",
+                                    playbackStatus = "Playing",
+                                    audioOutput = "AudioTrack",
+                                    videoOutput = "gpu-next (EGL · HDR10)",
+                                    bufferHealthHistory = listOf(14f, 16f, 17.5f, 18f),
                                 ),
                         ),
                 )

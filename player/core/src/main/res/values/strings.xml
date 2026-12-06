@@ -125,6 +125,12 @@
     <string name="playback_info_buffer_health">Buffer Health</string>
     <string name="playback_info_playback_status">Playback Status</string>
     <string name="playback_info_audio_output">Audio Output</string>
+    <string name="playback_info_video_output">Video Output</string>
+    <string name="playback_info_video_output_sdr">SDR</string>
+    <string name="playback_info_video_output_hdr10">HDR10</string>
+    <string name="playback_info_video_output_hlg">HLG</string>
+    <string name="playback_info_video_output_tone_mapped_sdr">Tone-mapped SDR</string>
+    <string name="playback_info_video_output_format">%1$s (EGL · %2$s)</string>
     <string name="playback_info_transcode_speed_graph">Speed</string>
     <string name="playback_info_buffer_health_graph">Buffer Health</string>
     <string name="playback_status_playing">Playing</string>

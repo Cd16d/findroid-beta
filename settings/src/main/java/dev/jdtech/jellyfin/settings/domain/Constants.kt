@@ -20,7 +20,7 @@ object Constants {
 
         companion object {
             fun fromValue(value: String?): PlayerBackend =
-                entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: EXOPLAYER
+                entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: MPV
         }
     }
 

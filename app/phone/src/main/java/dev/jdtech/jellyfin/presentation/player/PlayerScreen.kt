@@ -6,9 +6,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Rect as AndroidRect
 import android.media.AudioManager
-import android.os.Build
 import android.provider.Settings
-import android.view.SurfaceView
 import android.view.View
 import android.view.accessibility.CaptioningManager
 import androidx.activity.compose.BackHandler
@@ -535,6 +533,10 @@ fun PlayerScreen(
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     isBuffering = playbackState == Player.STATE_BUFFERING
+                    val pos = viewModel.player.currentPosition
+                    if (pos >= 0L) {
+                        currentPosition = pos
+                    }
                     val buf = viewModel.player.bufferedPosition
                     if (buf >= 0L) {
                         bufferedPosition = buf
@@ -897,11 +899,14 @@ fun PlayerScreen(
                             isPlaying = isPlaying,
                             enabled = isAmbientActive,
                             currentPositionMs = currentPosition,
+                            isBuffering = isBuffering,
                             isPanelOpen = isPanelOpen,
                             applyBlackBorder = isShrunkOrAnimating,
                             blackBorderAlpha = computeAmbientBorderAlpha(panelProgressState.value),
                             videoMargin = ambientVideoMargin,
                             isHdrContent = uiState.isHdrContent,
+                            isHdrPq = uiState.isHdrPq,
+                            isExternalCodecSurface = !viewModel.isMpv,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -939,10 +944,6 @@ fun PlayerScreen(
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).also { playerView ->
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                    (playerView.videoSurfaceView as? SurfaceView)
-                                        ?.setZOrderMediaOverlay(true)
-                                }
                                 onPlayerViewAvailable(playerView)
                                 playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                                     onPlayerViewAvailable(playerView)
