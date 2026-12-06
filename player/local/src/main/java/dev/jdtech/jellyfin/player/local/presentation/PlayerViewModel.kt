@@ -52,6 +52,7 @@ import dev.jdtech.jellyfin.player.core.domain.models.AudioStreamInfo
 import dev.jdtech.jellyfin.player.core.domain.models.ExternalSubtitle
 import dev.jdtech.jellyfin.player.core.domain.models.MediaContentInfo
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackNerdStats
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackSessionInfo
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImages
@@ -2182,6 +2183,9 @@ constructor(
                 if (total > 0) VideoQualityOption.formatBitrate(total) else null
             } else null
 
+        val currentMpvVideoOutput =
+            (player as? MPVPlayer)?.let { formatMpvVideoOutput(it.videoOutputState.value) }
+
         return applySyncPlayInfo(
             PlaybackInfoData(
                 playback =
@@ -2191,6 +2195,7 @@ constructor(
                         playerResolution = videoRes,
                         videoResolution = videoRes,
                     ),
+                nerdStats = PlaybackNerdStats(videoOutput = currentMpvVideoOutput),
                 transcode =
                     if (isTranscoding || currentPlayMethod == PlayMethod.DIRECT_STREAM) {
                         TranscodePlaybackInfo(

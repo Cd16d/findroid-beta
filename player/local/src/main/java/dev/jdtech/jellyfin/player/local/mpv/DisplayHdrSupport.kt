@@ -18,10 +18,24 @@ data class DisplayHdrSupport(
     companion object {
         val NONE = DisplayHdrSupport(supportsHdr10 = false, supportsHlg = false)
 
-        @Suppress("DEPRECATION")
         fun fromContext(context: Context): DisplayHdrSupport {
-            val displayManager = context.getSystemService<DisplayManager>() ?: return NONE
-            val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return NONE
+            val contextDisplay =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching { context.display }.getOrNull()
+                } else {
+                    null
+                }
+            val display =
+                contextDisplay
+                    ?: context
+                        .getSystemService<DisplayManager>()
+                        ?.getDisplay(Display.DEFAULT_DISPLAY)
+            return fromDisplay(display)
+        }
+
+        @Suppress("DEPRECATION")
+        fun fromDisplay(display: Display?): DisplayHdrSupport {
+            if (display == null) return NONE
             val modeTypes =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     display.mode.supportedHdrTypes
@@ -45,8 +59,7 @@ data class DisplayHdrSupport(
             for (type in types) {
                 when (type) {
                     Display.HdrCapabilities.HDR_TYPE_HDR10,
-                    Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS,
-                    Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> hdr10 = true
+                    Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> hdr10 = true
                     Display.HdrCapabilities.HDR_TYPE_HLG -> hlg = true
                 }
             }

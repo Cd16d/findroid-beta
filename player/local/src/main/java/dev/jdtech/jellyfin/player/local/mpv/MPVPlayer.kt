@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -49,6 +50,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -128,7 +130,7 @@ private constructor(
         private set
 
     private val configuredVideoOutput: String = videoOutput
-    private val displayHdrSupport: DisplayHdrSupport = DisplayHdrSupport.fromContext(context)
+    private var displayHdrSupport: DisplayHdrSupport = DisplayHdrSupport.fromContext(context)
     private var currentActiveVo: String = videoOutput
     private var currentSourceGamma: String? = null
     private var currentSourcePrimaries: String? = null
@@ -136,6 +138,7 @@ private constructor(
     private var currentTargetGamma: String? = null
     private var lastAppliedTargetHint: String? = null
     private var lastAppliedTargetTrc: String? = null
+    private val videoOutputGeneration = AtomicLong(0L)
     private val _videoOutputState =
         MutableStateFlow(
             MpvVideoOutputState(
@@ -509,6 +512,7 @@ private constructor(
                         }
                     }
                     "video-params/gamma" -> {
+                        videoOutputGeneration.incrementAndGet()
                         currentSourceGamma = value
                         updateDynamicHdrHints()
                         refreshVideoOutputState()
@@ -523,11 +527,13 @@ private constructor(
                         refreshVideoOutputState()
                     }
                     "video-target-params/gamma" -> {
+                        videoOutputGeneration.incrementAndGet()
                         currentTargetGamma = value
                         emitVideoOutputState()
                     }
                     "current-vo" -> {
                         if (value.isNotBlank() && value != "null") {
+                            videoOutputGeneration.incrementAndGet()
                             currentActiveVo = value
                         }
                         refreshVideoOutputState()
@@ -1248,6 +1254,7 @@ private constructor(
         initialCommands.clear()
         loadedSubtitlePaths.clear()
         handler.removeCallbacks(refreshVideoOutputRunnable)
+        videoOutputGeneration.incrementAndGet()
         currentSourceGamma = null
         currentSourcePrimaries = null
         currentSourceColormatrix = null
@@ -1866,6 +1873,7 @@ private constructor(
         currentSurfaceView?.holder?.removeCallback(surfaceHolder)
         currentSurfaceView = surfaceView
         surfaceView?.holder?.addCallback(surfaceHolder)
+        refreshDisplayHdrSupport(surfaceView?.display)
     }
 
     /**
@@ -1956,11 +1964,29 @@ private constructor(
         return (drop + voDrop).toLong()
     }
 
+    private fun refreshDisplayHdrSupport(display: Display?) {
+        if (display == null) return
+        val updated = DisplayHdrSupport.fromDisplay(display)
+        if (updated != displayHdrSupport) {
+            displayHdrSupport = updated
+            updateDynamicHdrHints()
+            emitVideoOutputState()
+        }
+    }
+
     private fun updateDynamicHdrHints() {
         if (isReleased) return
         if (
             configuredVideoOutput != PlayerMpvVo.GPU_NEXT.value || !displayHdrSupport.isHdrSupported
         ) {
+            if (lastAppliedTargetTrc != "auto") {
+                lastAppliedTargetTrc = "auto"
+                mpv.setPropertyString("target-trc", "auto")
+            }
+            if (lastAppliedTargetHint != "no") {
+                lastAppliedTargetHint = "no"
+                mpv.setPropertyString("target-colorspace-hint", "no")
+            }
             return
         }
         val gamma = currentSourceGamma?.trim()?.lowercase()
@@ -2016,6 +2042,7 @@ private constructor(
      */
     fun refreshVideoOutputState() {
         if (isReleased) return
+        val queryGeneration = videoOutputGeneration.get()
         calls.post("refreshVideoOutputState") {
             val targetGamma = runCatching {
                 mpvLib.getPropertyString("video-target-params/gamma")
@@ -2023,11 +2050,13 @@ private constructor(
                 .getOrNull()
             val activeVo = runCatching { mpvLib.getPropertyString("current-vo") }.getOrNull()
             handler.post {
-                if (isReleased) return@post
+                if (isReleased || queryGeneration != videoOutputGeneration.get()) return@post
                 if (!activeVo.isNullOrBlank() && activeVo != "null") {
                     currentActiveVo = activeVo
                 }
-                currentTargetGamma = targetGamma
+                if (!targetGamma.isNullOrBlank() && targetGamma != "null") {
+                    currentTargetGamma = targetGamma
+                }
                 emitVideoOutputState()
             }
         }
@@ -2176,6 +2205,7 @@ private constructor(
                 mpv.setOptionString("force-window", "yes")
                 mpv.setOptionString("vo", configuredVideoOutput)
                 updateSurfaceFixedSize(holder)
+                refreshDisplayHdrSupport(currentSurfaceView?.display)
                 scheduleVideoOutputRefresh()
             }
 
@@ -2198,6 +2228,7 @@ private constructor(
                 currentSurfaceSize = Size(width, height)
                 mpv.setPropertyString("android-surface-size", "${width}x$height")
                 setResizeMode(currentResizeMode)
+                refreshDisplayHdrSupport(currentSurfaceView?.display)
                 scheduleVideoOutputRefresh()
             }
 

@@ -30,6 +30,14 @@ class DisplayHdrSupportTest {
         assertFalse(hlgOnly.supportsHdr10)
         assertTrue(hlgOnly.supportsHlg)
 
+        val dvOnly =
+            DisplayHdrSupport.fromSupportedHdrTypes(
+                intArrayOf(Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION),
+            )
+        assertFalse(dvOnly.supportsHdr10)
+        assertFalse(dvOnly.supportsHlg)
+        assertFalse(dvOnly.isHdrSupported)
+
         val dvAndPlus =
             DisplayHdrSupport.fromSupportedHdrTypes(
                 intArrayOf(
