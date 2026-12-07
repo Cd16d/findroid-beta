@@ -16,9 +16,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,7 +73,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -337,7 +342,7 @@ fun AccountUnlockScreenContent(
                 ),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Box(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+        Box(modifier = Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding()) {
             key(user.id) {
                 AnimatedContent(
                     targetState = state.showBiometricBackdrop,
@@ -357,6 +362,7 @@ fun AccountUnlockScreenContent(
                             enteredPinLength = state.enteredPin.length,
                             biometricAvailable = state.biometricAvailable,
                             showForgotPin = state.showForgotPin,
+                            isDismissible = isDismissible,
                             attemptsRemaining = state.attemptsRemaining,
                             lockoutRemainingSeconds = state.lockoutRemainingSeconds,
                             errorTrigger = state.errorTrigger,
@@ -458,6 +464,7 @@ private fun PinKeypadContent(
     enteredPinLength: Int,
     biometricAvailable: Boolean,
     showForgotPin: Boolean,
+    isDismissible: Boolean,
     attemptsRemaining: Int?,
     lockoutRemainingSeconds: Int,
     errorTrigger: Int,
@@ -476,93 +483,153 @@ private fun PinKeypadContent(
         }
     }
 
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        UserAvatar(
-            name = userName,
-            imageUrl = avatarModel,
-            size = 64.dp,
-            isLocked = true,
-            lockBadgeBorderColor = MaterialTheme.colorScheme.background,
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = userName,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = stringResource(CoreR.string.enter_pin_to_unlock),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        PinDotsRow(
-            length = 4,
-            filledCount = enteredPinLength,
-            isError = attemptsRemaining != null || lockoutRemainingSeconds > 0,
-            modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        val statusMessage =
-            when {
-                lockoutRemainingSeconds > 0 ->
-                    stringResource(
-                        CoreR.string.too_many_attempts_countdown,
-                        formatDurationSeconds(lockoutRemainingSeconds),
-                    )
-                attemptsRemaining != null ->
-                    if (attemptsRemaining == 1) {
-                        stringResource(CoreR.string.wrong_pin_attempt_remaining)
-                    } else {
-                        stringResource(CoreR.string.wrong_pin_attempts_remaining, attemptsRemaining)
-                    }
-                else -> ""
-            }
-        Text(
-            text = statusMessage,
-            style = MaterialTheme.typography.bodySmall,
-            color =
-                if (statusMessage.isNotEmpty()) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.height(20.dp),
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        NumericPinKeypad(
-            enabled = lockoutRemainingSeconds == 0,
-            showBiometricButton = biometricAvailable,
-            canBackspace = enteredPinLength > 0,
-            onDigitPressed = onDigitPressed,
-            onBackspace = onBackspace,
-            onBiometricClick = onLaunchBiometric,
-        )
-
-        // Reserve a constant-height slot so showing "Forgot PIN?" never shifts the keypad.
-        Spacer(modifier = Modifier.height(16.dp))
-        Box(
-            modifier = Modifier.height(48.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (showForgotPin) {
-                TextButton(onClick = onForgotPinClick) {
-                    Text(text = stringResource(CoreR.string.forgot_pin))
+    val statusMessage =
+        when {
+            lockoutRemainingSeconds > 0 ->
+                stringResource(
+                    CoreR.string.too_many_attempts_countdown,
+                    formatDurationSeconds(lockoutRemainingSeconds),
+                )
+            attemptsRemaining != null ->
+                if (attemptsRemaining == 1) {
+                    stringResource(CoreR.string.wrong_pin_attempt_remaining)
+                } else {
+                    stringResource(CoreR.string.wrong_pin_attempts_remaining, attemptsRemaining)
                 }
+            else -> ""
+        }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useTwoColumnLayout = shouldUseTwoColumnPinLayout(maxWidth, maxHeight)
+        val isCompactHeight = maxHeight < 340.dp
+
+        val identityHeader: @Composable (Dp) -> Unit = { avatarSize ->
+            UserAvatar(
+                name = userName,
+                imageUrl = avatarModel,
+                size = avatarSize,
+                isLocked = true,
+                lockBadgeBorderColor = MaterialTheme.colorScheme.background,
+            )
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
+            Text(
+                text = userName,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(CoreR.string.enter_pin_to_unlock),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        val dotsAndStatus: @Composable (Dp) -> Unit = { gapBetweenDotsAndStatus ->
+            PinDotsRow(
+                length = 4,
+                filledCount = enteredPinLength,
+                isError = attemptsRemaining != null || lockoutRemainingSeconds > 0,
+                modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+            )
+            Spacer(modifier = Modifier.height(gapBetweenDotsAndStatus))
+            Text(
+                text = statusMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color =
+                    if (statusMessage.isNotEmpty()) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.height(20.dp),
+            )
+        }
+
+        val forgotPinSlot: @Composable (Dp) -> Unit = { slotHeight ->
+            Box(
+                modifier = Modifier.height(slotHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showForgotPin) {
+                    TextButton(onClick = onForgotPinClick) {
+                        Text(text = stringResource(CoreR.string.forgot_pin))
+                    }
+                }
+            }
+        }
+
+        val keypad: @Composable (LandscapeKeypadMetrics?) -> Unit = { metrics ->
+            NumericPinKeypad(
+                enabled = lockoutRemainingSeconds == 0,
+                showBiometricButton = biometricAvailable,
+                canBackspace = enteredPinLength > 0,
+                onDigitPressed = onDigitPressed,
+                onBackspace = onBackspace,
+                onBiometricClick = onLaunchBiometric,
+                buttonSize = metrics?.buttonSize ?: 72.dp,
+                rowSpacing = metrics?.rowSpacing ?: 14.dp,
+                columnSpacing = metrics?.columnSpacing ?: 20.dp,
+            )
+        }
+
+        if (useTwoColumnLayout) {
+            val metrics =
+                computeLandscapeKeypadMetrics(
+                    maxWidth = maxWidth,
+                    maxHeight = maxHeight,
+                    hasCloseButton = isDismissible,
+                )
+            Row(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .padding(
+                            start = 24.dp,
+                            end = if (isDismissible) 56.dp else 24.dp,
+                            top = 16.dp,
+                            bottom = 16.dp,
+                        ),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    identityHeader(if (isCompactHeight) 52.dp else 64.dp)
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
+                    dotsAndStatus(10.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    forgotPinSlot(40.dp)
+                }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    keypad(metrics)
+                }
+            }
+        } else {
+            Column(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                identityHeader(64.dp)
+                Spacer(modifier = Modifier.height(24.dp))
+                dotsAndStatus(16.dp)
+                Spacer(modifier = Modifier.height(20.dp))
+                keypad(null)
+                // Reserve a constant-height slot so showing "Forgot PIN?" never shifts the keypad.
+                Spacer(modifier = Modifier.height(16.dp))
+                forgotPinSlot(48.dp)
             }
         }
     }
@@ -603,6 +670,35 @@ fun PinDotsRow(
     }
 }
 
+internal data class LandscapeKeypadMetrics(
+    val buttonSize: Dp,
+    val rowSpacing: Dp,
+    val columnSpacing: Dp,
+)
+
+internal fun shouldUseTwoColumnPinLayout(maxWidth: Dp, maxHeight: Dp): Boolean =
+    maxWidth > maxHeight && maxHeight < 680.dp && maxWidth >= 500.dp
+
+internal fun computeLandscapeKeypadMetrics(
+    maxWidth: Dp,
+    maxHeight: Dp,
+    hasCloseButton: Boolean,
+): LandscapeKeypadMetrics {
+    val endInset = if (hasCloseButton) 56.dp else 24.dp
+    val availH = (maxHeight - 32.dp).coerceAtLeast(180.dp)
+    val rightHalfW = ((maxWidth - 24.dp - endInset - 24.dp) * 0.5f).coerceAtLeast(180.dp)
+    val rowSpacing = (availH * 0.035f).coerceIn(8.dp, 14.dp)
+    val columnSpacing = (rightHalfW * 0.06f).coerceIn(12.dp, 20.dp)
+    val maxBtnByH = (availH - rowSpacing * 3) / 4f
+    val maxBtnByW = (rightHalfW - columnSpacing * 2) / 3f
+    val buttonSize = minOf(maxBtnByH, maxBtnByW, 72.dp).coerceAtLeast(44.dp)
+    return LandscapeKeypadMetrics(
+        buttonSize = buttonSize,
+        rowSpacing = rowSpacing,
+        columnSpacing = columnSpacing,
+    )
+}
+
 @Composable
 fun NumericPinKeypad(
     enabled: Boolean,
@@ -612,6 +708,9 @@ fun NumericPinKeypad(
     onBackspace: () -> Unit,
     onBiometricClick: () -> Unit,
     modifier: Modifier = Modifier,
+    buttonSize: Dp = 72.dp,
+    rowSpacing: Dp = 14.dp,
+    columnSpacing: Dp = 20.dp,
 ) {
     val haptics = LocalHapticFeedback.current
     val rows =
@@ -620,18 +719,20 @@ fun NumericPinKeypad(
             listOf(4, 5, 6),
             listOf(7, 8, 9),
         )
+    val isCompactButton = buttonSize < 60.dp
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(rowSpacing),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(columnSpacing)) {
                 row.forEach { digit ->
                     KeypadDigitButton(
                         digit = digit,
                         enabled = enabled,
+                        buttonSize = buttonSize,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onDigitPressed(digit)
@@ -642,29 +743,30 @@ fun NumericPinKeypad(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(columnSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showBiometricButton) {
                 IconButton(
                     onClick = onBiometricClick,
                     enabled = enabled,
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(buttonSize),
                 ) {
                     Icon(
                         painter = painterResource(CoreR.drawable.ic_fingerprint),
                         contentDescription = stringResource(CoreR.string.biometric_unlock_title),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(if (isCompactButton) 22.dp else 28.dp),
                     )
                 }
             } else {
-                Spacer(modifier = Modifier.size(72.dp))
+                Spacer(modifier = Modifier.size(buttonSize))
             }
 
             KeypadDigitButton(
                 digit = 0,
                 enabled = enabled,
+                buttonSize = buttonSize,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onDigitPressed(0)
@@ -674,12 +776,12 @@ fun NumericPinKeypad(
             IconButton(
                 onClick = onBackspace,
                 enabled = enabled && canBackspace,
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(buttonSize),
             ) {
                 Icon(
                     painter = painterResource(CoreR.drawable.ic_delete_left),
                     contentDescription = stringResource(CoreR.string.backspace),
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(if (isCompactButton) 22.dp else 26.dp),
                 )
             }
         }
@@ -690,6 +792,7 @@ fun NumericPinKeypad(
 private fun KeypadDigitButton(
     digit: Int,
     enabled: Boolean,
+    buttonSize: Dp,
     onClick: () -> Unit,
 ) {
     FilledTonalIconButton(
@@ -701,11 +804,13 @@ private fun KeypadDigitButton(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
-        modifier = Modifier.size(72.dp),
+        modifier = Modifier.size(buttonSize),
     ) {
         Text(
             text = digit.toString(),
-            style = MaterialTheme.typography.headlineSmall,
+            style =
+                if (buttonSize < 60.dp) MaterialTheme.typography.titleLarge
+                else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Medium,
         )
     }
@@ -965,6 +1070,58 @@ private fun AccountUnlockPinCooldownPreview() {
                     lockoutRemainingSeconds = 27,
                 ),
             isDismissible = false,
+            onDigitPressed = {},
+            onBackspace = {},
+            onLaunchBiometric = {},
+            onUsePinClick = {},
+            onForgotPinClick = {},
+            onDismiss = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 840, heightDp = 390)
+@Composable
+private fun AccountUnlockPinKeypadLandscapePreview() {
+    FindroidTheme(darkTheme = true) {
+        AccountUnlockScreenContent(
+            user = dummyUser,
+            avatarModel = null,
+            state =
+                AccountUnlockState(
+                    user = dummyUser,
+                    enteredPin = "12",
+                    showBiometricBackdrop = false,
+                    biometricAvailable = true,
+                    showForgotPin = true,
+                ),
+            isDismissible = true,
+            onDigitPressed = {},
+            onBackspace = {},
+            onLaunchBiometric = {},
+            onUsePinClick = {},
+            onForgotPinClick = {},
+            onDismiss = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 640, heightDp = 320)
+@Composable
+private fun AccountUnlockPinKeypadCompactLandscapePreview() {
+    FindroidTheme(darkTheme = true) {
+        AccountUnlockScreenContent(
+            user = dummyUser,
+            avatarModel = null,
+            state =
+                AccountUnlockState(
+                    user = dummyUser,
+                    enteredPin = "12",
+                    showBiometricBackdrop = false,
+                    biometricAvailable = true,
+                    showForgotPin = true,
+                ),
+            isDismissible = true,
             onDigitPressed = {},
             onBackspace = {},
             onLaunchBiometric = {},
