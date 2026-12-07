@@ -20,7 +20,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -939,8 +938,6 @@ fun PlayerScreen(
     }
 }
 
-@OptIn(UnstableApi::class)
-@kotlin.OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoPlayerControls(
     title: String,

@@ -155,10 +155,10 @@ fun HomeCarouselItem(
     val openExternalUrl: (String) -> Unit =
         remember(context) {
             { url ->
-                runCatching {
+                try {
                     val intent = Intent(Intent.ACTION_VIEW, url.toUri())
                     context.startActivity(intent)
-                }
+                } catch (_: Exception) {}
             }
         }
 

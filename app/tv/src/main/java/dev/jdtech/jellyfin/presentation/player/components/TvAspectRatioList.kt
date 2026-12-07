@@ -1,6 +1,5 @@
 package dev.jdtech.jellyfin.presentation.player.components
 
-import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.util.UnstableApi
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -76,7 +74,6 @@ internal fun SpeedList(
  * @param initialFocusRequester [FocusRequester] for setting initial focus on the list.
  * @param onBack Callback to navigate back to the settings menu.
  */
-@OptIn(UnstableApi::class)
 @Composable
 internal fun AspectRatioList(
     currentResizeMode: PlayerResizeMode,

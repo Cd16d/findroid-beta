@@ -1,6 +1,5 @@
 package dev.jdtech.jellyfin.presentation.player.components
 
-import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
@@ -38,7 +36,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Tracks
-import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.ClickableSurfaceColors
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ClickableSurfaceScale
@@ -127,7 +124,6 @@ internal fun PanelHeader(panelType: PlayerSidePanelType) {
  * @param sleepTimerFocusRequester [FocusRequester] for the sleep timer menu item.
  * @param playbackInfoFocusRequester [FocusRequester] for the playback info menu item.
  */
-@OptIn(UnstableApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsList(
     viewModel: PlayerViewModel,

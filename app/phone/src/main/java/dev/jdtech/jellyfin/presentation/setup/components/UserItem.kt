@@ -1,6 +1,5 @@
 package dev.jdtech.jellyfin.presentation.setup.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -20,7 +19,6 @@ import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UserItem(
     name: String,

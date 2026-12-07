@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -379,7 +378,6 @@ private fun SubtitleDelaySliderSection(
  * Shared centered timing-offset slider section featuring a large readout, hold-to-repeat step
  * buttons, a center-anchored track with haptic zero snap, and an animated Reset pill.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CenteredOffsetSliderSection(
     title: String,

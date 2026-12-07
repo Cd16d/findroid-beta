@@ -100,8 +100,13 @@ fun HomeScreen(
         } else {
             (context as? ViewModelStoreOwner)?.let { hiltViewModel(it) }
         }
+    val appChromeState = LocalAppChromeState.current
     val syncPlayState =
-        syncPlayViewModel?.state?.collectAsStateWithLifecycle()?.value ?: SyncPlayState()
+        if (appChromeState == null) {
+            syncPlayViewModel?.state?.collectAsStateWithLifecycle()?.value ?: SyncPlayState()
+        } else {
+            SyncPlayState()
+        }
     val castSessionViewModel: CastSessionViewModel? =
         if (LocalInspectionMode.current) {
             null
@@ -252,9 +257,7 @@ private fun HomeScreenLayout(
 
     val appChromeState = LocalAppChromeState.current
     if (appChromeState != null) {
-        val isActive = state.suggestionsSection != null
         SideEffect {
-            appChromeState.isHomeAmbientActive = isActive
             appChromeState.homeAmbientColorProvider = effectiveColorProvider
             appChromeState.homeScrollOffsetProvider = scrollOffsetProvider
             appChromeState.homeAmbientTopAnchorPx = topAnchorPx
@@ -262,7 +265,6 @@ private fun HomeScreenLayout(
         }
         DisposableEffect(appChromeState) {
             onDispose {
-                appChromeState.isHomeAmbientActive = false
                 appChromeState.homePullProgress = 0f
                 appChromeState.homeScrollOffsetProvider = { 0f }
             }

@@ -160,7 +160,6 @@ suspend fun prefetchCarouselImages(
     includeLogos: Boolean = false,
 ) {
     if (items.isEmpty()) return
-    val isTv = context.isTelevision()
     val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
     val logoWidthPx = (400f * density).toInt()
     val logoHeightPx = (120f * density).toInt()

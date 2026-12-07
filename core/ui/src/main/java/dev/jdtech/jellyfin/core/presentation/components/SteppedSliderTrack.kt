@@ -1,7 +1,6 @@
 package dev.jdtech.jellyfin.core.presentation.components
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -19,7 +18,6 @@ import androidx.compose.ui.unit.dp
  * Stepped Material 3 slider track that hides the stray tick dot drawn at the start edge when the
  * slider thumb rests at step `0` (`coercedValueAsFraction == 0f`).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SteppedSliderTrack(
     sliderState: SliderState,
@@ -52,7 +50,6 @@ fun SteppedSliderTrack(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true)
 @Composable
 private fun SteppedSliderTrackStartStepPreview() {
@@ -67,7 +64,6 @@ private fun SteppedSliderTrackStartStepPreview() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true)
 @Composable
 private fun SteppedSliderTrackMiddleStepPreview() {

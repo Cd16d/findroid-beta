@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,7 +104,6 @@ import java.util.UUID
  * @param onGoOnlineClick Callback when switching back online from offline banner. Defaults to `{}`.
  * @param viewModel ViewModel providing download queue and state. Defaults to [hiltViewModel].
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     onMovieClick: (movie: FindroidMovie) -> Unit,

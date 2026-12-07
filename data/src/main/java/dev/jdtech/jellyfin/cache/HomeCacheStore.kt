@@ -348,14 +348,18 @@ class HomeCacheStore(
         return try {
             val snapshot = json.decodeFromString<HomeCacheSnapshot>(file.readText())
             if (snapshot.cacheVersion != CURRENT_CACHE_VERSION) {
-                runCatching { file.delete() }
+                try {
+                    file.delete()
+                } catch (_: Exception) {}
                 null
             } else {
                 snapshot
             }
         } catch (e: Exception) {
             Timber.w(e, "Failed to decode home cache snapshot %s", file.name)
-            runCatching { file.delete() }
+            try {
+                file.delete()
+            } catch (_: Exception) {}
             null
         }
     }
@@ -375,7 +379,9 @@ class HomeCacheStore(
             }
         } catch (e: Exception) {
             Timber.w(e, "Failed to persist home cache snapshot %s", target.name)
-            runCatching { tmp.delete() }
+            try {
+                tmp.delete()
+            } catch (_: Exception) {}
         }
     }
 

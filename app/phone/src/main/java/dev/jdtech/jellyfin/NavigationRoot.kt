@@ -793,7 +793,6 @@ private fun MainNavigation(
                     }
             },
             onManage = {
-                homeViewModel.onAction(HomeAction.OnManageServers)
                 navigator.navigate(SettingsServersRoute)
                 scope.launch { showServerSelectionSheetState.hide() }
             },

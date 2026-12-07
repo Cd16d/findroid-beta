@@ -69,3 +69,21 @@ fun DownloadingBadge(
 private fun DownloadedBadgePreview() {
     FindroidTheme { DownloadedBadge() }
 }
+
+@Composable
+@Preview
+private fun DownloadingBadgeDeterminatePreview() {
+    FindroidTheme { DownloadingBadge(progress = 0.65f) }
+}
+
+@Composable
+@Preview
+private fun DownloadingBadgePendingPreview() {
+    FindroidTheme { DownloadingBadge(isPending = true) }
+}
+
+@Composable
+@Preview
+private fun DownloadingBadgeIndeterminatePreview() {
+    FindroidTheme { DownloadingBadge(progress = null) }
+}

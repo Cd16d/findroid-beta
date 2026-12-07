@@ -588,7 +588,7 @@ private fun HdrAmbientPlayerBackground(
                         true,
                         displayColorSpace,
                     )
-                captureBmp!! to displayBmp
+                captureBmp to displayBmp
             }
                 .onFailure { captureBmp?.let { bmp -> if (!bmp.isRecycled) bmp.recycle() } }
         }

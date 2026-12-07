@@ -51,7 +51,6 @@ import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
  */
 @Stable
 class AppChromeState {
-    var isHomeAmbientActive by mutableStateOf(false)
     var homeAmbientColorProvider: () -> Color by mutableStateOf({ Color.Transparent })
     var homeAmbientTopAnchorPx: Float by mutableFloatStateOf(0f)
     var homePullProgress: Float by mutableFloatStateOf(0f)
