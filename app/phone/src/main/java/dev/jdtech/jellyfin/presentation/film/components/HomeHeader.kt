@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.FindroidCircularProgressIndicator
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
@@ -256,7 +257,7 @@ fun HomeHeader(
                             }
                             HeaderActionMode.PULLING -> {
                                 Box(modifier = Modifier.size(32.dp)) {
-                                    CircularProgressIndicator(
+                                    FindroidCircularProgressIndicator(
                                         progress = { displayedPullProgress.coerceIn(0f, 1f) },
                                     )
                                 }

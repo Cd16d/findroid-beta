@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +64,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Size
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.FindroidCircularProgressIndicator
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
 import dev.jdtech.jellyfin.core.presentation.theme.GoldStar
 import dev.jdtech.jellyfin.models.FindroidEpisode
@@ -554,9 +554,9 @@ private fun HeroCardContent(
                 Spacer(Modifier.size(0.dp))
             }
 
-            // Slot 7: Material 3 Circular Auto-Scroll Progress Indicator
+            // Slot 7: Circular Auto-Scroll Progress Indicator
             if (autoScrollProgressProvider != null) {
-                CircularProgressIndicator(
+                FindroidCircularProgressIndicator(
                     progress = { autoScrollProgressProvider().coerceIn(0f, 1f) },
                     modifier = Modifier.size(28.dp),
                     color = heroColors.titleTint.copy(alpha = 0.90f),
