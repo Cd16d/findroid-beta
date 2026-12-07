@@ -11,15 +11,20 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
@@ -34,6 +39,7 @@ import dev.jdtech.jellyfin.film.presentation.media.MediaState
 import dev.jdtech.jellyfin.film.presentation.media.MediaViewModel
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
+import dev.jdtech.jellyfin.presentation.components.LocalAppChromeState
 import dev.jdtech.jellyfin.presentation.film.components.Direction
 import dev.jdtech.jellyfin.presentation.film.components.ErrorCard
 import dev.jdtech.jellyfin.presentation.film.components.FavoritesCard
@@ -76,18 +82,40 @@ private fun MediaScreenLayout(
 ) {
     val safePadding = rememberSafePadding(handleStartInsets = false, handleBottomInsets = false)
     val castPadding = LocalCastPlayerHeight.current
+    val appChromeState = LocalAppChromeState.current
+    val lazyGridState = rememberLazyGridState()
+    val density = LocalDensity.current
+    val scrimFadeDistPx = with(density) { 120.dp.toPx() }
+    val scrollOffsetProvider: () -> Float =
+        remember(lazyGridState, scrimFadeDistPx) {
+            {
+                if (lazyGridState.firstVisibleItemIndex > 0) {
+                    scrimFadeDistPx
+                } else {
+                    lazyGridState.firstVisibleItemScrollOffset.toFloat()
+                }
+            }
+        }
+
+    if (appChromeState != null) {
+        SideEffect { appChromeState.mediaScrollOffsetProvider = scrollOffsetProvider }
+        DisposableEffect(appChromeState) {
+            onDispose { appChromeState.mediaScrollOffsetProvider = { 0f } }
+        }
+    }
 
     val paddingStart = safePadding.start + MaterialTheme.spacings.default
     val paddingEnd = safePadding.end + MaterialTheme.spacings.default
     val paddingBottom = safePadding.bottom + castPadding
+    val headerTopReserve = if (appChromeState != null) 88.dp else MaterialTheme.spacings.default
 
     val contentPaddingTop by
         animateDpAsState(
             targetValue =
                 if (state.error != null) {
-                    safePadding.top + 72.dp
+                    safePadding.top + headerTopReserve + 64.dp
                 } else {
-                    safePadding.top + MaterialTheme.spacings.default
+                    safePadding.top + headerTopReserve
                 },
             label = "content_padding",
         )
@@ -119,13 +147,16 @@ private fun MediaScreenLayout(
                     Modifier.fillMaxSize()
                         .padding(
                             start = paddingStart,
-                            top = safePadding.top,
+                            top =
+                                if (appChromeState != null) safePadding.top + 88.dp
+                                else safePadding.top,
                             end = paddingEnd,
                             bottom = paddingBottom,
                         ),
             )
         } else {
             LazyVerticalGrid(
+                state = lazyGridState,
                 columns = GridCells.Adaptive(minSize = minColumnSize),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding =
@@ -158,7 +189,9 @@ private fun MediaScreenLayout(
                         Modifier.fillMaxWidth()
                             .padding(
                                 start = paddingStart,
-                                top = safePadding.top + MaterialTheme.spacings.small,
+                                top =
+                                    if (appChromeState != null) safePadding.top + 88.dp
+                                    else safePadding.top + MaterialTheme.spacings.small,
                                 end = paddingEnd,
                             ),
                 )

@@ -15,6 +15,13 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.film.R as FilmR
 import dev.jdtech.jellyfin.models.CollectionType
+import dev.jdtech.jellyfin.models.FindroidBoxSet
+import dev.jdtech.jellyfin.models.FindroidCollection
+import dev.jdtech.jellyfin.models.FindroidEpisode
+import dev.jdtech.jellyfin.models.FindroidFolder
+import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.HomeItem
 import dev.jdtech.jellyfin.models.HomeSection
@@ -756,6 +763,7 @@ constructor(
 
     fun onAction(action: HomeAction) {
         when (action) {
+            is HomeAction.OnFavoriteClick -> toggleItemFavorite(action.item)
             is HomeAction.OnOfflineClick -> {
                 viewModelScope.launch {
                     serverConnectionManager.probeNow()
@@ -777,6 +785,88 @@ constructor(
             else -> Unit
         }
     }
+
+    private fun toggleItemFavorite(item: FindroidItem) {
+        val targetFavorite = !item.favorite
+        updateItemFavoriteInState(item.id, targetFavorite)
+        viewModelScope.launch {
+            runCatching {
+                if (targetFavorite) {
+                    repository.markAsFavorite(item.id)
+                } else {
+                    repository.unmarkAsFavorite(item.id)
+                }
+            }
+                .onFailure { e ->
+                    Timber.e(e, "Failed to toggle favorite for item %s", item.id)
+                    updateItemFavoriteInState(item.id, !targetFavorite)
+                }
+        }
+    }
+
+    private fun updateItemFavoriteInState(itemId: UUID, favorite: Boolean) {
+        _state.update { current ->
+            current.copy(
+                suggestionsSection =
+                    current.suggestionsSection?.let { section ->
+                        section.copy(
+                            items =
+                                section.items.map {
+                                    if (it.id == itemId) it.withFavorite(favorite) else it
+                                },
+                        )
+                    },
+                resumeSection =
+                    current.resumeSection?.let { section ->
+                        section.copy(
+                            homeSection =
+                                section.homeSection.copy(
+                                    items =
+                                        section.homeSection.items.map {
+                                            if (it.id == itemId) it.withFavorite(favorite) else it
+                                        },
+                                ),
+                        )
+                    },
+                nextUpSection =
+                    current.nextUpSection?.let { section ->
+                        section.copy(
+                            homeSection =
+                                section.homeSection.copy(
+                                    items =
+                                        section.homeSection.items.map {
+                                            if (it.id == itemId) it.withFavorite(favorite) else it
+                                        },
+                                ),
+                        )
+                    },
+                views =
+                    current.views.map { viewItem ->
+                        viewItem.copy(
+                            view =
+                                viewItem.view.copy(
+                                    items =
+                                        viewItem.view.items.map {
+                                            if (it.id == itemId) it.withFavorite(favorite) else it
+                                        },
+                                ),
+                        )
+                    },
+            )
+        }
+    }
+
+    private fun FindroidItem.withFavorite(favorite: Boolean): FindroidItem =
+        when (this) {
+            is FindroidMovie -> copy(favorite = favorite)
+            is FindroidShow -> copy(favorite = favorite)
+            is FindroidEpisode -> copy(favorite = favorite)
+            is FindroidSeason -> copy(favorite = favorite)
+            is FindroidBoxSet -> copy(favorite = favorite)
+            is FindroidFolder -> copy(favorite = favorite)
+            is FindroidCollection -> copy(favorite = favorite)
+            else -> this
+        }
 
     suspend fun getShow(showId: UUID): FindroidShow = repository.getShow(showId)
 }

@@ -1,6 +1,6 @@
 package dev.jdtech.jellyfin.presentation.film
 
-import androidx.compose.foundation.background
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +17,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,10 +27,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
@@ -41,6 +46,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
+import dev.jdtech.jellyfin.PlayerActivity
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyHomeSection
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyHomeSuggestions
@@ -50,13 +56,19 @@ import dev.jdtech.jellyfin.film.presentation.home.HomeAction
 import dev.jdtech.jellyfin.film.presentation.home.HomeState
 import dev.jdtech.jellyfin.film.presentation.home.HomeViewModel
 import dev.jdtech.jellyfin.models.FindroidCollection
+import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
+import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconnected
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorReconnecting
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
+import dev.jdtech.jellyfin.presentation.components.LocalAppChromeState
+import dev.jdtech.jellyfin.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.presentation.film.components.HomeCarousel
 import dev.jdtech.jellyfin.presentation.film.components.HomeHeader
 import dev.jdtech.jellyfin.presentation.film.components.HomeSection
@@ -66,7 +78,9 @@ import dev.jdtech.jellyfin.presentation.film.components.ServerSelectionBottomShe
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
+import dev.jdtech.jellyfin.utils.toHeroCardColors
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.BaseItemKind
 
 @Composable
 fun HomeScreen(
@@ -88,6 +102,15 @@ fun HomeScreen(
         }
     val syncPlayState =
         syncPlayViewModel?.state?.collectAsStateWithLifecycle()?.value ?: SyncPlayState()
+    val castSessionViewModel: CastSessionViewModel? =
+        if (LocalInspectionMode.current) {
+            null
+        } else {
+            hiltViewModel()
+        }
+    val castConnectionState =
+        castSessionViewModel?.connectionState?.collectAsStateWithLifecycle()?.value
+            ?: CastConnectionState.DISCONNECTED
 
     LaunchedEffect(true) { viewModel.loadData() }
 
@@ -99,6 +122,31 @@ fun HomeScreen(
         onAction = { action ->
             when (action) {
                 is HomeAction.OnItemClick -> onItemClick(action.item)
+                is HomeAction.OnPlayClick -> {
+                    val item = action.item
+                    val itemKind =
+                        when (item) {
+                            is FindroidShow -> BaseItemKind.SERIES.serialName
+                            is FindroidEpisode -> BaseItemKind.EPISODE.serialName
+                            else -> BaseItemKind.MOVIE.serialName
+                        }
+                    if (castConnectionState == CastConnectionState.CONNECTED) {
+                        castSessionViewModel?.playItem(item.id, itemKind, false)
+                    } else {
+                        if (item !is FindroidShow) {
+                            syncPlayViewModel?.startPlaybackFromTicks(
+                                itemId = item.id,
+                                playbackPositionTicks = item.playbackPositionTicks,
+                                startFromBeginning = false,
+                            )
+                        }
+                        val intent = Intent(context, PlayerActivity::class.java)
+                        intent.putExtra("itemId", item.id.toString())
+                        intent.putExtra("itemKind", itemKind)
+                        intent.putExtra("startFromBeginning", false)
+                        context.startActivity(intent)
+                    }
+                }
                 is HomeAction.OnLibraryClick -> onLibraryClick(action.library)
                 is HomeAction.OnUserClick -> onUserClick()
                 is HomeAction.OnManageServers -> onManageServers()
@@ -167,7 +215,83 @@ private fun HomeScreenLayout(
     val headerPullProgress =
         if (suppressPullIndicator || state.isLoading) 0f else pullToRefreshState.distanceFraction
 
-    Box(modifier = Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+    val fallbackGlowColor =
+        remember(state.suggestionsSection) {
+            val firstItem = state.suggestionsSection?.items?.firstOrNull()
+            val hash =
+                (firstItem?.images?.backdrop
+                        ?: firstItem?.images?.showBackdrop
+                        ?: firstItem?.images?.primary
+                        ?: firstItem?.images?.showPrimary)
+                    ?.blurHash
+            if (state.suggestionsSection != null) hash.toHeroCardColors().glowColor
+            else Color.Transparent
+        }
+    var liveGlowColorProvider by
+        remember(state.suggestionsSection == null) {
+            mutableStateOf<(() -> Color)?>(null)
+        }
+    val effectiveColorProvider: () -> Color =
+        remember(liveGlowColorProvider, fallbackGlowColor) {
+            liveGlowColorProvider ?: { fallbackGlowColor }
+        }
+
+    val density = LocalDensity.current
+    val topAnchorPx = with(density) { (contentPaddingTop + 200.dp).toPx() }
+    val scrollFadeDistPx = with(density) { 420.dp.toPx() }
+    val scrollOffsetProvider: () -> Float =
+        remember(lazyListState, scrollFadeDistPx) {
+            {
+                if (lazyListState.firstVisibleItemIndex > 0) {
+                    scrollFadeDistPx
+                } else {
+                    lazyListState.firstVisibleItemScrollOffset.toFloat()
+                }
+            }
+        }
+
+    val appChromeState = LocalAppChromeState.current
+    if (appChromeState != null) {
+        val isActive = state.suggestionsSection != null
+        SideEffect {
+            appChromeState.isHomeAmbientActive = isActive
+            appChromeState.homeAmbientColorProvider = effectiveColorProvider
+            appChromeState.homeScrollOffsetProvider = scrollOffsetProvider
+            appChromeState.homeAmbientTopAnchorPx = topAnchorPx
+            appChromeState.homePullProgress = headerPullProgress
+        }
+        DisposableEffect(appChromeState) {
+            onDispose {
+                appChromeState.isHomeAmbientActive = false
+                appChromeState.homePullProgress = 0f
+                appChromeState.homeScrollOffsetProvider = { 0f }
+            }
+        }
+    }
+
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val headerScrimFadeDistPx = with(density) { 96.dp.toPx() }
+    val headerScrimColor = MaterialTheme.colorScheme.surface
+
+    Box(
+        modifier =
+            Modifier.fillMaxSize()
+                .then(
+                    if (appChromeState == null && state.suggestionsSection != null) {
+                        Modifier.drawBehind {
+                            drawHomeAmbientGlow(
+                                ambientColor = effectiveColorProvider(),
+                                scrollOffsetPx = scrollOffsetProvider(),
+                                topAnchorPx = topAnchorPx,
+                                isDarkTheme = isDarkTheme,
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .semantics { isTraversalGroup = true },
+    ) {
         PullToRefreshBox(
             isRefreshing = state.isLoading,
             state = pullToRefreshState,
@@ -207,6 +331,10 @@ private fun HomeScreenLayout(
                                 items = section.items,
                                 itemsPadding = itemsPadding,
                                 onAction = onAction,
+                                showLogos = state.showLogos,
+                                onAmbientColorProviderChanged = { provider ->
+                                    liveGlowColorProvider = provider
+                                },
                             )
                         }
                     }
@@ -256,50 +384,61 @@ private fun HomeScreenLayout(
             }
         }
 
-        if (state.error != null && showErrorDialog) {
-            ErrorDialog(exception = state.error!!, onDismissRequest = { showErrorDialog = false })
-        }
+        if (appChromeState == null) {
+            if (state.error != null && showErrorDialog) {
+                ErrorDialog(
+                    exception = state.error!!,
+                    onDismissRequest = { showErrorDialog = false },
+                )
+            }
 
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .background(
-                        brush =
-                            Brush.verticalGradient(
-                                colors =
-                                    listOf(
-                                        MaterialTheme.colorScheme.surface,
-                                        Color.Transparent,
-                                    ),
-                            ),
-                    )
-                    .padding(start = paddingStart, top = paddingTop, end = paddingEnd)
-                    .padding(bottom = MaterialTheme.spacings.small),
-        ) {
-            HomeHeader(
-                serverName = state.server?.name ?: "",
-                userName = state.userName,
-                userImageUrl = state.userImageUrl,
-                isLoading = state.isLoading,
-                isError = state.error != null,
-                pullProgress = headerPullProgress,
-                isOffline = state.isOffline,
-                isCheckingConnection = state.isCheckingConnection,
-                onServerClick = { showServerSelectionBottomSheet = true },
-                onErrorClick = { showErrorDialog = true },
-                onRetryClick = { onAction(HomeAction.OnRetryClick) },
-                onOfflineClick = { onAction(HomeAction.OnOfflineClick) },
-                onUserClick = { onAction(HomeAction.OnUserClick) },
-                isSyncPlayActive = syncPlayState.isActive,
-                isSyncPlayPlaying = syncPlayState.isIndicatorPlaying,
-                isSyncPlayReconnecting = syncPlayState.isIndicatorReconnecting,
-                isSyncPlayDisconnected = syncPlayState.isIndicatorDisconnected,
-                onSyncPlayClick = onSyncPlayClick,
-            )
+            Box(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .drawBehind {
+                            val scrimAlpha =
+                                (scrollOffsetProvider() / headerScrimFadeDistPx).coerceIn(0f, 1f)
+                            if (scrimAlpha > 0.001f) {
+                                drawRect(
+                                    brush =
+                                        Brush.verticalGradient(
+                                            colors =
+                                                listOf(
+                                                    headerScrimColor.copy(alpha = scrimAlpha),
+                                                    Color.Transparent,
+                                                ),
+                                        ),
+                                )
+                            }
+                        }
+                        .padding(start = paddingStart, top = paddingTop, end = paddingEnd)
+                        .padding(bottom = MaterialTheme.spacings.small),
+            ) {
+                HomeHeader(
+                    serverName = state.server?.name ?: "",
+                    userName = state.userName,
+                    userImageUrl = state.userImageUrl,
+                    isLoading = state.isLoading,
+                    isError = state.error != null,
+                    pullProgress = headerPullProgress,
+                    isOffline = state.isOffline,
+                    isCheckingConnection = state.isCheckingConnection,
+                    onServerClick = { showServerSelectionBottomSheet = true },
+                    onErrorClick = { showErrorDialog = true },
+                    onRetryClick = { onAction(HomeAction.OnRetryClick) },
+                    onOfflineClick = { onAction(HomeAction.OnOfflineClick) },
+                    onUserClick = { onAction(HomeAction.OnUserClick) },
+                    isSyncPlayActive = syncPlayState.isActive,
+                    isSyncPlayPlaying = syncPlayState.isIndicatorPlaying,
+                    isSyncPlayReconnecting = syncPlayState.isIndicatorReconnecting,
+                    isSyncPlayDisconnected = syncPlayState.isIndicatorDisconnected,
+                    onSyncPlayClick = onSyncPlayClick,
+                )
+            }
         }
     }
 
-    if (showServerSelectionBottomSheet) {
+    if (appChromeState == null && showServerSelectionBottomSheet) {
         ServerSelectionBottomSheet(
             currentServerId = state.server?.id ?: "",
             onUpdate = { isServerChange ->

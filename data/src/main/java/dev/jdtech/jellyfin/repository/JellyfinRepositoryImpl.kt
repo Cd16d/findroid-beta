@@ -802,7 +802,7 @@ class JellyfinRepositoryImpl(
         }
 
         return withContext(Dispatchers.IO) {
-            val suggestions =
+            val rawSuggestions =
                 jellyfinApi.suggestionApi
                     .getSuggestions(
                         currentUserId!!,
@@ -813,6 +813,48 @@ class JellyfinRepositoryImpl(
                     .items
                     .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
                     .distinctBy { it.id }
+
+            // Some Jellyfin server versions omit ProviderIds from /Items/Suggestions; enrich in
+            // one batch call only when every movie/show suggestion lacks providerIds.
+            val movieOrShowSuggestions = rawSuggestions.filter {
+                it is FindroidMovie || it is FindroidShow
+            }
+            val needsProviderEnrichment =
+                movieOrShowSuggestions.isNotEmpty() &&
+                    movieOrShowSuggestions.all { item ->
+                        when (item) {
+                            is FindroidMovie -> item.providerIds.isEmpty()
+                            is FindroidShow -> item.providerIds.isEmpty()
+                            else -> true
+                        }
+                    }
+
+            val suggestions =
+                if (needsProviderEnrichment) {
+                    val enrichedById = runCatching {
+                        jellyfinApi.libraryApi
+                            .getItems(
+                                userId = currentUserId,
+                                ids = rawSuggestions.map { it.id },
+                                fields =
+                                    listOf(
+                                        ItemFields.OVERVIEW,
+                                        ItemFields.GENRES,
+                                        ItemFields.PROVIDER_IDS,
+                                    ),
+                            )
+                            .content
+                            .items
+                            .mapNotNull {
+                                it.toFindroidItem(this@JellyfinRepositoryImpl, database)
+                            }
+                            .associateBy { it.id }
+                    }
+                        .getOrElse { emptyMap() }
+                    rawSuggestions.map { enrichedById[it.id] ?: it }
+                } else {
+                    rawSuggestions
+                }
 
             if (suggestions.isNotEmpty()) {
                 cachedSuggestions = suggestions

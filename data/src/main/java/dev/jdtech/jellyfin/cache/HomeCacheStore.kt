@@ -46,7 +46,7 @@ data class HomeCacheSnapshot(
     val updatedAtMs: Long = 0L,
 )
 
-private const val CURRENT_CACHE_VERSION = 2
+private const val CURRENT_CACHE_VERSION = 3
 
 @Serializable
 data class CachedHomeView(
@@ -88,6 +88,7 @@ data class CachedHomeItem(
     val genres: List<String> = emptyList(),
     val communityRating: Float? = null,
     val criticRating: Float? = null,
+    val providerIds: Map<String, String> = emptyMap(),
     val officialRating: String? = null,
     val status: String = "Ended",
     val indexNumber: Int = 0,
@@ -418,7 +419,7 @@ fun CachedHomeItem.toFindroidItem(): FindroidItem? {
                 genres = genres,
                 communityRating = communityRating,
                 criticRating = criticRating,
-                providerIds = emptyMap(),
+                providerIds = providerIds,
                 officialRating = officialRating,
                 status = status,
                 productionYear = productionYear,
@@ -449,7 +450,7 @@ fun CachedHomeItem.toFindroidItem(): FindroidItem? {
                 runtimeTicks = runtimeTicks,
                 communityRating = communityRating,
                 criticRating = criticRating,
-                providerIds = emptyMap(),
+                providerIds = providerIds,
                 officialRating = officialRating,
                 status = status,
                 productionYear = productionYear,
@@ -484,7 +485,7 @@ fun CachedHomeItem.toFindroidItem(): FindroidItem? {
                 seasonName = seasonName,
                 communityRating = communityRating,
                 criticRating = criticRating,
-                providerIds = emptyMap(),
+                providerIds = providerIds,
                 people = emptyList(),
                 unplayedItemCount = unplayedItemCount,
                 missing = missing,
@@ -577,6 +578,7 @@ fun FindroidItem.toCachedHomeItem(): CachedHomeItem {
                 genres = genres,
                 communityRating = communityRating,
                 criticRating = criticRating,
+                providerIds = providerIds,
                 officialRating = officialRating,
                 status = status,
                 images = cachedImages,
@@ -600,6 +602,7 @@ fun FindroidItem.toCachedHomeItem(): CachedHomeItem {
                 genres = genres,
                 communityRating = communityRating,
                 criticRating = criticRating,
+                providerIds = providerIds,
                 officialRating = officialRating,
                 status = status,
                 images = cachedImages,
@@ -621,6 +624,7 @@ fun FindroidItem.toCachedHomeItem(): CachedHomeItem {
                 premiereDate = premiereDate?.toString(),
                 communityRating = communityRating,
                 criticRating = criticRating,
+                providerIds = providerIds,
                 indexNumber = indexNumber,
                 indexNumberEnd = indexNumberEnd,
                 parentIndexNumber = parentIndexNumber,

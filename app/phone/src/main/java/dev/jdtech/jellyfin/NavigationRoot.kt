@@ -3,33 +3,53 @@ package dev.jdtech.jellyfin
 import android.content.Intent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -53,6 +73,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.film.presentation.home.HomeAction
+import dev.jdtech.jellyfin.film.presentation.home.HomeViewModel
 import dev.jdtech.jellyfin.film.presentation.search.SearchAction
 import dev.jdtech.jellyfin.film.presentation.search.SearchViewModel
 import dev.jdtech.jellyfin.models.CollectionType
@@ -74,11 +96,19 @@ import dev.jdtech.jellyfin.navigation.truncateTo
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconnected
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorReconnecting
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveDefaultSyncPlayGroupName
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.presentation.account.AccountManagementScreen
 import dev.jdtech.jellyfin.presentation.account.security.AccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.cast.CastNavigationHost
+import dev.jdtech.jellyfin.presentation.components.AppChromeState
+import dev.jdtech.jellyfin.presentation.components.ErrorDialog
+import dev.jdtech.jellyfin.presentation.components.LocalAppChromeState
+import dev.jdtech.jellyfin.presentation.components.UnifiedAppHeader
+import dev.jdtech.jellyfin.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.presentation.download.DownloadsScreen
 import dev.jdtech.jellyfin.presentation.download.ShowDownloadsScreen
 import dev.jdtech.jellyfin.presentation.film.CollectionScreen
@@ -92,6 +122,7 @@ import dev.jdtech.jellyfin.presentation.film.PersonScreen
 import dev.jdtech.jellyfin.presentation.film.SearchScreen
 import dev.jdtech.jellyfin.presentation.film.SeasonScreen
 import dev.jdtech.jellyfin.presentation.film.ShowScreen
+import dev.jdtech.jellyfin.presentation.film.components.ServerSelectionBottomSheet
 import dev.jdtech.jellyfin.presentation.settings.AboutScreen
 import dev.jdtech.jellyfin.presentation.settings.DeviceScreen
 import dev.jdtech.jellyfin.presentation.settings.DownloadPresetsScreen
@@ -110,9 +141,11 @@ import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.settings.R as SettingsR
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionAction
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionViewModel
+import dev.jdtech.jellyfin.utils.toHeroCardColors
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 
 private val TOP_LEVEL_ROUTES = setOf(HomeRoute, MediaRoute, SearchRoute, DownloadsRoute)
 private val GLOBAL_TRANSITION_SPEC = fadeIn(tween(300)) togetherWith fadeOut(tween(300))
@@ -357,6 +390,7 @@ private fun ProfilePickerNavigation(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainNavigation(
     navigationState: NavigationState,
@@ -368,15 +402,31 @@ private fun MainNavigation(
     onRequestProfilePicker: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val viewModelStoreOwner = context as ViewModelStoreOwner
+    val homeViewModel: HomeViewModel = hiltViewModel(viewModelStoreOwner)
     val searchViewModel: SearchViewModel = hiltViewModel(viewModelStoreOwner)
     val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
     val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
+    val homeState by homeViewModel.state.collectAsStateWithLifecycle()
     val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
     val syncPlayUsername by syncPlayViewModel.currentUsername.collectAsStateWithLifecycle()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
 
+    LaunchedEffect(Unit) {
+        if (homeViewModel.state.value.server == null) {
+            homeViewModel.loadData()
+        }
+    }
+
     var showSyncPlaySheet by remember { mutableStateOf(false) }
+    var showHomeErrorDialog by rememberSaveable { mutableStateOf(false) }
+    var showServerSelectionBottomSheet by remember { mutableStateOf(false) }
+    val showServerSelectionSheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, syncPlayViewModel) {
@@ -500,6 +550,7 @@ private fun MainNavigation(
     val entryProvider = entryProvider {
         mainEntries(
             navigator = navigator,
+            homeViewModel = homeViewModel,
             onUserClick = { isAccountMenuOpen = true },
             onSyncPlayClick = { showSyncPlaySheet = true },
             permissionViewModel = permissionViewModel,
@@ -523,58 +574,236 @@ private fun MainNavigation(
             showNavSuite = showNavSuite,
             isAccountMenuOpen = isAccountMenuOpen,
         ) {
-            NavigationSuiteScaffold(
-                navigationItems = {
-                    val haptics = LocalHapticFeedback.current
-                    navigationItems.forEach { item ->
-                        NavigationSuiteItem(
-                            selected = topLevelRoute == item.route,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (topLevelRoute == item.route) {
-                                    if (navigationState.currentBackStack().size > 1) {
-                                        navigationState.currentBackStack().truncateTo(1)
-                                    }
-                                    if (item.route == SearchRoute) {
-                                        searchViewModel.onAction(SearchAction.OnTabReselected)
-                                    }
-                                } else {
-                                    navigator.navigate(item.route)
+            val appChromeState = remember { AppChromeState() }
+            val density = LocalDensity.current
+            val isHomeAmbientVisible =
+                currentRoute == HomeRoute && homeState.suggestionsSection != null
+            val homeGlowVisibility by
+                animateFloatAsState(
+                    targetValue = if (isHomeAmbientVisible) 1f else 0f,
+                    animationSpec = tween(durationMillis = 300),
+                    label = "homeAmbientVisibility",
+                )
+            val fallbackHomeGlowColor =
+                remember(homeState.suggestionsSection) {
+                    val firstItem = homeState.suggestionsSection?.items?.firstOrNull()
+                    val hash =
+                        (firstItem?.images?.backdrop
+                                ?: firstItem?.images?.showBackdrop
+                                ?: firstItem?.images?.primary
+                                ?: firstItem?.images?.showPrimary)
+                            ?.blurHash
+                    if (homeState.suggestionsSection != null) {
+                        hash.toHeroCardColors().glowColor
+                    } else {
+                        Color.Transparent
+                    }
+                }
+            val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+            val railWidthDp =
+                if (isNavRail) {
+                    val measuredPx = appChromeState.rootWidthPx - appChromeState.contentWidthPx
+                    if (measuredPx > 0) with(density) { measuredPx.toDp() } else 96.dp
+                } else {
+                    0.dp
+                }
+
+            val showUnifiedHeader =
+                currentRoute == HomeRoute ||
+                    currentRoute == MediaRoute ||
+                    (currentRoute == SearchRoute && isExpandedScreen)
+            val headerScrollOffsetProvider: () -> Float =
+                remember(currentRoute, appChromeState) {
+                    when (currentRoute) {
+                        HomeRoute -> {
+                            { appChromeState.homeScrollOffsetProvider() }
+                        }
+                        MediaRoute -> {
+                            { appChromeState.mediaScrollOffsetProvider() }
+                        }
+                        SearchRoute -> {
+                            { appChromeState.searchScrollOffsetProvider() }
+                        }
+                        else -> {
+                            { 0f }
+                        }
+                    }
+                }
+
+            CompositionLocalProvider(LocalAppChromeState provides appChromeState) {
+                Box(
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .onSizeChanged { appChromeState.rootWidthPx = it.width }
+                            .background(MaterialTheme.colorScheme.background)
+                            .drawBehind {
+                                if (homeGlowVisibility > 0.001f) {
+                                    val liveColor = appChromeState.homeAmbientColorProvider()
+                                    val effectiveColor =
+                                        if (liveColor.alpha > 0.001f) {
+                                            liveColor
+                                        } else {
+                                            fallbackHomeGlowColor
+                                        }
+                                    drawHomeAmbientGlow(
+                                        ambientColor = effectiveColor,
+                                        scrollOffsetPx = appChromeState.homeScrollOffsetProvider(),
+                                        topAnchorPx = appChromeState.homeAmbientTopAnchorPx,
+                                        isDarkTheme = isDarkTheme,
+                                        visibility = homeGlowVisibility,
+                                    )
                                 }
                             },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(item.icon),
-                                    contentDescription = stringResource(item.title),
+                ) {
+                    NavigationSuiteScaffold(
+                        navigationItems = {
+                            val haptics = LocalHapticFeedback.current
+                            navigationItems.forEach { item ->
+                                NavigationSuiteItem(
+                                    selected = topLevelRoute == item.route,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (topLevelRoute == item.route) {
+                                            if (navigationState.currentBackStack().size > 1) {
+                                                navigationState.currentBackStack().truncateTo(1)
+                                            }
+                                            if (item.route == SearchRoute) {
+                                                searchViewModel.onAction(
+                                                    SearchAction.OnTabReselected,
+                                                )
+                                            }
+                                        } else {
+                                            navigator.navigate(item.route)
+                                        }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(item.icon),
+                                            contentDescription = stringResource(item.title),
+                                        )
+                                    },
+                                    enabled = item.enabled,
+                                    label = { Text(text = stringResource(item.title)) },
+                                    navigationSuiteType = customNavSuiteType,
                                 )
-                            },
-                            enabled = item.enabled,
-                            label = { Text(text = stringResource(item.title)) },
-                            navigationSuiteType = customNavSuiteType,
+                            }
+                        },
+                        navigationItemVerticalArrangement = Arrangement.Center,
+                        navigationSuiteType = customNavSuiteType,
+                        containerColor = Color.Transparent,
+                        navigationSuiteColors =
+                            NavigationSuiteDefaults.colors(
+                                wideNavigationRailColors =
+                                    WideNavigationRailDefaults.colors(
+                                        containerColor = Color.Transparent,
+                                    ),
+                                navigationRailContainerColor = Color.Transparent,
+                            ),
+                        state = navigationSuiteScaffoldState,
+                    ) {
+                        CastContentLayout(
+                            modifier =
+                                Modifier.onSizeChanged { appChromeState.contentWidthPx = it.width }
+                                    .nestedScroll(nestedScrollConnection),
+                        ) {
+                            NavDisplay(
+                                entries =
+                                    navigationState.toDecoratedEntries(
+                                        entryDecorators,
+                                        entryProvider,
+                                    ),
+                                onBack = { navigator.goBack() },
+                                transitionSpec = { GLOBAL_TRANSITION_SPEC },
+                                popTransitionSpec = { GLOBAL_TRANSITION_SPEC },
+                                predictivePopTransitionSpec = { _ -> GLOBAL_TRANSITION_SPEC },
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showUnifiedHeader,
+                        enter = fadeIn(animationSpec = tween(durationMillis = 180)),
+                        exit = fadeOut(animationSpec = tween(durationMillis = 180)),
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    ) {
+                        UnifiedAppHeader(
+                            serverName = homeState.server?.name ?: "",
+                            userName = homeState.userName,
+                            userImageUrl = homeState.userImageUrl,
+                            isLoading = homeState.isLoading,
+                            isError = homeState.error != null,
+                            pullProgress =
+                                if (currentRoute == HomeRoute) appChromeState.homePullProgress
+                                else 0f,
+                            isOffline = homeState.isOffline,
+                            isCheckingConnection = homeState.isCheckingConnection,
+                            onServerClick = { showServerSelectionBottomSheet = true },
+                            onErrorClick = { showHomeErrorDialog = true },
+                            onRetryClick = { homeViewModel.onAction(HomeAction.OnRetryClick) },
+                            onOfflineClick = { homeViewModel.onAction(HomeAction.OnOfflineClick) },
+                            onUserClick = { isAccountMenuOpen = true },
+                            isSyncPlayActive = syncPlayState.isActive,
+                            isSyncPlayPlaying = syncPlayState.isIndicatorPlaying,
+                            isSyncPlayReconnecting = syncPlayState.isIndicatorReconnecting,
+                            isSyncPlayDisconnected = syncPlayState.isIndicatorDisconnected,
+                            onSyncPlayClick = { showSyncPlaySheet = true },
+                            scrollOffsetProvider = headerScrollOffsetProvider,
+                            isNavRail = isNavRail,
+                            railWidthDp = railWidthDp,
+                            centerContent =
+                                if (currentRoute == SearchRoute && isExpandedScreen) {
+                                    appChromeState.searchCenterContent
+                                } else {
+                                    null
+                                },
+                            bottomContent =
+                                if (currentRoute == SearchRoute && isExpandedScreen) {
+                                    appChromeState.searchBottomContent
+                                } else {
+                                    null
+                                },
                         )
                     }
-                },
-                navigationItemVerticalArrangement = Arrangement.Center,
-                navigationSuiteType = customNavSuiteType,
-                state = navigationSuiteScaffoldState,
-            ) {
-                CastContentLayout(
-                    modifier = Modifier.nestedScroll(nestedScrollConnection),
-                ) {
-                    NavDisplay(
-                        entries =
-                            navigationState.toDecoratedEntries(
-                                entryDecorators,
-                                entryProvider,
-                            ),
-                        onBack = { navigator.goBack() },
-                        transitionSpec = { GLOBAL_TRANSITION_SPEC },
-                        popTransitionSpec = { GLOBAL_TRANSITION_SPEC },
-                        predictivePopTransitionSpec = { _ -> GLOBAL_TRANSITION_SPEC },
-                    )
                 }
             }
         }
+    }
+
+    if (homeState.error != null && showHomeErrorDialog) {
+        ErrorDialog(
+            exception = homeState.error!!,
+            onDismissRequest = { showHomeErrorDialog = false },
+        )
+    }
+
+    if (showServerSelectionBottomSheet) {
+        ServerSelectionBottomSheet(
+            currentServerId = homeState.server?.id ?: "",
+            onUpdate = { isServerChange ->
+                if (!isServerChange) {
+                    homeViewModel.onAction(HomeAction.OnRetryClick)
+                }
+                scope
+                    .launch { showServerSelectionSheetState.hide() }
+                    .invokeOnCompletion {
+                        if (!showServerSelectionSheetState.isVisible) {
+                            showServerSelectionBottomSheet = false
+                        }
+                    }
+            },
+            onManage = {
+                homeViewModel.onAction(HomeAction.OnManageServers)
+                navigator.navigate(SettingsServersRoute)
+                scope.launch { showServerSelectionSheetState.hide() }
+            },
+            onDismissRequest = { showServerSelectionBottomSheet = false },
+            sheetState = showServerSelectionSheetState,
+            onOpenProfilePicker = {
+                showServerSelectionBottomSheet = false
+                onRequestProfilePicker()
+            },
+        )
     }
 
     if (showSyncPlaySheet) {
@@ -632,6 +861,7 @@ private fun SetupNavigation(
 
 private fun EntryProviderScope<NavKey>.mainEntries(
     navigator: Navigator,
+    homeViewModel: HomeViewModel,
     onUserClick: () -> Unit,
     onSyncPlayClick: () -> Unit,
     permissionViewModel: PermissionViewModel,
@@ -664,6 +894,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
             onSyncPlayClick = onSyncPlayClick,
             onOpenProfilePicker = { onRequestProfilePicker() },
+            viewModel = homeViewModel,
         )
     }
     entry<MediaRoute> {
