@@ -4,8 +4,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -115,70 +119,113 @@ private fun PinSetupContent(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Box(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-            Column(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    painter = painterResource(CoreR.drawable.ic_lock),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text =
-                        stringResource(
-                            if (isConfirmStep) CoreR.string.confirm_new_pin
-                            else CoreR.string.enter_new_pin,
-                        ),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                )
+        Box(modifier = Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useTwoColumnLayout = shouldUseTwoColumnPinLayout(maxWidth, maxHeight)
+                val isCompactHeight = maxHeight < 340.dp
 
-                Spacer(modifier = Modifier.height(24.dp))
+                val headerAndDots: @Composable (Boolean) -> Unit = { compact ->
+                    Icon(
+                        painter = painterResource(CoreR.drawable.ic_lock),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(if (compact) 32.dp else 40.dp),
+                    )
+                    Spacer(modifier = Modifier.height(if (compact) 10.dp else 16.dp))
+                    Text(
+                        text =
+                            stringResource(
+                                if (isConfirmStep) CoreR.string.confirm_new_pin
+                                else CoreR.string.enter_new_pin,
+                            ),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(if (compact) 16.dp else 24.dp))
+                    PinDotsRow(
+                        length = 4,
+                        filledCount = currentInput.length,
+                        isError = hasMismatch,
+                        modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
+                    )
+                    Spacer(modifier = Modifier.height(if (compact) 10.dp else 16.dp))
+                    Text(
+                        text =
+                            if (hasMismatch) stringResource(CoreR.string.pin_mismatch_error)
+                            else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.height(20.dp),
+                    )
+                }
 
-                PinDotsRow(
-                    length = 4,
-                    filledCount = currentInput.length,
-                    isError = hasMismatch,
-                    modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
-                )
+                val keypad: @Composable (LandscapeKeypadMetrics?) -> Unit = { metrics ->
+                    NumericPinKeypad(
+                        enabled = currentInput.length < 4,
+                        showBiometricButton = false,
+                        canBackspace = currentInput.isNotEmpty() && currentInput.length < 4,
+                        onDigitPressed = { digit ->
+                            if (currentInput.length >= 4) return@NumericPinKeypad
+                            hasMismatch = false
+                            currentInput += digit.toString()
+                        },
+                        onBackspace = {
+                            if (currentInput.isNotEmpty() && currentInput.length < 4) {
+                                currentInput = currentInput.dropLast(1)
+                            }
+                        },
+                        onBiometricClick = {},
+                        buttonSize = metrics?.buttonSize ?: 72.dp,
+                        rowSpacing = metrics?.rowSpacing ?: 14.dp,
+                        columnSpacing = metrics?.columnSpacing ?: 20.dp,
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = if (hasMismatch) stringResource(CoreR.string.pin_mismatch_error) else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.height(20.dp),
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                NumericPinKeypad(
-                    enabled = currentInput.length < 4,
-                    showBiometricButton = false,
-                    canBackspace = currentInput.isNotEmpty() && currentInput.length < 4,
-                    onDigitPressed = { digit ->
-                        if (currentInput.length >= 4) return@NumericPinKeypad
-                        hasMismatch = false
-                        currentInput += digit.toString()
-                    },
-                    onBackspace = {
-                        if (currentInput.isNotEmpty() && currentInput.length < 4) {
-                            currentInput = currentInput.dropLast(1)
+                if (useTwoColumnLayout) {
+                    val metrics =
+                        computeLandscapeKeypadMetrics(
+                            maxWidth = maxWidth,
+                            maxHeight = maxHeight,
+                            hasCloseButton = true,
+                        )
+                    Row(
+                        modifier =
+                            Modifier.fillMaxSize()
+                                .padding(start = 24.dp, end = 56.dp, top = 16.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            headerAndDots(isCompactHeight)
                         }
-                    },
-                    onBiometricClick = {},
-                )
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            keypad(metrics)
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        headerAndDots(false)
+                        Spacer(modifier = Modifier.height(20.dp))
+                        keypad(null)
+                    }
+                }
             }
 
             IconButton(
@@ -208,4 +255,10 @@ private fun PinSetupContentMismatchPreview() {
     FindroidTheme(darkTheme = true) {
         PinSetupContent(onDismiss = {}, onPinConfirmed = {}, initialMismatch = true)
     }
+}
+
+@Preview(showBackground = true, widthDp = 840, heightDp = 390)
+@Composable
+private fun PinSetupContentLandscapePreview() {
+    FindroidTheme(darkTheme = true) { PinSetupContent(onDismiss = {}, onPinConfirmed = {}) }
 }
