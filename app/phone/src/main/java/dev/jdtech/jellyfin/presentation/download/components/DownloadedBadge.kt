@@ -11,6 +11,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.FindroidCircularProgressIndicator
 import dev.jdtech.jellyfin.presentation.film.components.BaseBadge
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 
@@ -39,7 +40,7 @@ fun DownloadingBadge(
             else MaterialTheme.colorScheme.primaryContainer,
     ) {
         if (progress != null && progress > 0f) {
-            CircularProgressIndicator(
+            FindroidCircularProgressIndicator(
                 progress = { progress.coerceIn(0f, 1f) },
                 modifier = Modifier.size(16.dp).align(Alignment.Center),
                 color = MaterialTheme.colorScheme.primary,
@@ -67,4 +68,22 @@ fun DownloadingBadge(
 @Preview
 private fun DownloadedBadgePreview() {
     FindroidTheme { DownloadedBadge() }
+}
+
+@Composable
+@Preview
+private fun DownloadingBadgeDeterminatePreview() {
+    FindroidTheme { DownloadingBadge(progress = 0.65f) }
+}
+
+@Composable
+@Preview
+private fun DownloadingBadgePendingPreview() {
+    FindroidTheme { DownloadingBadge(isPending = true) }
+}
+
+@Composable
+@Preview
+private fun DownloadingBadgeIndeterminatePreview() {
+    FindroidTheme { DownloadingBadge(progress = null) }
 }

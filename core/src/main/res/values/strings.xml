@@ -444,4 +444,9 @@
     <string name="dpad_direction_down">Down</string>
     <string name="dpad_direction_left">Left</string>
     <string name="dpad_direction_right">Right</string>
+    <string name="rating_imdb_format">%1$.1f/10</string>
+    <string name="rating_rt_format">%1$d%%</string>
+    <string name="rating_imdb_content_description">IMDb rating %1$.1f out of 10</string>
+    <string name="rating_rt_content_description">Rotten Tomatoes rating %1$d percent</string>
+    <string name="about_trademarks_notice">IMDb and the IMDb logo are trademarks of IMDb.com, Inc. or its affiliates. Rotten Tomatoes® and the Tomatometer™ logos are trademarks of Fandango Media, LLC.</string>
 </resources>

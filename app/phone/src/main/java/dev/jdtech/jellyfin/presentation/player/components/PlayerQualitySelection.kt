@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.SteppedSliderTrack
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.ResolutionTier
@@ -321,7 +321,6 @@ internal fun AutoQualityCard(
  * @param onSelectResolution Callback when selecting this resolution tier.
  * @param onBitrateChanged Callback when changing the bitrate slider value.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ResolutionQualityCard(
     tier: ResolutionTier,
@@ -448,6 +447,7 @@ private fun ResolutionQualityCard(
                                 onBitrateChanged(bitrates[idx])
                             }
                         },
+                        track = { state -> SteppedSliderTrack(sliderState = state) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     )
 

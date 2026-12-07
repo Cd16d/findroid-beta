@@ -1,4 +1,4 @@
-package dev.jdtech.jellyfin.presentation.film.search.components
+package dev.jdtech.jellyfin.presentation.film.components
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -762,7 +762,6 @@ private fun EmptyFilterOptionsViewPreview() {
     FindroidTheme { Surface(modifier = Modifier.height(100.dp)) { EmptyFilterOptionsView() } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true)
 @Composable
 private fun FilterBottomSheetPreview() {

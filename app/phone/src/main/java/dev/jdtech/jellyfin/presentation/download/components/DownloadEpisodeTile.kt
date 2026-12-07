@@ -25,7 +25,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.FindroidCircularProgressIndicator
 import dev.jdtech.jellyfin.core.presentation.downloader.formatStableEta
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
 import dev.jdtech.jellyfin.models.FindroidEpisode
@@ -65,7 +65,6 @@ import dev.jdtech.jellyfin.presentation.film.components.ItemPoster
 import dev.jdtech.jellyfin.presentation.film.components.PlayedBadge
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadEpisodeTile(
     episode: FindroidEpisode,
@@ -402,7 +401,7 @@ fun DownloadEpisodeTile(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier.size(36.dp),
                             ) {
-                                CircularProgressIndicator(
+                                FindroidCircularProgressIndicator(
                                     progress = { animatedProgress },
                                     modifier = Modifier.fillMaxSize(),
                                     strokeWidth = 3.dp,
@@ -445,7 +444,7 @@ fun DownloadEpisodeTile(
                                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                     )
                                 } else {
-                                    CircularProgressIndicator(
+                                    FindroidCircularProgressIndicator(
                                         progress = { animatedDownloadProgress },
                                         modifier = Modifier.fillMaxSize(),
                                         strokeWidth = 3.dp,

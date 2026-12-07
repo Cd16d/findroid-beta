@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +49,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.FindroidCircularProgressIndicator
 import dev.jdtech.jellyfin.core.presentation.theme.DeleteContentWhite
 import dev.jdtech.jellyfin.core.presentation.theme.DeleteRed
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -175,7 +174,7 @@ fun DownloadEliminatingCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(40.dp),
             ) {
-                CircularProgressIndicator(
+                FindroidCircularProgressIndicator(
                     progress = { progress.value },
                     modifier = Modifier.fillMaxSize(),
                     strokeWidth = 3.dp,
@@ -198,7 +197,6 @@ fun DownloadEliminatingCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadSwipeToDismissBox(
     itemId: String,

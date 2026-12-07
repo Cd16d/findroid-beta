@@ -1,6 +1,5 @@
 package dev.jdtech.jellyfin.presentation.setup.components
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ServerItem(
     name: String,

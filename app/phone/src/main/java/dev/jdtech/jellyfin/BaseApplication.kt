@@ -36,7 +36,6 @@ import dev.jdtech.jellyfin.utils.ReleaseTree
 import dev.jdtech.jellyfin.work.MpvCleanupWorker
 import dev.jdtech.jellyfin.work.SyncWorker
 import javax.inject.Inject
-import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -114,7 +113,7 @@ class BaseApplication :
         }
     }
 
-    @OptIn(ExperimentalCoilApi::class, ExperimentalTime::class)
+    @OptIn(ExperimentalCoilApi::class)
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(context)
             .components {

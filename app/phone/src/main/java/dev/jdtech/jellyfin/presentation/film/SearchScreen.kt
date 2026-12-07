@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,7 +39,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -84,11 +88,12 @@ import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.presentation.components.LocalAppChromeState
 import dev.jdtech.jellyfin.presentation.film.components.Direction
+import dev.jdtech.jellyfin.presentation.film.components.FilterBottomSheet
 import dev.jdtech.jellyfin.presentation.film.components.FilterChipsRow
 import dev.jdtech.jellyfin.presentation.film.components.ItemCard
 import dev.jdtech.jellyfin.presentation.film.components.PlaceholderScreenContent
-import dev.jdtech.jellyfin.presentation.film.search.components.FilterBottomSheet
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
@@ -163,8 +168,32 @@ private fun SearchScreenLayout(
     val paddingEnd = safePadding.end + MaterialTheme.spacings.default
     val paddingBottom = safePadding.bottom + castPadding + MaterialTheme.spacings.default
 
-    val contentPaddingTop = safePadding.top + 130.dp
+    val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
+    val isWideScreen =
+        windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val isExpandedScreen =
+        windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) &&
+            windowSizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
+    val appChromeState = LocalAppChromeState.current
+    val useUnifiedSearchHeader = isExpandedScreen && appChromeState != null
+
+    val contentPaddingTop =
+        if (useUnifiedSearchHeader) safePadding.top + 132.dp else safePadding.top + 130.dp
     val itemsPadding = PaddingValues(start = paddingStart, end = paddingEnd)
+    val lazyListState = rememberLazyListState()
+    val density = LocalDensity.current
+    val scrimFadeDistPx = with(density) { 96.dp.toPx() }
+    val scrollOffsetProvider: () -> Float =
+        remember(lazyListState, scrimFadeDistPx) {
+            {
+                if (lazyListState.firstVisibleItemIndex > 0) {
+                    scrimFadeDistPx
+                } else {
+                    lazyListState.firstVisibleItemScrollOffset.toFloat()
+                }
+            }
+        }
+    val scrimColor = MaterialTheme.colorScheme.surface
 
     val queryTextFieldState = rememberTextFieldState(initialText = state.query)
 
@@ -200,10 +229,6 @@ private fun SearchScreenLayout(
             displayedSuggestionHint = null
         }
     }
-
-    val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
-    val isWideScreen =
-        windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
     val onSurpriseMe = {
         onAction(
@@ -242,6 +267,108 @@ private fun SearchScreenLayout(
             (movies.loadState.refresh is LoadState.Loading ||
                 shows.loadState.refresh is LoadState.Loading ||
                 episodes.loadState.refresh is LoadState.Loading)
+
+    val wideSearchHeaderContent: @Composable (Modifier) -> Unit = { barModifier ->
+        Row(
+            modifier = barModifier,
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ContainedSearchBar(
+                state = queryTextFieldState,
+                suggestionHint = displayedSuggestionHint,
+                loading = isLoading,
+                onClearQuery = {
+                    queryTextFieldState.setTextAndPlaceCursorAtEnd("")
+                    onAction(SearchAction.Search(""))
+                },
+                showIntegratedSurpriseButton = false,
+                onSurpriseClick = onSurpriseMe,
+                focusRequester = focusRequester,
+                modifier = Modifier.weight(1f, fill = false).widthIn(max = 640.dp),
+            )
+            if (!state.isOffline) {
+                Spacer(modifier = Modifier.width(MaterialTheme.spacings.small))
+                Surface(
+                    onClick = onSurpriseMe,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_dices),
+                            contentDescription = stringResource(CoreR.string.surprise_me),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val searchFiltersContent: @Composable () -> Unit = {
+        if (state.isOffline) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = paddingStart),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        modifier =
+                            Modifier.padding(
+                                horizontal = MaterialTheme.spacings.medium,
+                                vertical = MaterialTheme.spacings.small,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_server_off),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(CoreR.string.offline_search_downloads_only),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        } else {
+            FilterChipsRow(
+                state = state,
+                isWideScreen = isWideScreen,
+                onOpenFilterCategory = { category ->
+                    onAction(SearchAction.OpenFilterBottomSheet(category))
+                },
+                contentPadding = itemsPadding,
+            )
+        }
+    }
+
+    if (useUnifiedSearchHeader) {
+        SideEffect {
+            appChromeState.searchScrollOffsetProvider = scrollOffsetProvider
+            appChromeState.searchCenterContent = {
+                wideSearchHeaderContent(Modifier.fillMaxWidth())
+            }
+            appChromeState.searchBottomContent = searchFiltersContent
+        }
+        DisposableEffect(useUnifiedSearchHeader, appChromeState) {
+            onDispose {
+                appChromeState.searchCenterContent = null
+                appChromeState.searchBottomContent = null
+                appChromeState.searchScrollOffsetProvider = { 0f }
+            }
+        }
+    }
 
     Box(
         modifier =
@@ -288,6 +415,7 @@ private fun SearchScreenLayout(
                 }
             } else {
                 LazyColumn(
+                    state = lazyListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding =
                         PaddingValues(
@@ -412,30 +540,36 @@ private fun SearchScreenLayout(
             }
         }
 
-        // Top Gradient Scrim Header (Search Bar + Filter Chips Row)
-        Column(
-            modifier =
-                Modifier.align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .background(
-                        brush =
-                            Brush.verticalGradient(
-                                colors =
-                                    listOf(
-                                        MaterialTheme.colorScheme.surface,
-                                        Color.Transparent,
-                                    ),
-                            ),
+        if (!useUnifiedSearchHeader) {
+            // Top Gradient Scrim Header (Search Bar + Filter Chips Row)
+            Column(
+                modifier =
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val scrimAlpha =
+                                (scrollOffsetProvider() / scrimFadeDistPx).coerceIn(0f, 1f)
+                            if (scrimAlpha > 0.001f) {
+                                drawRect(
+                                    brush =
+                                        Brush.verticalGradient(
+                                            colors =
+                                                listOf(
+                                                    scrimColor.copy(alpha = scrimAlpha),
+                                                    Color.Transparent,
+                                                ),
+                                        ),
+                                )
+                            }
+                        }
+                        .padding(top = safePadding.top + MaterialTheme.spacings.small)
+                        .padding(bottom = MaterialTheme.spacings.small),
+            ) {
+                if (isWideScreen) {
+                    wideSearchHeaderContent(
+                        Modifier.fillMaxWidth().padding(horizontal = paddingStart),
                     )
-                    .padding(top = safePadding.top + MaterialTheme.spacings.small)
-                    .padding(bottom = MaterialTheme.spacings.small),
-        ) {
-            if (isWideScreen) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = paddingStart),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                } else {
                     ContainedSearchBar(
                         state = queryTextFieldState,
                         suggestionHint = displayedSuggestionHint,
@@ -444,87 +578,16 @@ private fun SearchScreenLayout(
                             queryTextFieldState.setTextAndPlaceCursorAtEnd("")
                             onAction(SearchAction.Search(""))
                         },
-                        showIntegratedSurpriseButton = false,
+                        showIntegratedSurpriseButton = !state.isOffline,
                         onSurpriseClick = onSurpriseMe,
                         focusRequester = focusRequester,
-                        modifier = Modifier.weight(1f, fill = false).widthIn(max = 640.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = paddingStart),
                     )
-                    if (!state.isOffline) {
-                        Spacer(modifier = Modifier.width(MaterialTheme.spacings.small))
-                        Surface(
-                            onClick = onSurpriseMe,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(56.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painter = painterResource(CoreR.drawable.ic_dices),
-                                    contentDescription = stringResource(CoreR.string.surprise_me),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
-                    }
                 }
-            } else {
-                ContainedSearchBar(
-                    state = queryTextFieldState,
-                    suggestionHint = displayedSuggestionHint,
-                    loading = isLoading,
-                    onClearQuery = {
-                        queryTextFieldState.setTextAndPlaceCursorAtEnd("")
-                        onAction(SearchAction.Search(""))
-                    },
-                    showIntegratedSurpriseButton = !state.isOffline,
-                    onSurpriseClick = onSurpriseMe,
-                    focusRequester = focusRequester,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = paddingStart),
-                )
-            }
 
-            Spacer(modifier = Modifier.height(MaterialTheme.spacings.small))
+                Spacer(modifier = Modifier.height(MaterialTheme.spacings.small))
 
-            if (state.isOffline) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier =
-                        Modifier.align(Alignment.CenterHorizontally)
-                            .padding(horizontal = paddingStart),
-                ) {
-                    Row(
-                        modifier =
-                            Modifier.padding(
-                                horizontal = MaterialTheme.spacings.medium,
-                                vertical = MaterialTheme.spacings.small,
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(CoreR.drawable.ic_server_off),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = stringResource(CoreR.string.offline_search_downloads_only),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                FilterChipsRow(
-                    state = state,
-                    isWideScreen = isWideScreen,
-                    onOpenFilterCategory = { category ->
-                        onAction(SearchAction.OpenFilterBottomSheet(category))
-                    },
-                    contentPadding = itemsPadding,
-                )
+                searchFiltersContent()
             }
         }
 

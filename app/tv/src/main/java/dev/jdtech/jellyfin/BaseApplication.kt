@@ -19,7 +19,6 @@ import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.ReleaseTree
 import javax.inject.Inject
-import kotlin.time.ExperimentalTime
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import timber.log.Timber
@@ -79,7 +78,7 @@ class BaseApplication :
 
     override fun onActivityDestroyed(activity: Activity) {}
 
-    @OptIn(ExperimentalCoilApi::class, ExperimentalTime::class)
+    @OptIn(ExperimentalCoilApi::class)
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(this)
             .components {

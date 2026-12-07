@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.FindroidCircularProgressIndicator
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
@@ -80,6 +82,8 @@ fun HomeHeader(
     isSyncPlayReconnecting: Boolean = false,
     isSyncPlayDisconnected: Boolean = false,
     onSyncPlayClick: () -> Unit = {},
+    showAppLogoInServerPill: Boolean = true,
+    centerContent: (@Composable () -> Unit)? = null,
 ) {
     val effectiveLoading = isLoading || isCheckingConnection
     val effectiveError = isError && !isOffline
@@ -118,10 +122,19 @@ fun HomeHeader(
     Row(
         modifier = modifier.fillMaxWidth().height(56.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             onClick = onServerClick,
-            modifier = Modifier.fillMaxHeight().weight(1f, fill = false),
+            modifier =
+                Modifier.fillMaxHeight()
+                    .then(
+                        if (centerContent != null) {
+                            Modifier.widthIn(max = 260.dp)
+                        } else {
+                            Modifier.weight(1f, fill = false)
+                        },
+                    ),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
@@ -130,12 +143,21 @@ fun HomeHeader(
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painter = painterResource(CoreR.drawable.ic_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp),
-                    tint = Color.Unspecified,
-                )
+                if (showAppLogoInServerPill) {
+                    Icon(
+                        painter = painterResource(CoreR.drawable.ic_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                        tint = Color.Unspecified,
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(CoreR.drawable.ic_server),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 Text(
                     text = serverName,
                     overflow = TextOverflow.Ellipsis,
@@ -146,7 +168,16 @@ fun HomeHeader(
             }
         }
 
-        Spacer(Modifier.width(MaterialTheme.spacings.medium))
+        if (centerContent != null) {
+            Box(
+                modifier = Modifier.weight(1f).padding(horizontal = MaterialTheme.spacings.medium),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) { centerContent() }
+            }
+        } else {
+            Spacer(Modifier.width(MaterialTheme.spacings.medium))
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium)) {
             AnimatedVisibility(visible = effectiveError, enter = fadeIn(), exit = fadeOut()) {
@@ -226,7 +257,7 @@ fun HomeHeader(
                             }
                             HeaderActionMode.PULLING -> {
                                 Box(modifier = Modifier.size(32.dp)) {
-                                    CircularProgressIndicator(
+                                    FindroidCircularProgressIndicator(
                                         progress = { displayedPullProgress.coerceIn(0f, 1f) },
                                     )
                                 }

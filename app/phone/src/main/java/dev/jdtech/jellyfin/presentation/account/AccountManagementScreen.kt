@@ -40,7 +40,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -72,12 +71,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.SteppedSliderTrack
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyUser
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
@@ -361,7 +360,6 @@ fun AccountManagementScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountManagementLayout(
     state: AccountManagementState,
@@ -710,27 +708,7 @@ private fun AccountManagementLayout(
                                 },
                                 enabled = isLocked,
                                 track = { state ->
-                                    SliderDefaults.Track(
-                                        sliderState = state,
-                                        enabled = isLocked,
-                                        drawTick = { offset, color ->
-                                            val isAtStartEdge =
-                                                if (layoutDirection == LayoutDirection.Rtl) {
-                                                    offset.x >= size.width - size.height
-                                                } else {
-                                                    offset.x <= size.height
-                                                }
-                                            val isSelectedStartTick =
-                                                state.coercedValueAsFraction == 0f && isAtStartEdge
-                                            if (!isSelectedStartTick) {
-                                                drawCircle(
-                                                    color = color,
-                                                    radius = SliderDefaults.TickSize.toPx() / 2f,
-                                                    center = offset,
-                                                )
-                                            }
-                                        },
-                                    )
+                                    SteppedSliderTrack(sliderState = state, enabled = isLocked)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             )

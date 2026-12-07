@@ -1624,7 +1624,7 @@ constructor(
                     parsed.activeMedia != null &&
                         (lastGroupState == null || lastGroupState == GroupStateType.IDLE)
                 ) {
-                    lastGroupState = updatedState.activeGroup?.state
+                    lastGroupState = updatedState.activeGroup.state
                 }
                 val activeMedia = parsed.activeMedia
                 if (

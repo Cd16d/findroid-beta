@@ -72,7 +72,12 @@ When the user requests to synchronize or merge with the original upstream reposi
 5. **CI/CD Alignment**:
    - Check [.github/workflows/build.yaml](file://.github/workflows/build.yaml) for updates from upstream (e.g., runner OS `ubuntu-26.04`, setup actions, JDK version).
    - Update [.github/workflows/release.yaml](file://.github/workflows/release.yaml) accordingly to match the environment and action versions used in `build.yaml`.
-6. **Post-Merge Verification**:
+6. **Material 3 Workaround Audit (Dependency Updates)**:
+   - Whenever an upstream synchronization or dependency update bumps Compose Material 3 (`androidx.compose.material3` / `material3-android` in `gradle/libs.versions.toml`), inspect the resolved Material 3 library sources (`ProgressIndicator.kt` and `Slider.kt`) to verify whether the upstream bugs fixed by local `:core:ui` workarounds have been resolved:
+     - `FindroidCircularProgressIndicator` (`core/ui/src/main/java/dev/jdtech/jellyfin/core/presentation/components/FindroidCircularProgressIndicator.kt`): verify whether determinate `CircularProgressIndicator` clamps `trackSweep >= 0f` near `100%` without drawing an inverted negative-sweep arc/dot.
+     - `SteppedSliderTrack` (`core/ui/src/main/java/dev/jdtech/jellyfin/core/presentation/components/SteppedSliderTrack.kt`): verify whether `SliderDefaults.Track`'s default `drawTick` hides the start-edge tick dot when `coercedValueAsFraction == 0f`.
+   - **Never remove these workarounds automatically.** Report findings to the user and propose migrating back to the standard Material 3 APIs only after confirming the upstream fix.
+7. **Post-Merge Verification**:
    - Run `./gradlew ktfmtCheck` (or `./gradlew ktfmtFormat` if formatting fixes are needed).
    - Run `./gradlew assembleDebug` to verify clean compilation.
 

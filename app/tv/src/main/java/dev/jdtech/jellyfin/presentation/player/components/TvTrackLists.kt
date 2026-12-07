@@ -115,7 +115,6 @@ private fun Modifier.repeatingClickable(
  * @param viewModel Active [PlayerViewModel].
  * @param initialFocusRequester [FocusRequester] for setting initial focus on the list.
  */
-@OptIn(UnstableApi::class)
 @Composable
 internal fun AudioTrackList(
     viewModel: PlayerViewModel,

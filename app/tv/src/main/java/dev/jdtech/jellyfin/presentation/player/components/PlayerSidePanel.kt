@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
-import androidx.media3.common.util.UnstableApi
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.player.core.R as PlayerR
@@ -59,7 +58,6 @@ internal val ChapterThumbShape = CentralShapes.ItemCard
  * @param isAmbientModeEnabled Whether ambient lighting mode is currently enabled.
  * @param onAmbientModeToggle Callback to toggle ambient lighting mode.
  */
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlayerSidePanel(
     panelType: PlayerSidePanelType,
