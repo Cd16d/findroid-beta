@@ -148,6 +148,7 @@ fun UnifiedAppHeader(
     scrollOffsetProvider: () -> Float,
     modifier: Modifier = Modifier,
     isNavRail: Boolean = false,
+    showStandaloneRailLogo: Boolean = isNavRail,
     railWidthDp: Dp = 0.dp,
     centerContent: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable () -> Unit)? = null,
@@ -186,7 +187,7 @@ fun UnifiedAppHeader(
             modifier = Modifier.fillMaxWidth().padding(end = paddingEnd),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isNavRail) {
+            if (isNavRail && showStandaloneRailLogo) {
                 val railInnerWidth = (railWidthDp - safePadding.start).coerceAtLeast(64.dp)
                 Box(
                     modifier =
@@ -203,6 +204,8 @@ fun UnifiedAppHeader(
                     )
                 }
                 Spacer(modifier = Modifier.width(MaterialTheme.spacings.default))
+            } else if (isNavRail) {
+                Spacer(modifier = Modifier.width(railWidthDp + MaterialTheme.spacings.default))
             } else {
                 Spacer(modifier = Modifier.width(paddingStart))
             }
@@ -227,7 +230,7 @@ fun UnifiedAppHeader(
                 isSyncPlayDisconnected = isSyncPlayDisconnected,
                 onSyncPlayClick = onSyncPlayClick,
                 modifier = Modifier.weight(1f),
-                showAppLogoInServerPill = !isNavRail,
+                showAppLogoInServerPill = !(isNavRail && showStandaloneRailLogo),
                 centerContent = centerContent,
             )
         }
@@ -268,6 +271,37 @@ private fun UnifiedAppHeaderPhonePreview() {
             isSyncPlayDisconnected = false,
             onSyncPlayClick = {},
             scrollOffsetProvider = { 120f },
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 840)
+@Composable
+private fun UnifiedAppHeaderPhoneLandscapePreview() {
+    FindroidTheme(darkTheme = true) {
+        UnifiedAppHeader(
+            serverName = "Jellyfin Home",
+            userName = "David",
+            userImageUrl = null,
+            isLoading = false,
+            isError = false,
+            pullProgress = 0f,
+            isOffline = false,
+            isCheckingConnection = false,
+            onServerClick = {},
+            onErrorClick = {},
+            onRetryClick = {},
+            onOfflineClick = {},
+            onUserClick = {},
+            isSyncPlayActive = false,
+            isSyncPlayPlaying = false,
+            isSyncPlayReconnecting = false,
+            isSyncPlayDisconnected = false,
+            onSyncPlayClick = {},
+            scrollOffsetProvider = { 0f },
+            isNavRail = true,
+            showStandaloneRailLogo = false,
+            railWidthDp = 96.dp,
         )
     }
 }

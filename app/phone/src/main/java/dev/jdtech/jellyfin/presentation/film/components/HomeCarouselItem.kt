@@ -593,6 +593,57 @@ private fun HeroCardContent(
         val targetContentW =
             lerp(verticalContentW, wideContentW, morphT).roundToInt().coerceAtLeast(1)
 
+        val looseConstraints = Constraints(maxWidth = targetContentW, maxHeight = layoutHeight)
+        val pRatings = measurables[1].measure(looseConstraints)
+        val pMeta = measurables[2].measure(looseConstraints)
+        val pSynopsis = measurables[3].measure(looseConstraints)
+
+        val buttonGap = 8.dp.roundToPx()
+        val buttonHeightPx = 40.dp.roundToPx()
+        val favW = buttonHeightPx
+        val infoW = if (isPeekMode) buttonHeightPx else 0
+        val verticalSecondaryW = favW + buttonGap + if (isPeekMode) infoW + buttonGap else 0
+        val verticalPlayW =
+            (startVerticalContentW.roundToInt() - verticalSecondaryW).coerceAtLeast(1)
+        val widePlayW =
+            minOf(wideContentW - favW - buttonGap, 240.dp.toPx()).roundToInt().coerceAtLeast(1)
+        val playW =
+            lerp(verticalPlayW.toFloat(), widePlayW.toFloat(), morphT).roundToInt().coerceAtLeast(1)
+
+        val pPlay =
+            measurables[4].measure(
+                Constraints(minWidth = playW, maxWidth = playW, maxHeight = layoutHeight),
+            )
+        val pFav =
+            measurables[5].measure(
+                Constraints.fixed(width = favW, height = buttonHeightPx),
+            )
+        val pInfo =
+            if (isPeekMode) {
+                measurables[6].measure(Constraints.fixed(width = infoW, height = buttonHeightPx))
+            } else {
+                measurables[6].measure(Constraints(maxWidth = 0, maxHeight = 0))
+            }
+        val pRing =
+            measurables[7].measure(Constraints(maxWidth = layoutWidth, maxHeight = layoutHeight))
+
+        val headerGap = if (pRatings.height > 0) 8.dp.roundToPx() else 0
+        val metaGap = if (pMeta.height > 0) 8.dp.roundToPx() else 0
+        val synopsisGap = if (pSynopsis.height > 0) 6.dp.roundToPx() else 0
+        val metaAndSynopsisRawHeight = metaGap + pMeta.height + synopsisGap + pSynopsis.height
+
+        val metaReveal = if (isPeekMode) morphT else 1f
+        val metaAlpha = if (isPeekMode) morphT else 1f
+        val effectiveMetaHeight = (metaAndSynopsisRawHeight * metaReveal).roundToInt()
+
+        val buttonsTopGap = 12.dp.roundToPx()
+        val belowTitleHeight =
+            headerGap + pRatings.height + effectiveMetaHeight + buttonsTopGap + pPlay.height
+        val availableVerticalBudget =
+            (layoutHeight - topMinY - bottomPad.roundToInt()).coerceAtLeast(1)
+        val maxAllowedTitleHeight =
+            (availableVerticalBudget - belowTitleHeight).coerceAtLeast(24.dp.roundToPx())
+
         val pTitle =
             if (isLogoVisible) {
                 val aspect = logoAspectRatio
@@ -631,7 +682,13 @@ private fun HeroCardContent(
                         lerp(vMaxW.dp.toPx(), wMaxW.dp.toPx(), morphT),
                         targetContentW.toFloat(),
                     )
-                val availMaxH = lerp(vMaxH.dp.toPx(), wMaxH.dp.toPx(), morphT)
+                val availMaxH =
+                    minOf(
+                            lerp(vMaxH.dp.toPx(), wMaxH.dp.toPx(), morphT),
+                            maxAllowedTitleHeight.toFloat(),
+                            layoutHeight * 0.30f,
+                        )
+                        .coerceAtLeast(24.dp.toPx())
                 val (fittedW, fittedH) =
                     logoAspectRatio?.let { ratio ->
                         if (availMaxW / availMaxH > ratio) {
@@ -648,62 +705,16 @@ private fun HeroCardContent(
                 )
             } else {
                 measurables[0].measure(
-                    Constraints(maxWidth = targetContentW, maxHeight = layoutHeight),
+                    Constraints(maxWidth = targetContentW, maxHeight = maxAllowedTitleHeight),
                 )
             }
 
-        val looseConstraints = Constraints(maxWidth = targetContentW, maxHeight = layoutHeight)
-        val pRatings = measurables[1].measure(looseConstraints)
-        val pMeta = measurables[2].measure(looseConstraints)
-        val pSynopsis = measurables[3].measure(looseConstraints)
-
-        val buttonGap = 8.dp.roundToPx()
-        val buttonHeightPx = 40.dp.roundToPx()
-        val favW = buttonHeightPx
-        val infoW = if (isPeekMode) buttonHeightPx else 0
-        val verticalSecondaryW = favW + buttonGap + if (isPeekMode) infoW + buttonGap else 0
-        val verticalPlayW =
-            (startVerticalContentW.roundToInt() - verticalSecondaryW).coerceAtLeast(1)
-        val widePlayW =
-            minOf(wideContentW - favW - buttonGap, 240.dp.toPx()).roundToInt().coerceAtLeast(1)
-        val playW =
-            lerp(verticalPlayW.toFloat(), widePlayW.toFloat(), morphT).roundToInt().coerceAtLeast(1)
-
-        val pPlay =
-            measurables[4].measure(
-                Constraints(minWidth = playW, maxWidth = playW, maxHeight = layoutHeight),
-            )
-        val pFav =
-            measurables[5].measure(
-                Constraints.fixed(width = favW, height = buttonHeightPx),
-            )
-        val pInfo =
-            if (isPeekMode) {
-                measurables[6].measure(Constraints.fixed(width = infoW, height = buttonHeightPx))
-            } else {
-                measurables[6].measure(Constraints(maxWidth = 0, maxHeight = 0))
-            }
-        val pRing =
-            measurables[7].measure(Constraints(maxWidth = layoutWidth, maxHeight = layoutHeight))
-
-        val headerGap = if (pRatings.height > 0) 8.dp.roundToPx() else 0
-        val headerHeight = pTitle.height + headerGap + pRatings.height
-
-        val metaGap = if (pMeta.height > 0) 8.dp.roundToPx() else 0
-        val synopsisGap = if (pSynopsis.height > 0) 6.dp.roundToPx() else 0
-        val metaAndSynopsisRawHeight = metaGap + pMeta.height + synopsisGap + pSynopsis.height
-
-        val metaReveal = if (isPeekMode) morphT else 1f
-        val metaAlpha = if (isPeekMode) morphT else 1f
-        val effectiveMetaHeight = (metaAndSynopsisRawHeight * metaReveal).roundToInt()
-
-        val buttonsTopGap = 12.dp.roundToPx()
         val infoAlpha = 1f - morphT
         // 34dp outer radius - 14dp ring radius = 20dp inset keeps the 28dp ring concentric with
         // HeroCardShape corners and vertically aligned with the 40dp bottom button row.
         val ringInset = 20.dp.roundToPx()
 
-        val totalHeight = headerHeight + effectiveMetaHeight + buttonsTopGap + pPlay.height
+        val totalHeight = pTitle.height + belowTitleHeight
         val startY = (layoutHeight - bottomPad.roundToInt() - totalHeight).coerceAtLeast(topMinY)
 
         fun alignedX(childWidth: Int): Int {
@@ -830,13 +841,21 @@ private fun HeroRatingBadge(
 
 private fun buildHeroMetadataLine(item: FindroidItem): String {
     val parts = buildList {
-        val primaryGenre =
+        val genres =
             when (item) {
-                is FindroidMovie -> item.genres.firstOrNull()
-                is FindroidShow -> item.genres.firstOrNull()
-                else -> null
-            }
-        if (!primaryGenre.isNullOrBlank()) add(primaryGenre)
+                is FindroidMovie -> item.genres
+                is FindroidShow -> item.genres
+                else -> emptyList()
+            }.filter { it.isNotBlank() }
+        if (genres.isNotEmpty()) {
+            val genreText =
+                if (genres.size > 2) {
+                    "${genres.take(2).joinToString(", ")}…"
+                } else {
+                    genres.joinToString(", ")
+                }
+            add(genreText)
+        }
 
         val year =
             when (item) {
@@ -932,6 +951,30 @@ private fun HomeCarouselItemTabletPeekPreview() {
                 ),
             isPeekMode = true,
             expansionFractionProvider = { 0f },
+            onCardClick = {},
+            onPlayClick = {},
+            onFavoriteClick = {},
+            onInfoClick = {},
+            modifier = Modifier.padding(12.dp),
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 640, heightDp = 280)
+@Composable
+private fun HomeCarouselItemPhoneLandscapePreview() {
+    FindroidTheme(darkTheme = true) {
+        HomeCarouselItem(
+            item =
+                dummyMovie.copy(
+                    genres = listOf("Sci-Fi", "Mystery", "Action"),
+                    criticRating = 86f,
+                    providerIds = mapOf("Imdb" to "tt0437086"),
+                    runtimeTicks = 73_200_000_000L,
+                ),
+            cardHeight = 260.dp,
+            expansionFractionProvider = { 1f },
+            autoScrollProgressProvider = { 0.65f },
             onCardClick = {},
             onPlayClick = {},
             onFavoriteClick = {},

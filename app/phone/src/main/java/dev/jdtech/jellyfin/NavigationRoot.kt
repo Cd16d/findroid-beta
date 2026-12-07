@@ -472,6 +472,11 @@ private fun MainNavigation(
         windowAdaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(
             WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
         )
+    val isMediumHeight =
+        windowAdaptiveInfo.windowSizeClass.isHeightAtLeastBreakpoint(
+            WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND,
+        )
+    val isTabletExpanded = isExpandedScreen && isMediumHeight
     val customNavSuiteType =
         with(windowAdaptiveInfo.windowSizeClass) {
             when {
@@ -601,6 +606,7 @@ private fun MainNavigation(
                 }
             val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
+            val showStandaloneRailLogo = isNavRail && isMediumHeight
             val railWidthDp =
                 if (isNavRail) {
                     val measuredPx = appChromeState.rootWidthPx - appChromeState.contentWidthPx
@@ -612,7 +618,7 @@ private fun MainNavigation(
             val showUnifiedHeader =
                 currentRoute == HomeRoute ||
                     currentRoute == MediaRoute ||
-                    (currentRoute == SearchRoute && isExpandedScreen)
+                    (currentRoute == SearchRoute && isTabletExpanded)
             val headerScrollOffsetProvider: () -> Float =
                 remember(currentRoute, appChromeState) {
                     when (currentRoute) {
@@ -750,15 +756,16 @@ private fun MainNavigation(
                             onSyncPlayClick = { showSyncPlaySheet = true },
                             scrollOffsetProvider = headerScrollOffsetProvider,
                             isNavRail = isNavRail,
+                            showStandaloneRailLogo = showStandaloneRailLogo,
                             railWidthDp = railWidthDp,
                             centerContent =
-                                if (currentRoute == SearchRoute && isExpandedScreen) {
+                                if (currentRoute == SearchRoute && isTabletExpanded) {
                                     appChromeState.searchCenterContent
                                 } else {
                                     null
                                 },
                             bottomContent =
-                                if (currentRoute == SearchRoute && isExpandedScreen) {
+                                if (currentRoute == SearchRoute && isTabletExpanded) {
                                     appChromeState.searchBottomContent
                                 } else {
                                     null
