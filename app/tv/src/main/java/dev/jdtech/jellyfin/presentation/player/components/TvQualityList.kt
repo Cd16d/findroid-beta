@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,6 +47,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.SteppedSliderTrack
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSidePanelContainer
 import dev.jdtech.jellyfin.player.core.R as PlayerR
@@ -306,6 +310,7 @@ internal fun AutoQualityCard(
  * @param onBitrateChange Callback when changing bitrate with DPAD left or right key presses.
  * @param modifier Optional [Modifier] applied to the item surface.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QualityTierItem(
     tier: ResolutionTier,
@@ -391,22 +396,39 @@ internal fun QualityTierItem(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val sliderColors =
+                        SliderDefaults.colors(
+                            thumbColor = LocalContentColor.current,
+                            activeTrackColor = LocalContentColor.current,
+                            inactiveTrackColor = LocalContentColor.current.copy(alpha = 0.24f),
+                        )
+                    val sliderState =
+                        remember(bitrates.size) {
+                            SliderState(
+                                value = currentIndex.toFloat(),
+                                steps = (bitrates.size - 2).coerceAtLeast(0),
+                                trackRange = 0f..bitrates.lastIndex.toFloat(),
+                            )
+                        }
+                    LaunchedEffect(currentIndex, sliderState) {
+                        val target = currentIndex.toFloat()
+                        if (sliderState.value != target) {
+                            sliderState.value = target
+                        }
+                    }
                     Slider(
-                        value = currentIndex.toFloat(),
+                        state = sliderState,
                         onValueChange = { floatVal ->
                             val idx = floatVal.roundToInt().coerceIn(0, bitrates.lastIndex)
+                            sliderState.value = idx.toFloat()
                             if (idx != currentIndex) {
                                 onBitrateChange(bitrates[idx])
                             }
                         },
-                        valueRange = 0f..bitrates.lastIndex.toFloat(),
-                        steps = (bitrates.size - 2).coerceAtLeast(0),
-                        colors =
-                            SliderDefaults.colors(
-                                thumbColor = LocalContentColor.current,
-                                activeTrackColor = LocalContentColor.current,
-                                inactiveTrackColor = LocalContentColor.current.copy(alpha = 0.24f),
-                            ),
+                        colors = sliderColors,
+                        track = { state ->
+                            SteppedSliderTrack(sliderState = state, colors = sliderColors)
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
 

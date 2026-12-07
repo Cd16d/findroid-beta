@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.SteppedSliderTrack
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.ResolutionTier
@@ -448,6 +449,7 @@ private fun ResolutionQualityCard(
                                 onBitrateChanged(bitrates[idx])
                             }
                         },
+                        track = { state -> SteppedSliderTrack(sliderState = state) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     )
 
