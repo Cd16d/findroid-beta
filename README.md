@@ -60,9 +60,18 @@ I am developing this application in my spare time.
 
 ### ✨ New - Beta only
 
+> [!TIP]
+> **Highlight — Native 10-bit HDR Support in mpv:** Findroid Beta now supports native 10-bit HDR10 and HLG playback in `mpv` (using `vo=gpu-next`, `libplacebo`, and OpenGL ES EGL with SMPTE ST 2086 metadata and automatic HLG-to-PQ fallback), alongside native BT.2020 PQ HDR Ambient Mode.
+
+- **Native 10-bit HDR Playback (mpv & Ambient Mode)**
+  - Native 10-bit HDR10 & HLG output in mpv (`vo=gpu-next` + `libplacebo` OpenGL ES EGL pipeline with zero-copy hardware decoding and automatic HLG-to-PQ fallback)
+  - mpv enabled as the default video player backend
+  - Native BT.2020 PQ HDR Ambient Mode background rendering (with automatic SDR fallback and TV full-screen bypass)
+  - Live `Video Output` dynamic-range telemetry (`SDR`, `HDR10`, `HLG`, `Tone-mapped SDR`) in Playback Info on Phone & TV
+
 - **Phone Player Redesign**
   - Modern Jetpack Compose player UI with custom progress bar
-  - Ambient mode background effect
+  - Native HDR (BT.2020 PQ) & SDR Ambient mode background effect with smooth transitions
   - Sleep timer picker
   - Playback speed selector & audio dialogue boost
   - Aspect ratio selector & subtitle synchronization controls
@@ -73,6 +82,8 @@ I am developing this application in my spare time.
   - TV screensaver
   - Quick connect screen as default login
 - **Navigation, Home & Adaptive UI**
+  - Redesigned adaptive Home hero carousel (infinite scroll, live interpolated BlurHash ambient glow, harmonized card accents, ClearLogos, IMDb/Rotten Tomatoes badges, quick Favorite toggle, and auto-scroll progress indicator)
+  - Unified full-width floating app header with server identity, account menu, and linear scroll scrim (Phone & Tablet)
   - Persistent adaptive navigation rail and hide-on-scroll bottom bar
   - Adaptive two-pane Settings layout for tablets and foldables
   - SWR home caching, double-buffered carousel prefetching, and smooth row animations
@@ -101,6 +112,7 @@ I am developing this application in my spare time.
     - volume controls
 - **Jellyfin SyncPlay**
   - Real-time group playback synchronization across Phone, TV, ExoPlayer, and mpv
+  - Low-latency clock synchronization and sub-10 ms SpeedToSync drift correction
   - WebSocket connection status indicator and automatic reconnect recovery
 - **Media Segment & Skip Configuration**
   - Custom segment skip actions
@@ -113,7 +125,7 @@ I am developing this application in my spare time.
   - Startup *"Who's watching?"* profile picker and multi-server switcher (Phone, Tablet & TV)
   - User account menu with Quick Connect authentication and fast profile switching
   - Account Management screen (profile photo upload & crop, password change, sign-out)
-  - Per-account device lock (PIN & biometric unlock on mobile, PIN or D-pad passkey on TV)
+  - Per-account device lock (PIN & biometric unlock with responsive two-column landscape layout on mobile, PIN or D-pad passkey on TV)
   - Multi-address server fallback with automatic offline mode and network endpoint settings
 
 ## Planned features
