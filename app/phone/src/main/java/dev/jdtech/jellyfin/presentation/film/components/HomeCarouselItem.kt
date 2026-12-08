@@ -1,17 +1,13 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,13 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -39,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -49,9 +42,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -65,14 +57,14 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.FindroidCircularProgressIndicator
+import dev.jdtech.jellyfin.core.presentation.components.HeroCardShape
+import dev.jdtech.jellyfin.core.presentation.components.HeroFavoriteActiveColor
+import dev.jdtech.jellyfin.core.presentation.components.HeroRatingBadgesRow
+import dev.jdtech.jellyfin.core.presentation.components.buildHeroMetadataLine
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
-import dev.jdtech.jellyfin.core.presentation.theme.GoldStar
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
-import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
-import dev.jdtech.jellyfin.models.FindroidShow
-import dev.jdtech.jellyfin.models.formatDuration
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.utils.HeroCardColors
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
@@ -81,12 +73,6 @@ import dev.jdtech.jellyfin.utils.toHeroCardColors
 import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import kotlin.math.roundToInt
 import org.jellyfin.sdk.model.api.ImageType
-
-/**
- * Concentric outer corner shape for hero cards (`40.dp` Play/Info pills = `20.dp` radius + `14.dp`
- * uniform inset = `34.dp` outer corner radius).
- */
-internal val HeroCardShape = RoundedCornerShape(34.dp)
 
 /**
  * Adaptive hero carousel card inspired by Google TV with instant BlurHash DC surface tinting,
@@ -251,7 +237,6 @@ fun HomeCarouselItem(
                 collapsedWidthPx = collapsedWidthPx,
                 autoScrollProgressProvider = autoScrollProgressProvider,
                 autoScrollAlphaProvider = autoScrollAlphaProvider,
-                onCardClick = onCardClick,
                 onPlayClick = onPlayClick,
                 onFavoriteClick = onFavoriteClick,
                 onInfoClick = onInfoClick,
@@ -272,7 +257,6 @@ private fun HeroCardContent(
     collapsedWidthPx: Float?,
     autoScrollProgressProvider: (() -> Float)?,
     autoScrollAlphaProvider: (() -> Float)?,
-    onCardClick: () -> Unit,
     onPlayClick: () -> Unit,
     onFavoriteClick: () -> Unit,
     onInfoClick: () -> Unit,
@@ -289,31 +273,23 @@ private fun HeroCardContent(
             else -> item.name
         }
 
-    val communityRating: Float? =
-        when (item) {
-            is FindroidMovie -> item.communityRating
-            is FindroidShow -> item.communityRating
-            is FindroidEpisode -> item.communityRating
-            else -> null
-        }?.takeIf { it > 0f }
-
-    val criticRating: Float? =
-        when (item) {
-            is FindroidMovie -> item.criticRating
-            is FindroidShow -> item.criticRating
-            is FindroidEpisode -> item.criticRating
-            else -> null
-        }
-
-    val providerIds: Map<String, String> =
-        when (item) {
-            is FindroidMovie -> item.providerIds
-            is FindroidShow -> item.providerIds
-            is FindroidEpisode -> item.providerIds
-            else -> emptyMap()
-        }
-
     val metadataLine = remember(item) { buildHeroMetadataLine(item) }
+
+    val moreInfoText = stringResource(CoreR.string.more_info_action)
+    val moreInfoLabelStyle =
+        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val textMeasurer = rememberTextMeasurer()
+    val moreInfoTextWidthPx =
+        remember(moreInfoText, moreInfoLabelStyle, textMeasurer) {
+            textMeasurer
+                .measure(
+                    text = moreInfoText,
+                    style = moreInfoLabelStyle,
+                    maxLines = 1,
+                )
+                .size
+                .width
+        }
 
     val logo = item.images.logo ?: item.images.showLogo
     val logoUri =
@@ -370,64 +346,14 @@ private fun HeroCardContent(
                 )
             }
 
-            // Slot 1: Rating Badges Row
-            if (communityRating != null || criticRating != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (communityRating != null) {
-                        val imdbId = providerIds["Imdb"]?.takeIf { it.isNotBlank() }
-                        val imdbDescription =
-                            stringResource(
-                                CoreR.string.rating_imdb_content_description,
-                                communityRating,
-                            )
-                        HeroRatingBadge(
-                            iconRes =
-                                if (imdbId != null) CoreR.drawable.ic_imdb
-                                else CoreR.drawable.ic_star,
-                            iconTint = if (imdbId != null) Color.Unspecified else GoldStar,
-                            iconSize = if (imdbId != null) 18.dp else 15.dp,
-                            label =
-                                stringResource(CoreR.string.rating_imdb_format, communityRating),
-                            contentDescription = imdbDescription,
-                            onClick =
-                                if (imdbId != null) {
-                                    { onOpenUrl("https://www.imdb.com/title/$imdbId/") }
-                                } else {
-                                    null
-                                },
-                        )
-                    }
-
-                    if (criticRating != null) {
-                        val scoreInt = criticRating.roundToInt().coerceIn(0, 100)
-                        val iconRes =
-                            if (scoreInt >= 60) CoreR.drawable.ic_rotten_tomatoes_fresh
-                            else CoreR.drawable.ic_rotten_tomatoes_rotten
-                        val rtId = providerIds["RottenTomatoes"]?.takeIf { it.isNotBlank() }
-                        val rtUrl =
-                            when {
-                                rtId == null ->
-                                    "https://www.rottentomatoes.com/search?search=${Uri.encode(titleText)}"
-                                rtId.startsWith("http") -> rtId
-                                else -> "https://www.rottentomatoes.com/${rtId.trimStart('/')}"
-                            }
-                        val rtDescription =
-                            stringResource(CoreR.string.rating_rt_content_description, scoreInt)
-                        HeroRatingBadge(
-                            iconRes = iconRes,
-                            iconTint = Color.Unspecified,
-                            iconSize = 16.dp,
-                            label = stringResource(CoreR.string.rating_rt_format, scoreInt),
-                            contentDescription = rtDescription,
-                            onClick = { onOpenUrl(rtUrl) },
-                        )
-                    }
-                }
-            } else {
-                Spacer(Modifier.size(0.dp))
+            // Slot 1: Rating Badges Row (Box preserves slot 1 measurability when ratings are
+            // absent)
+            Box {
+                HeroRatingBadgesRow(
+                    item = item,
+                    titleText = titleText,
+                    onOpenUrl = onOpenUrl,
+                )
             }
 
             // Slot 2: Metadata Line
@@ -486,8 +412,75 @@ private fun HeroCardContent(
                 )
             }
 
-            // Slot 5: Circular Favorite Button (visible across vertical & expanded phone/tablet
-            // cards)
+            // Slot 5: More Info Button (always visible; expands from circular icon to icon + label)
+            FilledTonalButton(
+                onClick = onInfoClick,
+                shape = CircleShape,
+                colors =
+                    ButtonDefaults.filledTonalButtonColors(
+                        containerColor = heroColors.titleTint.copy(alpha = 0.15f),
+                        contentColor = heroColors.titleTint,
+                    ),
+                border = BorderStroke(1.dp, heroColors.titleTint.copy(alpha = 0.24f)),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.height(40.dp),
+            ) {
+                Layout(
+                    modifier = Modifier.fillMaxSize(),
+                    content = {
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_info),
+                            contentDescription = if (isCentered) moreInfoText else null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = moreInfoText,
+                            style = moreInfoLabelStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                ) { measurables, constraints ->
+                    val expansion = expansionFractionProvider().coerceIn(0f, 1f)
+                    val morphT = expansion * expansion * (3f - 2f * expansion)
+                    val textAlpha = ((morphT - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                    val horizontalPadPx = 14.dp.toPx()
+                    val iconTextGapPx = 6.dp.toPx()
+
+                    val pIcon = measurables[0].measure(Constraints())
+                    val maxTextW =
+                        (constraints.maxWidth -
+                                (horizontalPadPx * 2f + pIcon.width + iconTextGapPx).roundToInt())
+                            .coerceAtLeast(0)
+                    val pText =
+                        measurables[1].measure(
+                            Constraints(maxWidth = maxTextW, maxHeight = constraints.maxHeight),
+                        )
+
+                    val collapsedIconX = (constraints.maxWidth - pIcon.width) * 0.5f
+                    val expandedGroupW = pIcon.width + iconTextGapPx + pText.width
+                    val expandedIconX =
+                        ((constraints.maxWidth - expandedGroupW) * 0.5f).coerceAtLeast(
+                            horizontalPadPx,
+                        )
+                    val iconX = lerp(collapsedIconX, expandedIconX, morphT).roundToInt()
+                    val iconY = (constraints.maxHeight - pIcon.height) / 2
+                    val textX = (expandedIconX + pIcon.width + iconTextGapPx).roundToInt()
+                    val textY = (constraints.maxHeight - pText.height) / 2
+
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        pIcon.placeRelative(x = iconX, y = iconY)
+                        if (textAlpha > 0.01f && pText.width > 0) {
+                            pText.placeRelativeWithLayer(x = textX, y = textY) {
+                                alpha = textAlpha
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Slot 6: Circular Favorite Button (placed after More Info)
             FilledTonalButton(
                 onClick = onFavoriteClick,
                 shape = CircleShape,
@@ -497,7 +490,7 @@ private fun HeroCardContent(
                             if (item.favorite) heroColors.titleTint.copy(alpha = 0.22f)
                             else heroColors.titleTint.copy(alpha = 0.15f),
                         contentColor =
-                            if (item.favorite) Color(0xFFFF4D67) else heroColors.titleTint,
+                            if (item.favorite) HeroFavoriteActiveColor else heroColors.titleTint,
                     ),
                 border =
                     BorderStroke(
@@ -521,37 +514,6 @@ private fun HeroCardContent(
                         ),
                     modifier = Modifier.size(18.dp),
                 )
-            }
-
-            // Slot 6: Circular Info Button (shown only on Tablet peek cards where tap promotes
-            // card)
-            if (isPeekMode) {
-                FilledTonalButton(
-                    onClick = {
-                        if (expansionFractionProvider() < 0.7f) {
-                            onInfoClick()
-                        } else {
-                            onCardClick()
-                        }
-                    },
-                    shape = CircleShape,
-                    colors =
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = heroColors.titleTint.copy(alpha = 0.15f),
-                            contentColor = heroColors.titleTint,
-                        ),
-                    border = BorderStroke(1.dp, heroColors.titleTint.copy(alpha = 0.24f)),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(CoreR.drawable.ic_info),
-                        contentDescription = stringResource(CoreR.string.info_action),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            } else {
-                Spacer(Modifier.size(0.dp))
             }
 
             // Slot 7: Circular Auto-Scroll Progress Indicator
@@ -598,15 +560,43 @@ private fun HeroCardContent(
         val pMeta = measurables[2].measure(looseConstraints)
         val pSynopsis = measurables[3].measure(looseConstraints)
 
+        val pRing =
+            measurables[7].measure(Constraints(maxWidth = layoutWidth, maxHeight = layoutHeight))
+
         val buttonGap = 8.dp.roundToPx()
         val buttonHeightPx = 40.dp.roundToPx()
+        val collapsedInfoW = buttonHeightPx
         val favW = buttonHeightPx
-        val infoW = if (isPeekMode) buttonHeightPx else 0
-        val verticalSecondaryW = favW + buttonGap + if (isPeekMode) infoW + buttonGap else 0
+        val expandedInfoW =
+            (14.dp.toPx() + 18.dp.toPx() + 6.dp.toPx() + moreInfoTextWidthPx + 14.dp.toPx())
+                .roundToInt()
+                .coerceIn(buttonHeightPx, 176.dp.roundToPx())
+        val infoW =
+            lerp(collapsedInfoW.toFloat(), expandedInfoW.toFloat(), morphT)
+                .roundToInt()
+                .coerceAtLeast(buttonHeightPx)
+
+        val verticalSecondaryW = collapsedInfoW + buttonGap + favW + buttonGap
         val verticalPlayW =
             (startVerticalContentW.roundToInt() - verticalSecondaryW).coerceAtLeast(1)
+
+        // 34dp outer radius - 14dp ring radius = 20dp inset keeps the 28dp ring concentric with
+        // HeroCardShape corners and vertically aligned with the 40dp bottom button row.
+        val ringInset = 20.dp.roundToPx()
+        val ringReserve =
+            if (pRing.width > 0) ringInset + pRing.width + 12.dp.roundToPx()
+            else buttonPad.roundToInt()
+        val maxWideButtonsW =
+            (layoutWidth - buttonPad.roundToInt() - ringReserve).coerceAtLeast(buttonHeightPx * 3)
+        val wideSecondaryW = expandedInfoW + buttonGap + favW + buttonGap
+        val maxWidePlayW = (maxWideButtonsW - wideSecondaryW).coerceAtLeast(88.dp.roundToPx())
+        val widePlayBudget =
+            maxOf(wideContentW.roundToInt(), minOf(maxWideButtonsW, 320.dp.roundToPx()))
         val widePlayW =
-            minOf(wideContentW - favW - buttonGap, 240.dp.toPx()).roundToInt().coerceAtLeast(1)
+            (widePlayBudget - wideSecondaryW).coerceIn(
+                minOf(96.dp.roundToPx(), maxWidePlayW),
+                minOf(180.dp.roundToPx(), maxWidePlayW),
+            )
         val playW =
             lerp(verticalPlayW.toFloat(), widePlayW.toFloat(), morphT).roundToInt().coerceAtLeast(1)
 
@@ -614,18 +604,14 @@ private fun HeroCardContent(
             measurables[4].measure(
                 Constraints(minWidth = playW, maxWidth = playW, maxHeight = layoutHeight),
             )
-        val pFav =
+        val pInfo =
             measurables[5].measure(
+                Constraints.fixed(width = infoW, height = buttonHeightPx),
+            )
+        val pFav =
+            measurables[6].measure(
                 Constraints.fixed(width = favW, height = buttonHeightPx),
             )
-        val pInfo =
-            if (isPeekMode) {
-                measurables[6].measure(Constraints.fixed(width = infoW, height = buttonHeightPx))
-            } else {
-                measurables[6].measure(Constraints(maxWidth = 0, maxHeight = 0))
-            }
-        val pRing =
-            measurables[7].measure(Constraints(maxWidth = layoutWidth, maxHeight = layoutHeight))
 
         val headerGap = if (pRatings.height > 0) 8.dp.roundToPx() else 0
         val metaGap = if (pMeta.height > 0) 8.dp.roundToPx() else 0
@@ -709,11 +695,6 @@ private fun HeroCardContent(
                 )
             }
 
-        val infoAlpha = 1f - morphT
-        // 34dp outer radius - 14dp ring radius = 20dp inset keeps the 28dp ring concentric with
-        // HeroCardShape corners and vertically aligned with the 40dp bottom button row.
-        val ringInset = 20.dp.roundToPx()
-
         val totalHeight = pTitle.height + belowTitleHeight
         val startY = (layoutHeight - bottomPad.roundToInt() - totalHeight).coerceAtLeast(topMinY)
 
@@ -752,13 +733,11 @@ private fun HeroCardContent(
 
             val buttonsY = metaStartY + effectiveMetaHeight + buttonsTopGap
             val playX = buttonPad.roundToInt()
-            val favX = playX + pPlay.width + buttonGap
+            val infoX = playX + pPlay.width + buttonGap
+            val favX = infoX + pInfo.width + buttonGap
             pPlay.placeRelative(x = playX, y = buttonsY)
+            pInfo.placeRelative(x = infoX, y = buttonsY)
             pFav.placeRelative(x = favX, y = buttonsY)
-            if (isPeekMode && infoAlpha > 0.01f) {
-                val infoX = layoutWidth - buttonPad.roundToInt() - pInfo.width
-                pInfo.placeRelativeWithLayer(x = infoX, y = buttonsY) { alpha = infoAlpha }
-            }
 
             if (pRing.width > 0) {
                 val bottomRightX = layoutWidth - ringInset - pRing.width
@@ -791,89 +770,6 @@ private fun HeroCardContent(
     }
 }
 
-@Composable
-private fun HeroRatingBadge(
-    iconRes: Int,
-    iconTint: Color,
-    iconSize: Dp,
-    label: String,
-    contentDescription: String,
-    onClick: (() -> Unit)?,
-) {
-    val badgeShape = RoundedCornerShape(8.dp)
-    Surface(
-        shape = badgeShape,
-        color = Color.Black.copy(alpha = 0.44f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        modifier =
-            Modifier.clip(badgeShape)
-                .semantics { this.contentDescription = contentDescription }
-                .then(
-                    if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
-                ),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                colorFilter =
-                    if (iconTint != Color.Unspecified) {
-                        ColorFilter.tint(iconTint)
-                    } else {
-                        null
-                    },
-                modifier = Modifier.size(iconSize),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-private fun buildHeroMetadataLine(item: FindroidItem): String {
-    val parts = buildList {
-        val genres =
-            when (item) {
-                is FindroidMovie -> item.genres
-                is FindroidShow -> item.genres
-                else -> emptyList()
-            }.filter { it.isNotBlank() }
-        if (genres.isNotEmpty()) {
-            val genreText =
-                if (genres.size > 2) {
-                    "${genres.take(2).joinToString(", ")}…"
-                } else {
-                    genres.joinToString(", ")
-                }
-            add(genreText)
-        }
-
-        val year =
-            when (item) {
-                is FindroidMovie -> item.productionYear ?: item.premiereDate?.year
-                is FindroidShow -> item.productionYear
-                is FindroidSeason -> item.productionYear ?: item.premiereDate?.year
-                is FindroidEpisode -> item.premiereDate?.year
-                else -> null
-            }
-        if (year != null && year > 0) add(year.toString())
-
-        val duration = formatDuration(item.runtimeTicks)
-        if (duration.isNotBlank()) add(duration)
-    }
-    return parts.joinToString(" · ")
-}
-
-@Preview(showBackground = true, widthDp = 360, heightDp = 460)
 @Composable
 private fun HomeCarouselItemPhoneDarkPreview() {
     FindroidTheme(darkTheme = true) {

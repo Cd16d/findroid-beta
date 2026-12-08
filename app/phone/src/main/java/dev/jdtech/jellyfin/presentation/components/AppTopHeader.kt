@@ -27,10 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -67,56 +65,6 @@ class AppChromeState {
 }
 
 val LocalAppChromeState = compositionLocalOf<AppChromeState?> { null }
-
-/**
- * Draws the full-bleed BlurHash ambient wash anchored behind the hero carousel so it illuminates
- * behind the translucent navigation rail and fades cleanly with vertical scrolling.
- */
-internal fun DrawScope.drawHomeAmbientGlow(
-    ambientColor: Color,
-    scrollOffsetPx: Float,
-    topAnchorPx: Float,
-    isDarkTheme: Boolean,
-    visibility: Float = 1f,
-) {
-    val fadeDistPx = 420.dp.toPx()
-    val scrollFade = (1f - scrollOffsetPx / fadeDistPx).coerceIn(0f, 1f)
-    val effectiveFade = scrollFade * visibility.coerceIn(0f, 1f)
-    if (ambientColor.alpha <= 0.001f || effectiveFade <= 0.001f) return
-
-    val peakAlpha = (if (isDarkTheme) 0.36f else 0.18f) * effectiveFade
-    val washHeight = minOf(size.height * 0.85f, 760.dp.toPx())
-    val shiftY = -scrollOffsetPx * 0.35f
-    val washBottom = (washHeight + shiftY).coerceAtLeast(1f)
-
-    drawRect(
-        brush =
-            Brush.verticalGradient(
-                0.00f to ambientColor.copy(alpha = peakAlpha * 0.78f),
-                0.38f to ambientColor.copy(alpha = peakAlpha * 0.48f),
-                0.72f to ambientColor.copy(alpha = peakAlpha * 0.14f),
-                1.00f to Color.Transparent,
-                startY = 0f,
-                endY = washBottom,
-            ),
-        size = size.copy(height = washBottom),
-    )
-
-    val haloCenter = Offset(x = size.width * 0.5f, y = topAnchorPx + shiftY)
-    val haloRadius = (maxOf(size.width, washHeight) * 0.78f).coerceAtLeast(1f)
-    drawCircle(
-        brush =
-            Brush.radialGradient(
-                0.00f to ambientColor.copy(alpha = peakAlpha),
-                0.45f to ambientColor.copy(alpha = peakAlpha * 0.36f),
-                1.00f to Color.Transparent,
-                center = haloCenter,
-                radius = haloRadius,
-            ),
-        radius = haloRadius,
-        center = haloCenter,
-    )
-}
 
 /**
  * Full-width edge-to-edge floating application header rendered above `NavigationSuiteScaffold` in a

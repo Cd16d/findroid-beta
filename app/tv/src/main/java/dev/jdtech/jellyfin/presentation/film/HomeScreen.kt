@@ -111,6 +111,8 @@ import org.jellyfin.sdk.model.api.MediaStreamType
  * @param upFocusRequester Optional FocusRequester directed on D-pad up navigation.
  * @param autoFocusContent Whether to automatically request initial focus on content.
  * @param onInitialFocusRequested Callback triggered after initial focus is requested.
+ * @param onAmbientColorChanged Optional callback emitting the active carousel item's BlurHash glow
+ *   color, or [Color.Transparent] when no carousel is shown.
  * @param viewModel HomeViewModel instance managing home screen state.
  */
 @Composable
@@ -127,6 +129,7 @@ fun HomeScreen(
     upFocusRequester: FocusRequester? = null,
     autoFocusContent: Boolean = false,
     onInitialFocusRequested: () -> Unit = {},
+    onAmbientColorChanged: ((Color) -> Unit)? = null,
     viewModel: HomeViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
 ) {
     if (LocalInspectionMode.current || viewModel == null) {
@@ -145,6 +148,7 @@ fun HomeScreen(
             upFocusRequester = upFocusRequester,
             autoFocusContent = autoFocusContent,
             onInitialFocusRequested = onInitialFocusRequested,
+            onAmbientColorChanged = onAmbientColorChanged,
             onLoadShowDetails = null,
             onAction = {},
         )
@@ -166,6 +170,7 @@ fun HomeScreen(
         upFocusRequester = upFocusRequester,
         autoFocusContent = autoFocusContent,
         onInitialFocusRequested = onInitialFocusRequested,
+        onAmbientColorChanged = onAmbientColorChanged,
         onLoadShowDetails = { showId ->
             try {
                 viewModel.getShow(showId)
@@ -174,14 +179,27 @@ fun HomeScreen(
             }
         },
         onAction = { action ->
-            if (action is HomeAction.OnItemClick) {
-                when (val item = action.item) {
-                    is FindroidMovie -> navigateToMovie(item.id)
-                    is FindroidShow -> navigateToShow(item.id)
-                    is FindroidSeason -> navigateToShow(item.seriesId)
-                    is FindroidEpisode -> navigateToPlayer(item.id, BaseItemKind.EPISODE)
-                    else -> Unit
+            when (action) {
+                is HomeAction.OnItemClick -> {
+                    when (val item = action.item) {
+                        is FindroidMovie -> navigateToMovie(item.id)
+                        is FindroidShow -> navigateToShow(item.id)
+                        is FindroidSeason -> navigateToShow(item.seriesId)
+                        is FindroidEpisode -> navigateToPlayer(item.id, BaseItemKind.EPISODE)
+                        else -> Unit
+                    }
                 }
+                is HomeAction.OnPlayClick -> {
+                    val itemKind =
+                        when (action.item) {
+                            is FindroidShow -> BaseItemKind.SERIES
+                            is FindroidEpisode -> BaseItemKind.EPISODE
+                            is FindroidSeason -> BaseItemKind.SEASON
+                            else -> BaseItemKind.MOVIE
+                        }
+                    navigateToPlayer(action.item.id, itemKind)
+                }
+                else -> Unit
             }
             viewModel.onAction(action)
         },
@@ -201,6 +219,7 @@ private fun HomeScreenLayout(
     upFocusRequester: FocusRequester? = null,
     autoFocusContent: Boolean = false,
     onInitialFocusRequested: () -> Unit = {},
+    onAmbientColorChanged: ((Color) -> Unit)? = null,
     onLoadShowDetails: (suspend (UUID) -> FindroidShow?)? = null,
     onAction: (HomeAction) -> Unit,
 ) {
@@ -225,6 +244,12 @@ private fun HomeScreenLayout(
     var showDetails by remember { mutableStateOf<FindroidShow?>(null) }
 
     val isCarouselActive = carouselItems.isNotEmpty() && focusedRowIndex < 0
+
+    LaunchedEffect(carouselItems.isEmpty()) {
+        if (carouselItems.isEmpty()) {
+            onAmbientColorChanged?.invoke(Color.Transparent)
+        }
+    }
 
     LaunchedEffect(focusedItem, focusedView) {
         if (focusedItem == null && focusedView == null) {
@@ -378,6 +403,7 @@ private fun HomeScreenLayout(
             ) {
                 HomeCarousel(
                     items = carouselItems,
+                    onPlay = { item -> onAction(HomeAction.OnPlayClick(item)) },
                     onDetails = { item ->
                         when (item) {
                             is FindroidMovie -> navigateToMovie(item.id)
@@ -387,6 +413,7 @@ private fun HomeScreenLayout(
                             else -> Unit
                         }
                     },
+                    onFavorite = { item -> onAction(HomeAction.OnFavoriteClick(item)) },
                     isActive = isCarouselActive,
                     showLogo = state.showLogos,
                     playFocusRequester = effectiveCarouselPlayRequester,
@@ -399,6 +426,7 @@ private fun HomeScreenLayout(
                             focusedView = null
                         }
                     },
+                    onAmbientColorChanged = onAmbientColorChanged,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

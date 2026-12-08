@@ -84,6 +84,7 @@
     <string name="error_preparing_player_items">Error preparing player items.</string>
     <string name="view_details">View details</string>
     <string name="info_action">Info</string>
+    <string name="more_info_action">More info</string>
     <string name="season_episodes">Season episodes</string>
     <string name="go_to_season">Go to season %1$d</string>
     <string name="go_to_series">Series details</string>

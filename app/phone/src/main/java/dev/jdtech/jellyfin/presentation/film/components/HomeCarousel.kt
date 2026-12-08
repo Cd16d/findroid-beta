@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import dev.jdtech.jellyfin.core.presentation.components.HeroCardShape
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovies
 import dev.jdtech.jellyfin.film.presentation.home.HomeAction
@@ -97,12 +99,12 @@ fun HomeCarousel(
     val centerBase = if (isLooping) (virtualCount / 2) - ((virtualCount / 2) % items.size) else 0
 
     var savedItemIndex by rememberSaveable { mutableIntStateOf(0) }
-    val lastItemIds = remember { mutableListOf<UUID>().apply { addAll(itemIds) } }
+    val itemIdsKey = remember(itemIds) { itemIds.joinToString(",") }
+    var savedItemIdsKey by rememberSaveable { mutableStateOf(itemIdsKey) }
     var resetNonce by remember { mutableIntStateOf(0) }
-    LaunchedEffect(itemIds) {
-        if (lastItemIds != itemIds) {
-            lastItemIds.clear()
-            lastItemIds.addAll(itemIds)
+    LaunchedEffect(itemIdsKey) {
+        if (savedItemIdsKey != itemIdsKey) {
+            savedItemIdsKey = itemIdsKey
             savedItemIndex = 0
             resetNonce++
         }
@@ -158,12 +160,28 @@ fun HomeCarousel(
             label = "carouselAutoScrollRingAlpha",
         )
 
+    // Re-center silently when idle near the virtual boundaries so swiping stays endless.
+    LaunchedEffect(
+        pagerState.isScrollInProgress,
+        pagerState.currentPage,
+        virtualCount,
+        items.size,
+    ) {
+        if (isLooping && !pagerState.isScrollInProgress) {
+            val margin = items.size * 2
+            if (pagerState.currentPage < margin || pagerState.currentPage > virtualCount - margin) {
+                pagerState.scrollToPage(centerBase + pagerState.currentPage.floorMod(items.size))
+            }
+        }
+    }
+
     LaunchedEffect(
         isLooping,
         isDragged,
         pagerState.settledPage,
         virtualCount,
         centerBase,
+        resetNonce,
     ) {
         if (!isLooping || isDragged) {
             return@LaunchedEffect
@@ -192,21 +210,6 @@ fun HomeCarousel(
         )
     }
 
-    // Re-center silently when idle near the virtual boundaries so swiping stays endless.
-    LaunchedEffect(
-        pagerState.isScrollInProgress,
-        pagerState.currentPage,
-        virtualCount,
-        items.size,
-    ) {
-        if (isLooping && !pagerState.isScrollInProgress) {
-            val margin = items.size * 2
-            if (pagerState.currentPage < margin || pagerState.currentPage > virtualCount - margin) {
-                pagerState.scrollToPage(centerBase + pagerState.currentPage.floorMod(items.size))
-            }
-        }
-    }
-
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val startPadding = itemsPadding.calculateStartPadding(layoutDirection)
         val endPadding = itemsPadding.calculateEndPadding(layoutDirection)
@@ -218,8 +221,10 @@ fun HomeCarousel(
 
         if (useDualHeroCarousel) {
             val itemSpacing = MaterialTheme.spacings.medium
-            val rightCardWidth = (availableWidth * 0.30f).coerceIn(240.dp, 310.dp)
-            val heroWidth = (availableWidth - itemSpacing - rightCardWidth).coerceAtLeast(460.dp)
+            val maxRightCardWidth = (availableWidth - itemSpacing - 430.dp).coerceAtLeast(240.dp)
+            val rightCardWidth =
+                (availableWidth * 0.35f).coerceIn(276.dp, 365.dp).coerceAtMost(maxRightCardWidth)
+            val heroWidth = (availableWidth - itemSpacing - rightCardWidth).coerceAtLeast(430.dp)
             val heroWidthPx = with(density) { heroWidth.toPx() }
             val rightWidthPx = with(density) { rightCardWidth.toPx() }
 

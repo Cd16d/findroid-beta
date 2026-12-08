@@ -73,6 +73,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.film.presentation.home.HomeAction
 import dev.jdtech.jellyfin.film.presentation.home.HomeViewModel
 import dev.jdtech.jellyfin.film.presentation.search.SearchAction
@@ -108,7 +109,6 @@ import dev.jdtech.jellyfin.presentation.components.AppChromeState
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
 import dev.jdtech.jellyfin.presentation.components.LocalAppChromeState
 import dev.jdtech.jellyfin.presentation.components.UnifiedAppHeader
-import dev.jdtech.jellyfin.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.presentation.download.DownloadsScreen
 import dev.jdtech.jellyfin.presentation.download.ShowDownloadsScreen
 import dev.jdtech.jellyfin.presentation.film.CollectionScreen

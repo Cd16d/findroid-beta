@@ -2,6 +2,8 @@ package dev.jdtech.jellyfin.presentation.main
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -28,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,6 +62,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyUser
 import dev.jdtech.jellyfin.models.CollectionType
@@ -217,7 +222,40 @@ private fun MainScreenLayout(
             label = "contentPaddingTop",
         )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    var homeAmbientColor by remember { mutableStateOf(Color.Transparent) }
+    val showHomeAmbient = activeTabIndex == 0 && !isHomeScrolled && homeAmbientColor.alpha > 0.001f
+    val homeAmbientVisibility by
+        animateFloatAsState(
+            targetValue = if (showHomeAmbient) 1f else 0f,
+            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+            label = "tvHomeAmbientVisibility",
+        )
+    val animatedAmbientColor by
+        animateColorAsState(
+            targetValue =
+                if (homeAmbientColor.alpha > 0.001f) homeAmbientColor else Color.Transparent,
+            animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+            label = "tvHomeAmbientColor",
+        )
+    val density = LocalDensity.current
+    val topAnchorPx = with(density) { 240.dp.toPx() }
+    val tvBackgroundColor = MaterialTheme.colorScheme.background
+
+    Box(
+        modifier =
+            Modifier.fillMaxSize().drawBehind {
+                if (homeAmbientVisibility > 0.001f) {
+                    drawRect(color = tvBackgroundColor.copy(alpha = homeAmbientVisibility))
+                    drawHomeAmbientGlow(
+                        ambientColor = animatedAmbientColor,
+                        scrollOffsetPx = 0f,
+                        topAnchorPx = topAnchorPx,
+                        isDarkTheme = true,
+                        visibility = homeAmbientVisibility,
+                    )
+                }
+            },
+    ) {
         Box(modifier = Modifier.fillMaxSize().padding(top = contentPaddingTop)) {
             when (activeTabIndex) {
                 1 -> {
@@ -240,6 +278,7 @@ private fun MainScreenLayout(
                         upFocusRequester = homeTabFocusRequester,
                         autoFocusContent = !hasRequestedAppInitialFocus,
                         onInitialFocusRequested = { hasRequestedAppInitialFocus = true },
+                        onAmbientColorChanged = { homeAmbientColor = it },
                     )
                 }
             }
@@ -258,8 +297,12 @@ private fun MainScreenLayout(
                         Brush.verticalGradient(
                             colors =
                                 listOf(
-                                    Color.Black.copy(alpha = 0.85f),
-                                    Color.Black.copy(alpha = 0.4f),
+                                    Color.Black.copy(
+                                        alpha = 0.85f * (1f - homeAmbientVisibility),
+                                    ),
+                                    Color.Black.copy(
+                                        alpha = 0.4f * (1f - homeAmbientVisibility),
+                                    ),
                                     Color.Transparent,
                                 ),
                         ),
