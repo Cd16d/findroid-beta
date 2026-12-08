@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,9 +24,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -47,6 +49,7 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.utils.toHeroCardColors
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
@@ -111,10 +114,13 @@ fun HomeCarousel(
     }
 
     val pagerState =
-        rememberPagerState(
-            initialPage = centerBase + savedItemIndex.coerceIn(0, items.lastIndex),
-            pageCount = { virtualCount },
-        )
+        remember(virtualCount) {
+            PagerState(
+                currentPage = centerBase + savedItemIndex.coerceIn(0, items.lastIndex),
+                currentPageOffsetFraction = 0f,
+                pageCount = { virtualCount },
+            )
+        }
 
     val activeRealIndex = pagerState.currentPage.floorMod(items.size)
     LaunchedEffect(activeRealIndex, itemIds) { savedItemIndex = activeRealIndex }
@@ -160,19 +166,37 @@ fun HomeCarousel(
             label = "carouselAutoScrollRingAlpha",
         )
 
-    // Re-center silently when idle near the virtual boundaries so swiping stays endless.
-    LaunchedEffect(
-        pagerState.isScrollInProgress,
-        pagerState.currentPage,
-        virtualCount,
-        items.size,
-    ) {
-        if (isLooping && !pagerState.isScrollInProgress) {
-            val margin = items.size * 2
-            if (pagerState.currentPage < margin || pagerState.currentPage > virtualCount - margin) {
-                pagerState.scrollToPage(centerBase + pagerState.currentPage.floorMod(items.size))
+    // Snap any interrupted mid-transition offset or stale layout position when idle without
+    // keying on isScrollInProgress so scrollToPage does not cancel its own LaunchedEffect.
+    val isDraggedState = rememberUpdatedState(isDragged)
+    LaunchedEffect(pagerState, isLooping, virtualCount, centerBase, items.size) {
+        // Wait one frame after composition/reactivation so HorizontalPager is attached and
+        // forceRemeasure() executes against the active LayoutNode.
+        withFrameNanos {}
+        snapshotFlow {
+            val idle = !pagerState.isScrollInProgress && !isDraggedState.value
+            if (!idle) {
+                null
+            } else {
+                val page = pagerState.currentPage
+                val offsetFraction = pagerState.currentPageOffsetFraction
+                val laidOutOffset =
+                    pagerState.layoutInfo.visiblePagesInfo.firstOrNull { it.index == page }?.offset
+                        ?: 0
+                val margin = items.size * 2
+                when {
+                    isLooping && (page < margin || page > virtualCount - margin) ->
+                        centerBase + page.floorMod(items.size)
+                    abs(offsetFraction) > 0.001f || laidOutOffset != 0 -> page
+                    else -> null
+                }
             }
         }
+            .collect { targetPage ->
+                if (targetPage != null) {
+                    pagerState.scrollToPage(targetPage)
+                }
+            }
     }
 
     LaunchedEffect(
