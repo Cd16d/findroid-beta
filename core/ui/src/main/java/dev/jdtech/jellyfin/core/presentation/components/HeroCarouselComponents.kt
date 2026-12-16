@@ -6,8 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -151,7 +152,7 @@ fun HeroRatingBadgesRow(
             HeroRatingBadge(
                 iconRes = if (imdbId != null) CoreR.drawable.ic_imdb else CoreR.drawable.ic_star,
                 iconTint = if (imdbId != null) Color.Unspecified else GoldStar,
-                iconSize = if (imdbId != null) 18.dp else 15.dp,
+                iconSize = if (imdbId != null) 13.dp else 15.dp,
                 label = stringResource(CoreR.string.rating_imdb_format, communityRating),
                 contentDescription = imdbDescription,
                 onClick =
@@ -218,13 +219,14 @@ private fun HeroRatingBadge(
             Image(
                 painter = painterResource(iconRes),
                 contentDescription = null,
+                contentScale = ContentScale.Fit,
                 colorFilter =
                     if (iconTint != Color.Unspecified) {
                         ColorFilter.tint(iconTint)
                     } else {
                         null
                     },
-                modifier = Modifier.size(iconSize),
+                modifier = Modifier.height(iconSize),
             )
             Text(
                 text = label,

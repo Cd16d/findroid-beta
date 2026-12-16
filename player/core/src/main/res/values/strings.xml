@@ -271,4 +271,8 @@
     <string name="external_subtitle_default_name">External Subtitle</string>
     <string name="playback_speed_multiplier_format">%1$s×</string>
     <string name="sleep_timer_placeholder">--:--</string>
+    <string name="provider_imdb">IMDb</string>
+    <string name="provider_tmdb">TMDb</string>
+    <string name="provider_tvdb">TheTVDB</string>
+    <string name="provider_rotten_tomatoes">Rotten Tomatoes</string>
 </resources>

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
@@ -386,9 +388,11 @@ private fun PlayerItemInfoLayout(
                         // IMDb
                         val imdbId = providerIds["Imdb"]
                         if (!imdbId.isNullOrBlank()) {
-                            PlayerRatingPill(
+                            PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_imdb,
-                                label = "IMDb",
+                                contentDescription =
+                                    stringResource(id = PlayerR.string.provider_imdb),
+                                iconHeight = 16.dp,
                                 onClick = { onOpenUrl("https://www.imdb.com/title/$imdbId/") },
                             )
                         }
@@ -397,9 +401,11 @@ private fun PlayerItemInfoLayout(
                         val tmdbId = providerIds["Tmdb"]
                         if (!tmdbId.isNullOrBlank()) {
                             val type = if (isSeries) "tv" else "movie"
-                            PlayerRatingPill(
+                            PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_tmdb,
-                                label = "TMDb",
+                                contentDescription =
+                                    stringResource(id = PlayerR.string.provider_tmdb),
+                                iconHeight = 16.dp,
                                 onClick = { onOpenUrl("https://www.themoviedb.org/$type/$tmdbId") },
                             )
                         }
@@ -408,9 +414,11 @@ private fun PlayerItemInfoLayout(
                         val tvdbId = providerIds["Tvdb"]
                         if (!tvdbId.isNullOrBlank()) {
                             val type = if (isSeries) "series" else "movie"
-                            PlayerRatingPill(
+                            PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_tvdb,
-                                label = "TheTVDB",
+                                contentDescription =
+                                    stringResource(id = PlayerR.string.provider_tvdb),
+                                iconHeight = 18.dp,
                                 onClick = {
                                     onOpenUrl("https://thetvdb.com/dereferrer/$type/$tvdbId")
                                 },
@@ -423,9 +431,11 @@ private fun PlayerItemInfoLayout(
                             val url =
                                 if (rtId.startsWith("http")) rtId
                                 else "https://www.rottentomatoes.com/$rtId"
-                            PlayerRatingPill(
+                            PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_rotten_tomatoes_neutral,
-                                label = "Rotten Tomatoes",
+                                contentDescription =
+                                    stringResource(id = PlayerR.string.provider_rotten_tomatoes),
+                                iconHeight = 18.dp,
                                 onClick = { onOpenUrl(url) },
                             )
                         }
@@ -498,10 +508,7 @@ private fun PlayerItemInfoLayout(
     }
 }
 
-/**
- * Clickable rating or provider pill with reviewer/platform branding icon, formatted score or label,
- * and optional external link indicator.
- */
+/** Clickable rating pill with reviewer/platform branding icon and formatted score. */
 @Composable
 private fun PlayerRatingPill(
     iconRes: Int,
@@ -535,14 +542,36 @@ private fun PlayerRatingPill(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (onClick != null) {
-                Icon(
-                    painter = painterResource(id = CoreR.drawable.ic_external_link),
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
-            }
+        }
+    }
+}
+
+/** Icon-only clickable provider pill displaying solely the provider's logo. */
+@Composable
+private fun PlayerProviderIconPill(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconHeight: Dp = 18.dp,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(id = iconRes),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.height(iconHeight),
+            )
         }
     }
 }
@@ -834,9 +863,11 @@ private fun PlayerPersonDetailContent(
                             val url =
                                 if (imdbId.startsWith("http")) imdbId
                                 else "https://www.imdb.com/name/$imdbId/"
-                            PlayerRatingPill(
+                            PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_imdb,
-                                label = "IMDb",
+                                contentDescription =
+                                    stringResource(id = PlayerR.string.provider_imdb),
+                                iconHeight = 16.dp,
                                 onClick = { onOpenUrl(url) },
                             )
                         }
@@ -846,9 +877,11 @@ private fun PlayerPersonDetailContent(
                             val url =
                                 if (tmdbId.startsWith("http")) tmdbId
                                 else "https://www.themoviedb.org/person/$tmdbId"
-                            PlayerRatingPill(
+                            PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_tmdb,
-                                label = "TMDb",
+                                contentDescription =
+                                    stringResource(id = PlayerR.string.provider_tmdb),
+                                iconHeight = 16.dp,
                                 onClick = { onOpenUrl(url) },
                             )
                         }
@@ -858,9 +891,11 @@ private fun PlayerPersonDetailContent(
                             val url =
                                 if (tvdbId.startsWith("http")) tvdbId
                                 else "https://thetvdb.com/people/$tvdbId"
-                            PlayerRatingPill(
+                            PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_tvdb,
-                                label = "TheTVDB",
+                                contentDescription =
+                                    stringResource(id = PlayerR.string.provider_tvdb),
+                                iconHeight = 18.dp,
                                 onClick = { onOpenUrl(url) },
                             )
                         }
@@ -1290,19 +1325,28 @@ private fun PlayerRatingPillsRowPreview() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PlayerRatingPill(
+                    PlayerProviderIconPill(
                         iconRes = CoreR.drawable.ic_imdb,
-                        label = "IMDb",
+                        contentDescription = "IMDb",
+                        iconHeight = 16.dp,
                         onClick = {},
                     )
-                    PlayerRatingPill(
+                    PlayerProviderIconPill(
                         iconRes = CoreR.drawable.ic_tmdb,
-                        label = "TMDb",
+                        contentDescription = "TMDb",
+                        iconHeight = 16.dp,
                         onClick = {},
                     )
-                    PlayerRatingPill(
+                    PlayerProviderIconPill(
                         iconRes = CoreR.drawable.ic_tvdb,
-                        label = "TheTVDB",
+                        contentDescription = "TheTVDB",
+                        iconHeight = 18.dp,
+                        onClick = {},
+                    )
+                    PlayerProviderIconPill(
+                        iconRes = CoreR.drawable.ic_rotten_tomatoes_neutral,
+                        contentDescription = "Rotten Tomatoes",
+                        iconHeight = 18.dp,
                         onClick = {},
                     )
                 }
