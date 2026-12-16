@@ -13,10 +13,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -96,11 +101,14 @@ import dev.jdtech.jellyfin.navigation.setupEntries
 import dev.jdtech.jellyfin.navigation.truncateTo
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import dev.jdtech.jellyfin.player.core.presentation.remote.RemoteControlViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorDisconnected
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorPlaying
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isIndicatorReconnecting
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.resolveDefaultSyncPlayGroupName
+import dev.jdtech.jellyfin.player.core.remote.RemoteNavigationEvent
+import dev.jdtech.jellyfin.player.core.remote.RemoteUiEvent
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.presentation.account.AccountManagementScreen
 import dev.jdtech.jellyfin.presentation.account.security.AccountUnlockOverlay
@@ -407,6 +415,7 @@ private fun MainNavigation(
     val homeViewModel: HomeViewModel = hiltViewModel(viewModelStoreOwner)
     val searchViewModel: SearchViewModel = hiltViewModel(viewModelStoreOwner)
     val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
+    val remoteControlViewModel: RemoteControlViewModel = hiltViewModel(viewModelStoreOwner)
     val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
     val homeState by homeViewModel.state.collectAsStateWithLifecycle()
     val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
@@ -422,6 +431,7 @@ private fun MainNavigation(
     var showSyncPlaySheet by remember { mutableStateOf(false) }
     var showHomeErrorDialog by rememberSaveable { mutableStateOf(false) }
     var showServerSelectionBottomSheet by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
     val showServerSelectionSheetState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -456,6 +466,67 @@ private fun MainNavigation(
                         intent.putExtra("startFromBeginning", true)
                         intent.putExtra("startPositionMs", event.startPositionMs)
                         context.startActivity(intent)
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(remoteControlViewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                remoteControlViewModel.navigationEvents.collect { event ->
+                    when (event) {
+                        is RemoteNavigationEvent.LaunchPlayer -> {
+                            val intent =
+                                Intent(context, PlayerActivity::class.java).apply {
+                                    putExtra("itemId", event.itemId.toString())
+                                    putExtra("itemKind", "")
+                                    putExtra("startFromBeginning", event.startPositionMs == 0L)
+                                    event.startPositionMs?.let { putExtra("startPositionMs", it) }
+                                    event.mediaSourceId
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let {
+                                            putExtra("mediaSourceId", it)
+                                        }
+                                    event.audioStreamIndex?.let { putExtra("audioStreamIndex", it) }
+                                    event.subtitleStreamIndex?.let {
+                                        putExtra("subtitleStreamIndex", it)
+                                    }
+                                }
+                            context.startActivity(intent)
+                        }
+                        is RemoteNavigationEvent.TvNavigation -> Unit
+                    }
+                }
+            }
+            launch {
+                remoteControlViewModel.uiEvents.collect { event ->
+                    when (event) {
+                        is RemoteUiEvent.DisplayMessage -> {
+                            val formatted =
+                                if (!event.header.isNullOrBlank() && event.text.isNotBlank()) {
+                                    context.getString(
+                                        CoreR.string.remote_message_with_header,
+                                        event.header,
+                                        event.text,
+                                    )
+                                } else {
+                                    event.text.ifBlank { event.header.orEmpty() }
+                                }
+                            if (formatted.isNotBlank()) {
+                                val duration =
+                                    if ((event.timeoutMs ?: 0L) > 3500L) SnackbarDuration.Long
+                                    else SnackbarDuration.Short
+                                launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        message = formatted,
+                                        duration = duration,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -758,6 +829,7 @@ private fun MainNavigation(
                             isNavRail = isNavRail,
                             showStandaloneRailLogo = showStandaloneRailLogo,
                             railWidthDp = railWidthDp,
+                            handleEndInsets = !isTabletExpandedPlayerOpen,
                             centerContent =
                                 if (currentRoute == SearchRoute && isTabletExpanded) {
                                     appChromeState.searchCenterContent
@@ -772,6 +844,24 @@ private fun MainNavigation(
                                 },
                         )
                     }
+
+                    val castBottomPadding = LocalCastPlayerHeight.current
+                    val bottomClearance =
+                        maxOf(
+                            castBottomPadding,
+                            if (!isNavRail && showNavSuite) 80.dp else 16.dp,
+                        )
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier =
+                            Modifier.align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(
+                                    start = if (isNavRail) railWidthDp else 16.dp,
+                                    end = 16.dp,
+                                    bottom = bottomClearance,
+                                ),
+                    )
                 }
             }
         }

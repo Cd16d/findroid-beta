@@ -34,6 +34,7 @@ import org.jellyfin.sdk.api.client.util.ApiSerializer
 import org.jellyfin.sdk.api.client.util.AuthorizationHeaderBuilder
 import org.jellyfin.sdk.model.api.ForceKeepAliveMessage
 import org.jellyfin.sdk.model.api.InboundKeepAliveMessage
+import org.jellyfin.sdk.model.api.InboundWebSocketMessage
 import org.jellyfin.sdk.model.api.OutboundKeepAliveMessage
 import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
 import timber.log.Timber
@@ -195,6 +196,14 @@ class JellyfinWebSocket(
             Timber.d("JellyfinWebSocket immediate keepalive send returned false")
             reconnectIfDesired("keepalive_send_failed")
         }
+    }
+
+    /** Sends an outbound message over the active WebSocket if currently connected. */
+    fun send(message: InboundWebSocketMessage): Boolean {
+        if (_state.value !is JellyfinWebSocketState.Connected) return false
+        val ws = activeWebSocket ?: return false
+        val payload = ApiSerializer.encodeSocketMessage(message)
+        return ws.send(payload)
     }
 
     private fun closeActiveSocketLocked() {

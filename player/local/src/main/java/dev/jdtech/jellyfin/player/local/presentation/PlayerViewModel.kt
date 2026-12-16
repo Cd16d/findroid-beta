@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.player.local.presentation
 
 import android.app.Application
 import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Looper
 import android.provider.OpenableColumns
@@ -74,6 +75,8 @@ import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils.getSkipButtonTe
 import dev.jdtech.jellyfin.player.core.domain.utils.StreamUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
 import dev.jdtech.jellyfin.player.core.domain.utils.fetchTrickplay
+import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
+import dev.jdtech.jellyfin.player.core.remote.RemotePlaybackTarget
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNotification
@@ -92,6 +95,7 @@ import dev.jdtech.jellyfin.settings.domain.Constants.PlayerBackend
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMediaSegmentsAutoSkip
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMpvAo
 import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
+import dev.jdtech.jellyfin.utils.NetworkConnectivity
 import dev.jdtech.jellyfin.utils.getTranslatablePartName
 import java.io.File
 import java.io.IOException
@@ -99,6 +103,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -126,7 +131,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.PlayCommand
 import org.jellyfin.sdk.model.api.PlayMethod
+import org.jellyfin.sdk.model.api.PlaystateCommand
 import timber.log.Timber
 
 data class PlayerCollectionSection(
@@ -163,6 +170,8 @@ constructor(
     private val savedStateHandle: SavedStateHandle,
     private val syncPlayManager: SyncPlayManager,
     private val syncPlayTimeSync: SyncPlayTimeSync,
+    private val networkConnectivity: NetworkConnectivity,
+    private val jellyfinRemoteReceiver: JellyfinRemoteReceiver,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel(), Player.Listener {
     val player: Player
@@ -289,6 +298,7 @@ constructor(
     private var suppressSameItemTransitionForMediaId: String? = null
     private var endedReportedForMediaId: String? = null
     private var hasAttemptedDefaultSubtitleSelection = false
+    private var pendingInitialSubtitleStreamIndex: Int? = null
 
     private fun updateItemDuration() {
         val durationMs = player.duration
@@ -660,12 +670,22 @@ constructor(
     val isMpv: Boolean
         get() = player is MPVPlayer
 
+    private fun activeQualityPreference() =
+        if (networkConnectivity.isMobileNetwork()) {
+            appPreferences.playerDefaultQualityMobile
+        } else {
+            appPreferences.playerDefaultQuality
+        }
+
     fun initializePlayer(
         itemId: UUID,
         itemKind: String,
         startFromBeginning: Boolean,
         initialPositionOverrideMs: Long? = null,
         autoPlay: Boolean = true,
+        initialMediaSourceId: String? = null,
+        initialAudioStreamIndex: Int? = null,
+        initialSubtitleStreamIndex: Int? = null,
     ) {
         val syncStateBeforeInit = syncPlayManager.state.value
         val activeSyncMedia = syncStateBeforeInit.activeGroupMedia
@@ -692,14 +712,15 @@ constructor(
         loadMetadataJob?.cancel()
         loadCollectionsJob?.cancel()
         infoNavigationJob?.cancel()
-        currentMediaSourceId = null
+        currentMediaSourceId = initialMediaSourceId
         currentSource = null
         currentSourceItemId = null
         currentPlayingMediaId = null
         suppressSameItemTransitionForMediaId = null
         endedReportedForMediaId = null
-        selectedAudioStreamIndex = null
         hasAttemptedDefaultSubtitleSelection = false
+        selectedAudioStreamIndex = initialAudioStreamIndex
+        pendingInitialSubtitleStreamIndex = initialSubtitleStreamIndex
         pendingExternalSubtitleId = null
         pendingExternalSubtitleFileName = null
         externalSubtitleCacheFiles.forEach { runCatching { it.delete() } }
@@ -731,50 +752,9 @@ constructor(
         }
 
         val rememberedQuality =
-            if (appPreferences.getValue(appPreferences.playerRememberQuality)) {
-                val savedKey = appPreferences.getValue(appPreferences.playerDefaultQuality)
-                when {
-                    savedKey.equals("original", ignoreCase = true) -> VideoQualityOption.ORIGINAL
-                    savedKey.equals("auto", ignoreCase = true) -> VideoQualityOption.AUTO
-                    savedKey.contains("_") -> {
-                        val parts = savedKey.split("_")
-                        val resName = parts.getOrNull(0) ?: "1080p"
-                        val bps = parts.getOrNull(1)?.toIntOrNull() ?: 15_000_000
-                        VideoQualityOption.createFixedOption(resName, bps)
-                    }
-
-                    else -> {
-                        val tier =
-                            VideoQualityOption.RESOLUTION_TIERS.firstOrNull { (name) ->
-                                name.equals(savedKey, ignoreCase = true)
-                            }
-                        if (tier != null) {
-                            val (tierName, _, _, _, defaultBitrateBps) = tier
-                            VideoQualityOption.createFixedOption(tierName, defaultBitrateBps)
-                        } else {
-                            VideoQualityOption.ORIGINAL
-                        }
-                    }
-                }
-            } else {
-                val defaultKey = appPreferences.getValue(appPreferences.playerDefaultQuality)
-                when {
-                    defaultKey.equals("auto", ignoreCase = true) -> VideoQualityOption.AUTO
-                    defaultKey.equals("original", ignoreCase = true) -> VideoQualityOption.ORIGINAL
-                    else -> {
-                        val tier =
-                            VideoQualityOption.RESOLUTION_TIERS.firstOrNull { (name) ->
-                                name.equals(defaultKey, ignoreCase = true)
-                            }
-                        if (tier != null) {
-                            val (tierName, _, _, _, defaultBitrateBps) = tier
-                            VideoQualityOption.createFixedOption(tierName, defaultBitrateBps)
-                        } else {
-                            VideoQualityOption.ORIGINAL
-                        }
-                    }
-                }
-            }
+            VideoQualityOption.fromPreferenceKey(
+                appPreferences.getValue(activeQualityPreference()),
+            )
         _uiState.update { it.copy(selectedQuality = rememberedQuality) }
 
         queueRunwayJob?.cancel()
@@ -805,22 +785,6 @@ constructor(
                     if (maxTranscodeBitrateBps > 0) minOf(speedBps, maxTranscodeBitrateBps)
                     else speedBps
 
-                val requestedBitrate: Int? =
-                    when {
-                        selectedOption.isOriginal -> null
-                        selectedOption.isAuto -> effectiveSpeedBps
-                        selectedOption.isFixed -> selectedOption.bitrateBps
-                        else -> null
-                    }
-
-                val effectiveBitrate =
-                    StreamUtils.computeEffectiveBitrate(
-                        settingMaxBitrateKbps = maxTranscodeBitrateKbps,
-                        requestedBitrate = requestedBitrate,
-                        isOriginal = selectedOption.isOriginal,
-                        isAuto = selectedOption.isAuto,
-                    )
-
                 val isExternalAudio =
                     selectedAudioStreamIndex?.let { idx ->
                         currentSource?.mediaStreams?.firstOrNull { it.index == idx }?.isExternal ==
@@ -830,9 +794,19 @@ constructor(
                 val enableDirectPlay =
                     (selectedOption.isOriginal || selectedOption.isAuto) && !isExternalAudio
 
+                val bitrates =
+                    StreamUtils.computePlaybackBitrates(
+                        selectedQuality = selectedOption,
+                        settingMaxBitrateKbps = maxTranscodeBitrateKbps,
+                        measuredSpeedBps = autoMeasuredBitrate,
+                    )
+                val requestMaxStreamingBitrate =
+                    if (enableDirectPlay) null else bitrates.maxStreamingBitrate
+
                 val deviceProfile =
                     DeviceCodecCapabilities.createDeviceProfile(
-                        maxBitrate = effectiveBitrate ?: 120_000_000,
+                        maxBitrate = bitrates.maxStreamingBitrate,
+                        maxStaticBitrate = bitrates.maxStaticBitrate,
                         maxWidth = selectedOption.maxWidth,
                         maxHeight = selectedOption.maxHeight,
                     )
@@ -868,7 +842,7 @@ constructor(
                             itemKind = resolvedKind,
                             mediaSourceIndex = null,
                             startFromBeginning = startFromBeginning,
-                            maxStreamingBitrate = effectiveBitrate,
+                            maxStreamingBitrate = requestMaxStreamingBitrate,
                             deviceProfile = deviceProfile,
                             enableDirectPlay = enableDirectPlay,
                         )
@@ -886,7 +860,9 @@ constructor(
                     return@launch
                 }
                 val startItem = window.currentItem
-                currentMediaSourceId = startItem.mediaSourceId
+                if (currentMediaSourceId.isNullOrBlank()) {
+                    currentMediaSourceId = startItem.mediaSourceId
+                }
 
                 if (syncPlayManager.state.value.isActive) {
                     syncPlayTimeSync.awaitInitialCalibration(timeoutMs = 2_500L)
@@ -920,7 +896,7 @@ constructor(
                         repository.getMediaSources(
                             itemId = effectiveItemId,
                             includePath = true,
-                            maxStreamingBitrate = effectiveBitrate,
+                            maxStreamingBitrate = requestMaxStreamingBitrate,
                             audioStreamIndex = selectedAudioStreamIndex,
                             mediaSourceId = currentMediaSourceId ?: currentSource?.id,
                             deviceProfile = deviceProfile,
@@ -1167,22 +1143,6 @@ constructor(
                             emptyList()
                         }
                     val selectedOption = _uiState.value.selectedQuality
-                    val optionBitrate = selectedOption.bitrateBps
-                    val requestedBitrate: Int? =
-                        when {
-                            selectedOption.isOriginal -> null
-                            selectedOption.isAuto -> sessionMeasuredSpeedBps ?: 15_000_000
-                            (optionBitrate != null) && (optionBitrate > 0) -> optionBitrate
-                            else -> null
-                        }
-                    val effectiveBitrate =
-                        StreamUtils.computeEffectiveBitrate(
-                            settingMaxBitrateKbps =
-                                appPreferences.getValue(appPreferences.castMaxBitrateKbps),
-                            requestedBitrate = requestedBitrate,
-                            isOriginal = selectedOption.isOriginal,
-                            isAuto = selectedOption.isAuto,
-                        )
                     val itemSource = currentSource?.takeIf { currentSourceItemId == itemId }
                     val isExternalAudio =
                         selectedAudioStreamIndex?.let { idx ->
@@ -1191,12 +1151,22 @@ constructor(
                         } ?: false
                     val enableDirectPlay =
                         (selectedOption.isOriginal || selectedOption.isAuto) && !isExternalAudio
+                    val bitrates =
+                        StreamUtils.computePlaybackBitrates(
+                            selectedQuality = selectedOption,
+                            settingMaxBitrateKbps =
+                                appPreferences.getValue(appPreferences.castMaxBitrateKbps),
+                            measuredSpeedBps = sessionMeasuredSpeedBps,
+                        )
+                    val requestMaxStreamingBitrate =
+                        if (enableDirectPlay) null else bitrates.maxStreamingBitrate
                     val activeSource =
                         itemSource
                             ?: run {
                                 val deviceProfile =
                                     DeviceCodecCapabilities.createDeviceProfile(
-                                        maxBitrate = effectiveBitrate ?: 120_000_000,
+                                        maxBitrate = bitrates.maxStreamingBitrate,
+                                        maxStaticBitrate = bitrates.maxStaticBitrate,
                                         maxWidth = selectedOption.maxWidth,
                                         maxHeight = selectedOption.maxHeight,
                                     )
@@ -1205,7 +1175,7 @@ constructor(
                                         repository.getMediaSources(
                                             itemId = itemId,
                                             includePath = true,
-                                            maxStreamingBitrate = effectiveBitrate,
+                                            maxStreamingBitrate = requestMaxStreamingBitrate,
                                             audioStreamIndex = selectedAudioStreamIndex,
                                             mediaSourceId = currentMediaSourceId,
                                             deviceProfile = deviceProfile,
@@ -1811,9 +1781,16 @@ constructor(
     }
 
     private fun autoSelectDefaultSubtitleIfNeeded(tracks: Tracks) {
-        if (hasAttemptedDefaultSubtitleSelection) return
-
         val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        val pendingSubtitleIndex = pendingInitialSubtitleStreamIndex
+        if (pendingSubtitleIndex != null && (textGroups.isNotEmpty() || pendingSubtitleIndex < 0)) {
+            pendingInitialSubtitleStreamIndex = null
+            hasAttemptedDefaultSubtitleSelection = true
+            applySubtitleStreamIndex(pendingSubtitleIndex)
+            return
+        }
+
+        if (hasAttemptedDefaultSubtitleSelection) return
         if (textGroups.isEmpty()) return
 
         if (textGroups.any { it.isSelected }) {
@@ -1886,16 +1863,10 @@ constructor(
 
                 // Save quality preference if "remember quality" is enabled
                 if (appPreferences.getValue(appPreferences.playerRememberQuality)) {
-                    val prefKey =
-                        when {
-                            selectedOption.isOriginal -> "original"
-                            selectedOption.isAuto -> "auto"
-                            selectedOption.isFixed ->
-                                "${selectedOption.resolutionName}_${selectedOption.bitrateBps}"
-
-                            else -> "original"
-                        }
-                    appPreferences.setValue(appPreferences.playerDefaultQuality, prefKey)
+                    appPreferences.setValue(
+                        activeQualityPreference(),
+                        selectedOption.toPreferenceKey(),
+                    )
                 }
 
                 // If AUTO, run speedtest to measure network bitrate
@@ -1908,23 +1879,8 @@ constructor(
                 }
 
                 val speedBps = autoMeasuredBitrate ?: 15_000_000
-                val requestedBitrate: Int? =
-                    when {
-                        selectedOption.isOriginal -> null
-                        selectedOption.isAuto -> speedBps
-                        selectedOption.isFixed -> selectedOption.bitrateBps
-                        else -> null
-                    }
-
                 val settingMaxBitrateKbps =
                     appPreferences.getValue(appPreferences.castMaxBitrateKbps)
-                val effectiveBitrate =
-                    StreamUtils.computeEffectiveBitrate(
-                        settingMaxBitrateKbps = settingMaxBitrateKbps,
-                        requestedBitrate = requestedBitrate,
-                        isOriginal = selectedOption.isOriginal,
-                        isAuto = selectedOption.isAuto,
-                    )
                 val maxTranscodeBitrateBps =
                     (settingMaxBitrateKbps * 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 val effectiveSpeedBps =
@@ -1940,9 +1896,19 @@ constructor(
                 val enableDirectPlay =
                     (selectedOption.isOriginal || selectedOption.isAuto) && !isExternalAudio
 
+                val bitrates =
+                    StreamUtils.computePlaybackBitrates(
+                        selectedQuality = selectedOption,
+                        settingMaxBitrateKbps = settingMaxBitrateKbps,
+                        measuredSpeedBps = autoMeasuredBitrate ?: sessionMeasuredSpeedBps,
+                    )
+                val requestMaxStreamingBitrate =
+                    if (enableDirectPlay) null else bitrates.maxStreamingBitrate
+
                 val deviceProfile =
                     DeviceCodecCapabilities.createDeviceProfile(
-                        maxBitrate = effectiveBitrate ?: 120_000_000,
+                        maxBitrate = bitrates.maxStreamingBitrate,
+                        maxStaticBitrate = bitrates.maxStaticBitrate,
                         maxWidth = selectedOption.maxWidth,
                         maxHeight = selectedOption.maxHeight,
                     )
@@ -1954,7 +1920,7 @@ constructor(
                     repository.getMediaSources(
                         itemId = itemId,
                         includePath = true,
-                        maxStreamingBitrate = effectiveBitrate,
+                        maxStreamingBitrate = requestMaxStreamingBitrate,
                         audioStreamIndex = selectedAudioStreamIndex,
                         mediaSourceId = currentMediaSourceId ?: currentSource?.id,
                         deviceProfile = deviceProfile,
@@ -2169,28 +2135,21 @@ constructor(
         syncQueueJob?.cancel()
         syncQueueJob = viewModelScope.launch {
             try {
-                val speedBps = sessionMeasuredSpeedBps ?: 15_000_000
-                val optionBitrate = targetQuality.bitrateBps
-                val requestedBitrate: Int? =
-                    when {
-                        targetQuality.isOriginal -> null
-                        targetQuality.isAuto -> speedBps
-                        (optionBitrate != null) && (optionBitrate > 0) -> optionBitrate
-                        else -> null
-                    }
                 val settingMaxBitrateKbps =
                     appPreferences.getValue(appPreferences.castMaxBitrateKbps)
-                val effectiveBitrate =
-                    StreamUtils.computeEffectiveBitrate(
-                        settingMaxBitrateKbps = settingMaxBitrateKbps,
-                        requestedBitrate = requestedBitrate,
-                        isOriginal = targetQuality.isOriginal,
-                        isAuto = targetQuality.isAuto,
-                    )
                 val enableDirectPlay = targetQuality.isOriginal || targetQuality.isAuto
+                val bitrates =
+                    StreamUtils.computePlaybackBitrates(
+                        selectedQuality = targetQuality,
+                        settingMaxBitrateKbps = settingMaxBitrateKbps,
+                        measuredSpeedBps = sessionMeasuredSpeedBps,
+                    )
+                val requestMaxStreamingBitrate =
+                    if (enableDirectPlay) null else bitrates.maxStreamingBitrate
                 val deviceProfile =
                     DeviceCodecCapabilities.createDeviceProfile(
-                        maxBitrate = effectiveBitrate ?: 120_000_000,
+                        maxBitrate = bitrates.maxStreamingBitrate,
+                        maxStaticBitrate = bitrates.maxStaticBitrate,
                         maxWidth = targetQuality.maxWidth,
                         maxHeight = targetQuality.maxHeight,
                     )
@@ -2217,7 +2176,7 @@ constructor(
                         playlistManager.resolvePlayerItem(
                             itemId = currentItemAtIndex.itemId,
                             playbackPosition = currentItemAtIndex.playbackPosition,
-                            maxStreamingBitrate = effectiveBitrate,
+                            maxStreamingBitrate = requestMaxStreamingBitrate,
                             deviceProfile = deviceProfile,
                             enableDirectPlay = enableDirectPlay,
                         ) ?: continue
@@ -3092,13 +3051,43 @@ constructor(
         Timber.d("Updating playback progress")
         viewModelScope.launch(Dispatchers.Main) {
             if (player.currentMediaItem != null && player.currentMediaItem!!.mediaId.isNotEmpty()) {
+                val audioManager = application.getSystemService(AudioManager::class.java)
+                val volumeLevel = audioManager?.let { manager ->
+                    val maxVol = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    if (maxVol > 0) {
+                        val currentVol = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        ((currentVol * 100f) / maxVol).roundToInt().coerceIn(0, 100)
+                    } else null
+                }
+                val isMuted = audioManager?.isStreamMute(AudioManager.STREAM_MUSIC) == true
+                val activeAudioIndex =
+                    selectedAudioStreamIndex
+                        ?: _uiState.value.availableAudioTracks.firstOrNull { it.selected }?.id
+                val activeSubtitleIndex = resolveActiveSubtitleStreamIndex()
+
                 playbackManager.reportProgress(
                     positionMs = currentPos,
                     isPaused = !player.isPlaying,
                     playSessionId = playSessionId,
+                    volumeLevel = volumeLevel,
+                    isMuted = isMuted,
+                    audioStreamIndex = activeAudioIndex,
+                    subtitleStreamIndex = activeSubtitleIndex,
                 )
             }
         }
+    }
+
+    private fun resolveActiveSubtitleStreamIndex(): Int {
+        val textGroups =
+            player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        val selectedTextIdx = textGroups.indexOfFirst { it.isSelected }
+        if (selectedTextIdx < 0) return -1
+        val subtitleStreams =
+            (currentSource?.mediaStreams?.ifEmpty { null } ?: _uiState.value.mediaStreams).filter {
+                it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE
+            }
+        return subtitleStreams.getOrNull(selectedTextIdx)?.index ?: selectedTextIdx
     }
 
     fun updateCurrentSegment() {
@@ -3364,26 +3353,20 @@ constructor(
         val job = viewModelScope.launch {
             try {
                 val selectedOption = _uiState.value.selectedQuality
-                val optionBitrate = selectedOption.bitrateBps
-                val requestedBitrate: Int? =
-                    when {
-                        selectedOption.isOriginal -> null
-                        selectedOption.isAuto -> sessionMeasuredSpeedBps ?: 15_000_000
-                        (optionBitrate != null) && (optionBitrate > 0) -> optionBitrate
-                        else -> null
-                    }
-                val effectiveBitrate =
-                    StreamUtils.computeEffectiveBitrate(
+                val enableDirectPlay = selectedOption.isOriginal || selectedOption.isAuto
+                val bitrates =
+                    StreamUtils.computePlaybackBitrates(
+                        selectedQuality = selectedOption,
                         settingMaxBitrateKbps =
                             appPreferences.getValue(appPreferences.castMaxBitrateKbps),
-                        requestedBitrate = requestedBitrate,
-                        isOriginal = selectedOption.isOriginal,
-                        isAuto = selectedOption.isAuto,
+                        measuredSpeedBps = sessionMeasuredSpeedBps,
                     )
-                val enableDirectPlay = selectedOption.isOriginal || selectedOption.isAuto
+                val requestMaxStreamingBitrate =
+                    if (enableDirectPlay) null else bitrates.maxStreamingBitrate
                 val deviceProfile =
                     DeviceCodecCapabilities.createDeviceProfile(
-                        maxBitrate = effectiveBitrate ?: 120_000_000,
+                        maxBitrate = bitrates.maxStreamingBitrate,
+                        maxStaticBitrate = bitrates.maxStaticBitrate,
                         maxWidth = selectedOption.maxWidth,
                         maxHeight = selectedOption.maxHeight,
                     )
@@ -3408,7 +3391,7 @@ constructor(
                                 async {
                                     playlistManager.getPreviousPlayerItemBefore(
                                         anchorItemId = id,
-                                        maxStreamingBitrate = effectiveBitrate,
+                                        maxStreamingBitrate = requestMaxStreamingBitrate,
                                         deviceProfile = deviceProfile,
                                         enableDirectPlay = enableDirectPlay,
                                     )
@@ -3418,7 +3401,7 @@ constructor(
                                 async {
                                     playlistManager.getNextPlayerItemAfter(
                                         anchorItemId = id,
-                                        maxStreamingBitrate = effectiveBitrate,
+                                        maxStreamingBitrate = requestMaxStreamingBitrate,
                                         deviceProfile = deviceProfile,
                                         enableDirectPlay = enableDirectPlay,
                                     )
@@ -3633,6 +3616,7 @@ constructor(
     override fun onAudioSessionIdChanged(audioSessionId: Int) {}
 
     override fun onCleared() {
+        jellyfinRemoteReceiver.unregisterPlaybackTarget(remotePlaybackTarget)
         syncPlayBridge.release()
         mediaItemTransitionJob?.cancel()
         loadMetadataJob?.cancel()
@@ -3645,6 +3629,147 @@ constructor(
         externalSubtitleCacheFiles.clear()
         loadedExternalSubtitles.clear()
         releasePlayer()
+    }
+
+    private fun applySubtitleStreamIndex(streamIndex: Int) {
+        if (streamIndex < 0) {
+            switchToTrack(C.TRACK_TYPE_TEXT, -1)
+            return
+        }
+        val subtitleStreams =
+            (currentSource?.mediaStreams?.ifEmpty { null } ?: _uiState.value.mediaStreams).filter {
+                it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE
+            }
+        val streamListIdx = subtitleStreams.indexOfFirst { it.index == streamIndex }
+        val textGroups =
+            player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+        if (streamListIdx in textGroups.indices) {
+            switchToTrack(C.TRACK_TYPE_TEXT, streamListIdx)
+        }
+    }
+
+    private val remotePlaybackTarget =
+        object : RemotePlaybackTarget {
+            override fun onRemotePlay(
+                itemIds: List<UUID>,
+                startIndex: Int,
+                startPositionMs: Long?,
+                playCommand: PlayCommand,
+                mediaSourceId: String?,
+                audioStreamIndex: Int?,
+                subtitleStreamIndex: Int?,
+            ) {
+                if (itemIds.isEmpty()) return
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    when (playCommand) {
+                        PlayCommand.PLAY_NOW -> {
+                            val primaryId = itemIds[startIndex.coerceIn(0, itemIds.lastIndex)]
+                            initializePlayer(
+                                itemId = primaryId,
+                                itemKind = "",
+                                startFromBeginning = startPositionMs == 0L,
+                                initialPositionOverrideMs = startPositionMs,
+                                autoPlay = true,
+                                initialMediaSourceId = mediaSourceId,
+                                initialAudioStreamIndex = audioStreamIndex,
+                                initialSubtitleStreamIndex = subtitleStreamIndex,
+                            )
+                        }
+                        PlayCommand.PLAY_NEXT,
+                        PlayCommand.PLAY_LAST -> {
+                            val selectedOption = _uiState.value.selectedQuality
+                            val enableDirectPlay =
+                                selectedOption.isOriginal || selectedOption.isAuto
+                            val bitrates =
+                                StreamUtils.computePlaybackBitrates(
+                                    selectedQuality = selectedOption,
+                                    settingMaxBitrateKbps =
+                                        appPreferences.getValue(appPreferences.castMaxBitrateKbps),
+                                    measuredSpeedBps = sessionMeasuredSpeedBps,
+                                )
+                            val requestMaxStreamingBitrate =
+                                if (enableDirectPlay) null else bitrates.maxStreamingBitrate
+                            val deviceProfile =
+                                DeviceCodecCapabilities.createDeviceProfile(
+                                    maxBitrate = bitrates.maxStreamingBitrate,
+                                    maxStaticBitrate = bitrates.maxStaticBitrate,
+                                    maxWidth = selectedOption.maxWidth,
+                                    maxHeight = selectedOption.maxHeight,
+                                )
+                            var insertIdx =
+                                (player.currentMediaItemIndex + 1).coerceIn(0, items.size)
+                            for (id in itemIds) {
+                                val resolved =
+                                    playlistManager.resolvePlayerItem(
+                                        itemId = id,
+                                        maxStreamingBitrate = requestMaxStreamingBitrate,
+                                        deviceProfile = deviceProfile,
+                                        enableDirectPlay = enableDirectPlay,
+                                    ) ?: continue
+                                if (playCommand == PlayCommand.PLAY_NEXT) {
+                                    items.add(insertIdx, resolved)
+                                    player.addMediaItem(insertIdx, resolved.toMediaItem())
+                                    insertIdx++
+                                } else {
+                                    items.add(resolved)
+                                    player.addMediaItem(resolved.toMediaItem())
+                                }
+                            }
+                            updateQueueAvailability()
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+
+            override fun onRemotePlaystate(command: PlaystateCommand, seekPositionMs: Long?) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    when (command) {
+                        PlaystateCommand.PAUSE -> onUserPause()
+                        PlaystateCommand.UNPAUSE -> onUserPlay()
+                        PlaystateCommand.PLAY_PAUSE -> onUserTogglePlayPause()
+                        PlaystateCommand.STOP -> {
+                            eventsChannel.send(PlayerEvents.NavigateBack)
+                            return@launch
+                        }
+                        PlaystateCommand.SEEK -> seekPositionMs?.let { onUserSeekTo(it) }
+                        PlaystateCommand.NEXT_TRACK -> skipToNextItem()
+                        PlaystateCommand.PREVIOUS_TRACK -> skipToPreviousItem()
+                        PlaystateCommand.REWIND -> {
+                            val backInc = player.seekBackIncrement.takeIf { it > 0L } ?: 10_000L
+                            onUserSeekRelative(-backInc)
+                        }
+                        PlaystateCommand.FAST_FORWARD -> {
+                            val forwardInc =
+                                player.seekForwardIncrement.takeIf { it > 0L } ?: 10_000L
+                            onUserSeekRelative(forwardInc)
+                        }
+                    }
+                    updatePlaybackProgress()
+                }
+            }
+
+            override fun onRemoteAudioTrackSelected(streamIndex: Int) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    selectAudioTrack(streamIndex)
+                    updatePlaybackProgress()
+                }
+            }
+
+            override fun onRemoteSubtitleTrackSelected(streamIndex: Int) {
+                viewModelScope.launch(Dispatchers.Main.immediate) {
+                    applySubtitleStreamIndex(streamIndex)
+                    updatePlaybackProgress()
+                }
+            }
+
+            override fun onRemoteVolumeChanged() {
+                updatePlaybackProgress()
+            }
+        }
+
+    init {
+        jellyfinRemoteReceiver.registerPlaybackTarget(remotePlaybackTarget)
     }
 
     fun switchToTrack(trackType: @C.TrackType Int, index: Int) {

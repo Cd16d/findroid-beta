@@ -1,12 +1,76 @@
 package dev.jdtech.jellyfin.player.core.domain.utils
 
+import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
 import java.util.UUID
+
+/** Resolved Direct Play and transcoding bitrate limits in bits per second. */
+data class PlaybackBitrateConfig(
+    val maxStreamingBitrate: Int,
+    val maxStaticBitrate: Int,
+)
 
 /**
  * Common utilities for calculating streaming bitrates and constructing stream URLs for both local
  * and remote (Cast) players.
  */
 object StreamUtils {
+
+    private const val DEFAULT_AUTO_FALLBACK_BPS = 15_000_000
+    private const val MIN_STREAM_BITRATE_BPS = 320_000
+
+    /**
+     * Computes separate streaming (transcode) and static (Direct Play) bitrates so the user's max
+     * transcode bitrate preference limits transcoding and Auto mode without capping compatible
+     * Direct Play streams.
+     */
+    fun computePlaybackBitrates(
+        selectedQuality: VideoQualityOption,
+        settingMaxBitrateKbps: Int,
+        measuredSpeedBps: Int? = null,
+        deviceMaxBitrateBps: Int = 120_000_000,
+    ): PlaybackBitrateConfig {
+        val deviceCap = deviceMaxBitrateBps.coerceAtLeast(MIN_STREAM_BITRATE_BPS)
+        val transcodeCapBps =
+            (settingMaxBitrateKbps * 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().takeIf {
+                it > 0
+            }
+
+        return when {
+            selectedQuality.isOriginal ->
+                PlaybackBitrateConfig(
+                    maxStreamingBitrate =
+                        transcodeCapBps?.let { minOf(it, deviceCap) } ?: deviceCap,
+                    maxStaticBitrate = deviceCap,
+                )
+            selectedQuality.isAuto -> {
+                val speed =
+                    (measuredSpeedBps ?: DEFAULT_AUTO_FALLBACK_BPS).coerceAtLeast(
+                        MIN_STREAM_BITRATE_BPS,
+                    )
+                val staticLimit = minOf(speed, deviceCap)
+                val streamingLimit =
+                    listOfNotNull(speed, transcodeCapBps, deviceCap)
+                        .min()
+                        .coerceAtLeast(MIN_STREAM_BITRATE_BPS)
+                PlaybackBitrateConfig(
+                    maxStreamingBitrate = streamingLimit,
+                    maxStaticBitrate = staticLimit,
+                )
+            }
+            else -> {
+                val target =
+                    (selectedQuality.bitrateBps ?: deviceCap).coerceAtLeast(MIN_STREAM_BITRATE_BPS)
+                val streamingLimit =
+                    listOfNotNull(target, transcodeCapBps, deviceCap)
+                        .min()
+                        .coerceAtLeast(MIN_STREAM_BITRATE_BPS)
+                PlaybackBitrateConfig(
+                    maxStreamingBitrate = streamingLimit,
+                    maxStaticBitrate = deviceCap,
+                )
+            }
+        }
+    }
 
     /**
      * Computes the effective streaming bitrate in bits per second (bps) by combining user settings

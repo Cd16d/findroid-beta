@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 @Singleton
-class CastSessionManagerImpl @Inject constructor() : CastSessionManager {
+class CastSessionManagerImpl @Inject constructor() : GoogleCastSessionDelegate {
     override val isSupported = false
     override val isCastReady: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
     override val isCastAvailable: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()

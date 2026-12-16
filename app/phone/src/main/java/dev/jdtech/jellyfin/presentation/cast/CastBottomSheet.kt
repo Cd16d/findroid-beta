@@ -27,10 +27,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.mediarouter.media.MediaRouter
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.models.Device
+import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.presentation.cast.components.CastDeviceItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -55,8 +55,8 @@ fun CastBottomSheet(
     val connectionState = uiState.connectionState
 
     DisposableEffect(viewModel.sessionManager) {
-        viewModel.sessionManager.updateDiscovery(MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN)
-        onDispose { viewModel.sessionManager.updateDiscovery() }
+        viewModel.sessionManager.setDeviceSheetVisible(true)
+        onDispose { viewModel.sessionManager.setDeviceSheetVisible(false) }
     }
 
     ModalBottomSheet(
@@ -102,7 +102,7 @@ fun CastBottomSheetLayout(
         Text(
             text =
                 if (devices.isEmpty()) {
-                    stringResource(CoreR.string.cast_searching)
+                    stringResource(CoreR.string.devices_searching)
                 } else {
                     stringResource(CoreR.string.cast_select_device)
                 },
@@ -168,7 +168,7 @@ fun CastBottomSheetLayout(
         }
 
         Text(
-            text = stringResource(CoreR.string.cast_wifi_instruction),
+            text = stringResource(CoreR.string.devices_instruction),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = MaterialTheme.spacings.default),
@@ -235,6 +235,42 @@ private fun CastBottomSheetConnectedPreview() {
         listOf(
             Device("1", "Living Room TV"),
             Device("2", "Bedroom"),
+        )
+    FindroidTheme {
+        CastBottomSheetLayout(
+            devices = devices,
+            connectedDevice = devices[0],
+            connectionState = CastConnectionState.CONNECTED,
+            onDeviceSelected = {},
+            onDisconnect = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CastBottomSheetMixedPreview() {
+    val devices =
+        listOf(
+            Device(
+                id = "jf:s1",
+                name = "Living Room Shield TV",
+                source = DeviceSource.JELLYFIN_SESSION,
+                subtitle = "Findroid TV · Now Playing",
+                clientName = "Findroid TV",
+            ),
+            Device(
+                id = "jf:s2",
+                name = "Chrome Browser",
+                source = DeviceSource.JELLYFIN_SESSION,
+                subtitle = "Jellyfin Web",
+                clientName = "Jellyfin Web",
+            ),
+            Device(
+                id = "cast_1",
+                name = "Bedroom Chromecast",
+                source = DeviceSource.GOOGLE_CAST,
+            ),
         )
     FindroidTheme {
         CastBottomSheetLayout(

@@ -204,12 +204,14 @@ object DeviceCodecCapabilities {
      * Builds a [DeviceProfile] representing this Android device's hardware decoders and streaming
      * capabilities.
      *
-     * @param maxBitrate Target maximum streaming bitrate in bits per second.
+     * @param maxBitrate Target maximum transcoding/streaming bitrate in bits per second.
+     * @param maxStaticBitrate Target maximum Direct Play bitrate in bits per second.
      * @param maxHeight Optional video height limit constraint (for resolution-capped transcoding).
      * @param maxWidth Optional video width limit constraint.
      */
     fun createDeviceProfile(
         maxBitrate: Int = 120_000_000,
+        maxStaticBitrate: Int = 120_000_000,
         maxHeight: Int? = null,
         maxWidth: Int? = null,
     ): DeviceProfile {
@@ -219,7 +221,7 @@ object DeviceCodecCapabilities {
         return buildDeviceProfile {
             name = "Findroid Android Device"
             maxStreamingBitrate = maxBitrate
-            maxStaticBitrate = maxBitrate
+            this.maxStaticBitrate = maxStaticBitrate
 
             if (maxHeight != null || maxWidth != null) {
                 codecProfile {

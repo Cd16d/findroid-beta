@@ -270,6 +270,11 @@ fun CastPlayerContainer(
                 onClose = { sheetState.collapseSoft() },
                 onDragCollapse = null,
                 onDragCollapseEnd = null,
+                onSetVideoQuality = { viewModel.setVideoQuality(it) },
+                onRefreshAutoQuality = { viewModel.refreshAutoQuality() },
+                onSendRemoteCommand = { viewModel.sendRemoteCommand(it) },
+                onStopPlayback = { viewModel.stopPlayback() },
+                onDisconnect = { viewModel.disconnect() },
             )
         }
 

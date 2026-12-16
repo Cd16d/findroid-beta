@@ -122,8 +122,10 @@ import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.presentation.TrickplayScrubber
+import dev.jdtech.jellyfin.player.core.presentation.remote.RemoteControlViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.isSyncPlayBufferingOrWaiting
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.rememberSyncPlayBannerState
+import dev.jdtech.jellyfin.player.core.remote.RemoteNavigationEvent
 import dev.jdtech.jellyfin.player.local.mpv.updateMpvResizeMode
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -155,6 +157,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.GroupStateType
 import timber.log.Timber
 
@@ -179,10 +182,15 @@ fun PlayerScreen(
     itemId: UUID,
     itemKind: String,
     startFromBeginning: Boolean,
+    initialPositionOverrideMs: Long? = null,
+    initialMediaSourceId: String? = null,
+    initialAudioStreamIndex: Int? = null,
+    initialSubtitleStreamIndex: Int? = null,
     onNavigateToShow: ((UUID) -> Unit)? = null,
     onBack: () -> Unit = {},
 ) {
     val viewModel = hiltViewModel<PlayerViewModel>()
+    val remoteControlViewModel = hiltViewModel<RemoteControlViewModel>()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val syncPlayState by viewModel.syncPlayState.collectAsStateWithLifecycle()
 
@@ -250,6 +258,21 @@ fun PlayerScreen(
 
     val hideSeconds = remember { prefs.getValue(prefs.playerControlsTimeout).toInt() }
     val videoPlayerState = rememberVideoPlayerState(hideSeconds = hideSeconds)
+
+    LaunchedEffect(remoteControlViewModel, videoPlayerState) {
+        remoteControlViewModel.navigationEvents.collect { event ->
+            if (
+                event is RemoteNavigationEvent.TvNavigation &&
+                    event.command == GeneralCommandType.TOGGLE_OSD
+            ) {
+                if (videoPlayerState.controlsVisible) {
+                    videoPlayerState.hideControls()
+                } else {
+                    videoPlayerState.showControls()
+                }
+            }
+        }
+    }
 
     var currentPosition by remember { mutableLongStateOf(0L) }
     var bufferedPosition by remember { mutableLongStateOf(0L) }
@@ -722,6 +745,10 @@ fun PlayerScreen(
                                 itemId = itemId,
                                 itemKind = itemKind,
                                 startFromBeginning = startFromBeginning,
+                                initialPositionOverrideMs = initialPositionOverrideMs,
+                                initialMediaSourceId = initialMediaSourceId,
+                                initialAudioStreamIndex = initialAudioStreamIndex,
+                                initialSubtitleStreamIndex = initialSubtitleStreamIndex,
                             )
                             playerView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             playerView.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)

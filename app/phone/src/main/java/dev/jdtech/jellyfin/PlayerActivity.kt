@@ -20,13 +20,26 @@ import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
@@ -35,7 +48,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
 import dagger.hilt.android.AndroidEntryPoint
+import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
+import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
+import dev.jdtech.jellyfin.player.core.remote.RemoteUiEvent
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.player.PlayerScreen
@@ -55,6 +71,8 @@ var isControlsLocked: Boolean = false
 class PlayerActivity : AppCompatActivity() {
 
     @Inject lateinit var appPreferences: AppPreferences
+
+    @Inject lateinit var jellyfinRemoteReceiver: JellyfinRemoteReceiver
 
     val viewModel: PlayerViewModel by viewModels()
 
@@ -199,10 +217,25 @@ class PlayerActivity : AppCompatActivity() {
         isControlsLocked = false
         viewModel.player.addListener(playerListener)
 
-        val itemId = UUID.fromString(intent.extras!!.getString("itemId"))
-        val itemKind = intent.extras!!.getString("itemKind") ?: ""
-        val startFromBeginning = intent.extras!!.getBoolean("startFromBeginning", false)
-        val startPositionMs = intent.extras?.getLong("startPositionMs", -1L)?.takeIf { it >= 0L }
+        val extras = intent.extras
+        val itemId =
+            extras?.getString("itemId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?: run {
+                    finish()
+                    return
+                }
+        val itemKind = extras.getString("itemKind") ?: ""
+        val startFromBeginning = extras.getBoolean("startFromBeginning", false)
+        val startPositionMs = extras.getLong("startPositionMs", -1L).takeIf { it >= 0L }
+        val initialMediaSourceId = extras.getString("mediaSourceId")?.takeIf { it.isNotBlank() }
+        val initialAudioStreamIndex =
+            if (extras.containsKey("audioStreamIndex")) extras.getInt("audioStreamIndex") else null
+        val initialSubtitleStreamIndex =
+            if (extras.containsKey("subtitleStreamIndex")) {
+                extras.getInt("subtitleStreamIndex")
+            } else {
+                null
+            }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -270,31 +303,85 @@ class PlayerActivity : AppCompatActivity() {
 
         setContent {
             FindroidTheme(darkTheme = true) {
-                PlayerScreen(
-                    itemId = itemId,
-                    itemKind = itemKind,
-                    startFromBeginning = startFromBeginning,
-                    initialPositionOverrideMs = startPositionMs,
-                    onBack = { finishPlayback() },
-                    onEnterPip = { pictureInPicture() },
-                    onPlayerViewAvailable = { playerView ->
-                        activePlayerView = playerView
-                        updatePipParams()
-                    },
-                    onPipSourceRectHintChanged = { rect -> updatePipSourceRect(rect) },
-                    isPipSupported = isPipSupported,
-                    isInPictureInPictureMode = isInPipMode,
-                    resizeMode = currentResizeMode,
-                    onResizeModeChange = {
-                        currentResizeMode = it
-                        updatePipParams()
-                    },
-                    onToggleOrientation = { toggleOrientationLock() },
-                    isOrientationLocked = isOrientationLockedState,
-                    volumeKeyEvents = volumeKeyEvents,
-                    appPreferences = appPreferences,
-                    viewModel = viewModel,
-                )
+                val snackbarHostState = remember { SnackbarHostState() }
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                LaunchedEffect(jellyfinRemoteReceiver, lifecycleOwner) {
+                    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        jellyfinRemoteReceiver.uiEvents.collect { event ->
+                            when (event) {
+                                is RemoteUiEvent.DisplayMessage -> {
+                                    val formatted =
+                                        if (
+                                            !event.header.isNullOrBlank() && event.text.isNotBlank()
+                                        ) {
+                                            getString(
+                                                CoreR.string.remote_message_with_header,
+                                                event.header,
+                                                event.text,
+                                            )
+                                        } else {
+                                            event.text.ifBlank { event.header.orEmpty() }
+                                        }
+                                    if (formatted.isNotBlank()) {
+                                        val duration =
+                                            if ((event.timeoutMs ?: 0L) > 3500L) {
+                                                SnackbarDuration.Long
+                                            } else {
+                                                SnackbarDuration.Short
+                                            }
+                                        launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                message = formatted,
+                                                duration = duration,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    PlayerScreen(
+                        itemId = itemId,
+                        itemKind = itemKind,
+                        startFromBeginning = startFromBeginning,
+                        initialPositionOverrideMs = startPositionMs,
+                        initialMediaSourceId = initialMediaSourceId,
+                        initialAudioStreamIndex = initialAudioStreamIndex,
+                        initialSubtitleStreamIndex = initialSubtitleStreamIndex,
+                        onBack = { finishPlayback() },
+                        onEnterPip = { pictureInPicture() },
+                        onPlayerViewAvailable = { playerView ->
+                            activePlayerView = playerView
+                            updatePipParams()
+                        },
+                        onPipSourceRectHintChanged = { rect -> updatePipSourceRect(rect) },
+                        isPipSupported = isPipSupported,
+                        isInPictureInPictureMode = isInPipMode,
+                        resizeMode = currentResizeMode,
+                        onResizeModeChange = {
+                            currentResizeMode = it
+                            updatePipParams()
+                        },
+                        onToggleOrientation = { toggleOrientationLock() },
+                        isOrientationLocked = isOrientationLockedState,
+                        volumeKeyEvents = volumeKeyEvents,
+                        appPreferences = appPreferences,
+                        viewModel = viewModel,
+                    )
+
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier =
+                            Modifier.align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(16.dp),
+                    )
+                }
             }
         }
         hideSystemUI()
@@ -372,16 +459,31 @@ class PlayerActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
 
-        val itemId = UUID.fromString(intent.extras!!.getString("itemId"))
-        val itemKind = intent.extras!!.getString("itemKind")
-        val startFromBeginning = intent.extras!!.getBoolean("startFromBeginning", false)
-        val startPositionMs = intent.extras?.getLong("startPositionMs", -1L)?.takeIf { it >= 0L }
+        val extras = intent.extras ?: return
+        val itemId =
+            extras.getString("itemId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?: return
+        val itemKind = extras.getString("itemKind")
+        val startFromBeginning = extras.getBoolean("startFromBeginning", false)
+        val startPositionMs = extras.getLong("startPositionMs", -1L).takeIf { it >= 0L }
+        val initialMediaSourceId = extras.getString("mediaSourceId")?.takeIf { it.isNotBlank() }
+        val initialAudioStreamIndex =
+            if (extras.containsKey("audioStreamIndex")) extras.getInt("audioStreamIndex") else null
+        val initialSubtitleStreamIndex =
+            if (extras.containsKey("subtitleStreamIndex")) {
+                extras.getInt("subtitleStreamIndex")
+            } else {
+                null
+            }
 
         viewModel.initializePlayer(
             itemId = itemId,
             itemKind = itemKind ?: "",
             startFromBeginning = startFromBeginning,
             initialPositionOverrideMs = startPositionMs,
+            initialMediaSourceId = initialMediaSourceId,
+            initialAudioStreamIndex = initialAudioStreamIndex,
+            initialSubtitleStreamIndex = initialSubtitleStreamIndex,
         )
     }
 

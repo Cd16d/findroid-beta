@@ -202,9 +202,11 @@
     <string name="pref_player_playback_display">Playback display</string>
     <string name="pref_transcoding_title">Transcoding &amp; Quality</string>
     <string name="pref_max_transcode_bitrate">Max transcode bitrate</string>
-    <string name="pref_max_transcode_bitrate_summary">Limits the maximum bitrate when quality is set to Auto (used for both local playback and Chromecast)</string>
-    <string name="pref_player_default_quality">Default video quality</string>
-    <string name="pref_player_default_quality_summary">Quality preset applied when quality remembering is disabled</string>
+    <string name="pref_max_transcode_bitrate_summary">Maximum bitrate when transcoding or in Auto mode (0 = unlimited). Does not restrict Direct Play.</string>
+    <string name="pref_player_default_quality">Default video quality (Wi-Fi)</string>
+    <string name="pref_player_default_quality_summary">Quality preset applied on Wi-Fi and Chromecast when quality remembering is disabled</string>
+    <string name="pref_player_default_quality_mobile">Default video quality (Mobile)</string>
+    <string name="pref_player_default_quality_mobile_summary">Quality preset applied on mobile networks when quality remembering is disabled</string>
     <string name="pref_player_remember_quality">Remember video quality</string>
     <string name="pref_player_remember_quality_summary">Save selected video quality for future media playbacks</string>
     <string name="playback">Playback</string>

@@ -8,6 +8,10 @@
         <item quantity="one">TV nearby</item>
         <item quantity="other">%d TVs nearby</item>
     </plurals>
+    <plurals name="devices_nearby">
+        <item quantity="one">%d device</item>
+        <item quantity="other">%d devices</item>
+    </plurals>
     <plurals name="downloads_in_progress_title">
         <item quantity="one">%1$d download in progress</item>
         <item quantity="other">%1$d downloads in progress</item>

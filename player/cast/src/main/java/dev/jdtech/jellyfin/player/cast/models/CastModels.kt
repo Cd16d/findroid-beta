@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.player.cast.models
 
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
 import dev.jdtech.jellyfin.player.core.domain.models.Track
+import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
 
 enum class CastConnectionState {
@@ -19,19 +20,37 @@ enum class CastPlaybackStatus {
     ERROR,
 }
 
+enum class DeviceSource {
+    GOOGLE_CAST,
+    JELLYFIN_SESSION,
+}
+
 open class Device(
     val id: String,
     val name: String,
     val enabled: Boolean = true,
     val supportsH265: Boolean = false,
+    val source: DeviceSource = DeviceSource.GOOGLE_CAST,
+    val subtitle: String? = null,
+    val clientName: String? = null,
+    val supportedCommands: Set<GeneralCommandType> = emptySet(),
 ) {
+    val supportsRemoteNavigation: Boolean
+        get() =
+            source == DeviceSource.JELLYFIN_SESSION &&
+                REMOTE_NAV_REQUIRED_COMMANDS.all { it in supportedCommands }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is Device) return false
         return id == other.id &&
             name == other.name &&
             enabled == other.enabled &&
-            supportsH265 == other.supportsH265
+            supportsH265 == other.supportsH265 &&
+            source == other.source &&
+            subtitle == other.subtitle &&
+            clientName == other.clientName &&
+            supportedCommands == other.supportedCommands
     }
 
     override fun hashCode(): Int {
@@ -39,11 +58,50 @@ open class Device(
         result = 31 * result + name.hashCode()
         result = 31 * result + enabled.hashCode()
         result = 31 * result + supportsH265.hashCode()
+        result = 31 * result + source.hashCode()
+        result = 31 * result + (subtitle?.hashCode() ?: 0)
+        result = 31 * result + (clientName?.hashCode() ?: 0)
+        result = 31 * result + supportedCommands.hashCode()
         return result
     }
 
     override fun toString(): String =
-        "Device(id=$id, name=$name, enabled=$enabled, supportsH265=$supportsH265)"
+        "Device(id=$id, name=$name, enabled=$enabled, supportsH265=$supportsH265, source=$source, subtitle=$subtitle)"
+
+    companion object {
+        private val REMOTE_NAV_REQUIRED_COMMANDS =
+            setOf(
+                GeneralCommandType.MOVE_UP,
+                GeneralCommandType.MOVE_DOWN,
+                GeneralCommandType.MOVE_LEFT,
+                GeneralCommandType.MOVE_RIGHT,
+                GeneralCommandType.SELECT,
+                GeneralCommandType.BACK,
+            )
+    }
+}
+
+class JellyfinSessionDevice(
+    val sessionId: String,
+    val deviceId: String,
+    deviceName: String,
+    clientName: String,
+    subtitle: String?,
+    supportedCommands: Set<GeneralCommandType>,
+) :
+    Device(
+        id = "$ID_PREFIX$sessionId",
+        name = deviceName,
+        enabled = true,
+        supportsH265 = false,
+        source = DeviceSource.JELLYFIN_SESSION,
+        subtitle = subtitle,
+        clientName = clientName,
+        supportedCommands = supportedCommands,
+    ) {
+    companion object {
+        const val ID_PREFIX = "jf:"
+    }
 }
 
 data class CastPlayerState(
@@ -54,6 +112,7 @@ data class CastPlayerState(
     val isMuted: Boolean = false,
     val hasNextItem: Boolean = false,
     val hasPreviousItem: Boolean = false,
+    val canSeek: Boolean = true,
 )
 
 data class CastMediaItem(
@@ -61,4 +120,6 @@ data class CastMediaItem(
     val playbackInfo: PlaybackInfoResponse? = null,
     val subtitleTracks: List<Track> = emptyList(),
     val audioTracks: List<Track> = emptyList(),
+    val videoWidth: Int? = null,
+    val videoHeight: Int? = null,
 )

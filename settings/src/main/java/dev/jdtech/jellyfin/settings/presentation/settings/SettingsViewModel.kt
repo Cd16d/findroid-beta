@@ -815,6 +815,19 @@ constructor(
                                                     optionValues =
                                                         R.array.player_default_quality_values,
                                                 ),
+                                                PreferenceSelect(
+                                                    nameStringResource =
+                                                        R.string.pref_player_default_quality_mobile,
+                                                    descriptionStringRes =
+                                                        R.string
+                                                            .pref_player_default_quality_mobile_summary,
+                                                    backendPreference =
+                                                        appPreferences.playerDefaultQualityMobile,
+                                                    options = R.array.player_default_qualities,
+                                                    optionValues =
+                                                        R.array.player_default_quality_values,
+                                                    supportedDeviceTypes = listOf(DeviceType.PHONE),
+                                                ),
                                             ),
                                     ),
                                     if (BuildConfig.FLAVOR == "proprietary")

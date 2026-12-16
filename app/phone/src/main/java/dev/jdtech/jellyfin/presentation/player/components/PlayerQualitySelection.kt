@@ -93,8 +93,33 @@ internal fun PhoneQualityList(
             }
         }
 
+    VideoQualityList(
+        selectedQuality = uiState.selectedQuality,
+        availableTiers = availableTiers,
+        autoChips = autoChips,
+        isSpeedTesting = uiState.isSpeedTesting,
+        onQualitySelected = onQualitySelected,
+        onRefreshSpeedTest = { viewModel.refreshAutoQuality() },
+    )
+}
+
+/**
+ * Reusable stateless video quality selection list shared by local playback and Chromecast settings.
+ */
+@Composable
+internal fun VideoQualityList(
+    selectedQuality: VideoQualityOption,
+    availableTiers: List<ResolutionTier>,
+    autoChips: List<String>,
+    isSpeedTesting: Boolean,
+    onQualitySelected: (VideoQualityOption) -> Unit,
+    onRefreshSpeedTest: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(bottom = 24.dp),
+) {
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 24.dp),
+        modifier = modifier,
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // 1. Original (Direct Play)
@@ -102,7 +127,7 @@ internal fun PhoneQualityList(
             SelectableTrackItem(
                 title = stringResource(PlayerR.string.quality_original),
                 chips = listOf(stringResource(PlayerR.string.quality_direct_play)),
-                isSelected = uiState.selectedQuality.isOriginal,
+                isSelected = selectedQuality.isOriginal,
                 onClick = { onQualitySelected(VideoQualityOption.ORIGINAL) },
             )
         }
@@ -110,23 +135,23 @@ internal fun PhoneQualityList(
         // 2. Auto
         item {
             AutoQualityCard(
-                isSelected = uiState.selectedQuality.isAuto,
+                isSelected = selectedQuality.isAuto,
                 chips = autoChips,
-                isSpeedTesting = uiState.isSpeedTesting,
+                isSpeedTesting = isSpeedTesting,
                 onSelectAuto = { onQualitySelected(VideoQualityOption.AUTO) },
-                onRefreshSpeedTest = { viewModel.refreshAutoQuality() },
+                onRefreshSpeedTest = onRefreshSpeedTest,
             )
         }
 
         // 3. Fixed Resolution Tiers with Bitrate Slider
         itemsIndexed(items = availableTiers, key = { _, tier -> tier.name }) { _, tier ->
             val isTierSelected =
-                uiState.selectedQuality.isFixed &&
-                    uiState.selectedQuality.resolutionName.equals(tier.name, ignoreCase = true)
+                selectedQuality.isFixed &&
+                    selectedQuality.resolutionName.equals(tier.name, ignoreCase = true)
 
             val currentBitrate =
                 if (isTierSelected) {
-                    val bps = uiState.selectedQuality.bitrateBps ?: tier.defaultBitrateBps
+                    val bps = selectedQuality.bitrateBps ?: tier.defaultBitrateBps
                     if (bps in tier.bitratesBps) bps else tier.defaultBitrateBps
                 } else {
                     tier.defaultBitrateBps

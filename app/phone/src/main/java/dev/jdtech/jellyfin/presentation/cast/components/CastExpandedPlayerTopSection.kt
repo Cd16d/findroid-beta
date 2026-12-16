@@ -39,10 +39,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.player.cast.models.Device
+import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImage
 import dev.jdtech.jellyfin.player.core.domain.models.Trickplay
-import dev.jdtech.jellyfin.presentation.cast.MiniPlayerThemeColors
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
@@ -50,13 +50,11 @@ import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import kotlin.math.abs
 
 /**
- * Top artwork and header section of expanded Google Cast player.
+ * Top artwork section of expanded Cast / remote playback player.
  *
  * @param uiState Cast player UI state model.
  * @param isScrubbing Whether seeker bar is being dragged.
  * @param scrubPosition Current scrub drag position in ms.
- * @param onClose Callback to close/collapse expanded player.
- * @param onDeviceClick Callback when device button is tapped.
  * @param modifier Modifier applied to layout. Defaults to [Modifier].
  */
 @Composable
@@ -64,15 +62,11 @@ fun PlayerTopSection(
     uiState: CastPlayerViewModel.UiState,
     isScrubbing: Boolean,
     scrubPosition: Float,
-    onClose: () -> Unit,
-    onDeviceClick: () -> Unit,
     modifier: Modifier = Modifier,
     onDragCollapse: ((Float) -> Unit)? = null,
     onDragCollapseEnd: ((Float) -> Unit)? = null,
     isExpandedScreen: Boolean = false,
-    themeColors: MiniPlayerThemeColors? = null,
 ) {
-    val deviceName = uiState.connectedDevice?.name
     val itemTitle =
         remember(uiState.currentItemTitle) {
             val titleInfo = uiState.currentItemTitle
@@ -159,14 +153,6 @@ fun PlayerTopSection(
         modifier = modifier.then(dragModifier),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CastExpandedPlayerHeader(
-            deviceName = deviceName,
-            onClose = onClose,
-            onDeviceClick = onDeviceClick,
-            isExpandedScreen = isExpandedScreen,
-            themeColors = themeColors,
-        )
-
         BoxWithConstraints(
             modifier =
                 Modifier.weight(1f)
@@ -220,6 +206,7 @@ fun PlayerTopSection(
                     scrubPosition = scrubPosition,
                     trickplay = trickplay,
                     hasValidDuration = uiState.playerState.duration > 0,
+                    deviceSource = uiState.deviceSource,
                     modifier = artworkModifier,
                 )
             }
@@ -284,6 +271,7 @@ private fun CastPlayerArtwork(
     scrubPosition: Float,
     trickplay: Trickplay?,
     hasValidDuration: Boolean,
+    deviceSource: DeviceSource,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -324,8 +312,13 @@ private fun CastPlayerArtwork(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
+            val emptyIconRes =
+                when (deviceSource) {
+                    DeviceSource.JELLYFIN_SESSION -> CoreR.drawable.ic_jellyfin
+                    DeviceSource.GOOGLE_CAST -> CoreR.drawable.ic_cast
+                }
             Icon(
-                painter = painterResource(CoreR.drawable.ic_cast),
+                painter = painterResource(emptyIconRes),
                 contentDescription = null,
                 modifier = Modifier.size(64.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -357,8 +350,6 @@ private fun PlayerTopSectionPreview() {
                 ),
             isScrubbing = false,
             scrubPosition = 0f,
-            onClose = {},
-            onDeviceClick = {},
         )
     }
 }
@@ -377,8 +368,6 @@ private fun PlayerTopSectionNoDevicePreview() {
                 ),
             isScrubbing = false,
             scrubPosition = 0f,
-            onClose = {},
-            onDeviceClick = {},
         )
     }
 }

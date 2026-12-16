@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceProfile
+import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.PlayMethod
@@ -250,8 +251,11 @@ interface JellyfinRepository {
     /** Retrieves trickplay seek preview thumbnail data for scrubbing. */
     suspend fun getTrickplayData(itemId: UUID, width: Int, index: Int): ByteArray?
 
+    /** Configures device-specific remote commands (e.g. TV D-pad navigation) for capabilities. */
+    fun configureRemoteCapabilities(extraCommands: Collection<GeneralCommandType>) {}
+
     /** Posts client capabilities to the Jellyfin server. */
-    suspend fun postCapabilities()
+    suspend fun postCapabilities(extraCommands: Collection<GeneralCommandType> = emptyList())
 
     /** Reports playback start for a media item to the Jellyfin server. */
     suspend fun postPlaybackStart(
@@ -279,6 +283,10 @@ interface JellyfinRepository {
         playMethod: PlayMethod = PlayMethod.DIRECT_PLAY,
         mediaSourceId: String? = null,
         playSessionId: String? = null,
+        volumeLevel: Int? = null,
+        isMuted: Boolean = false,
+        audioStreamIndex: Int? = null,
+        subtitleStreamIndex: Int? = null,
     )
 
     /** Marks a media item as a favorite. */

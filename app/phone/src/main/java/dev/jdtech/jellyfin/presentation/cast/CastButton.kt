@@ -70,10 +70,10 @@ fun CastButtonContent(
     val safePadding = rememberSafePadding(handleBottomInsets = handleBottomInsets)
     val label =
         if (deviceCount <= 0) {
-            stringResource(CoreR.string.cast_connect_tv)
+            stringResource(CoreR.string.devices_connect)
         } else {
             pluralStringResource(
-                CoreR.plurals.cast_tvs_nearby,
+                CoreR.plurals.devices_nearby,
                 deviceCount,
                 deviceCount,
             )
@@ -84,7 +84,7 @@ fun CastButtonContent(
         expanded = expanded,
         icon = {
             Icon(
-                painter = painterResource(CoreR.drawable.ic_cast),
+                painter = painterResource(CoreR.drawable.ic_devices),
                 contentDescription = if (expanded) null else label,
             )
         },

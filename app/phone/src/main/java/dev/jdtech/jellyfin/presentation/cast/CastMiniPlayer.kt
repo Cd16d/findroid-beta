@@ -50,6 +50,7 @@ import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
 import dev.jdtech.jellyfin.player.cast.models.CastPlaybackStatus
 import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.cast.models.Device
+import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.player.core.R as PlayerCoreR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImage
@@ -445,8 +446,13 @@ fun MiniPlayerContent(
                     modifier = Modifier.size(48.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val idleIconRes =
+                        when (connectedDevice.source) {
+                            DeviceSource.JELLYFIN_SESSION -> CoreR.drawable.ic_jellyfin
+                            DeviceSource.GOOGLE_CAST -> CoreR.drawable.ic_cast
+                        }
                     Icon(
-                        painter = painterResource(CoreR.drawable.ic_cast),
+                        painter = painterResource(idleIconRes),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                     )
@@ -592,6 +598,27 @@ private fun CastMiniPlayerPhonePreview() {
         Box(modifier = Modifier.padding(16.dp)) {
             CastMiniPlayerLayout(
                 connectedDevice = Device("1", "Living Room TV"),
+                uiState = previewUiState(poster = null, fileLoaded = false),
+                playbackState = CastPlayerState(),
+                onTogglePlayback = {},
+                onClick = {},
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CastMiniPlayerJellyfinIdlePhonePreview() {
+    FindroidTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            CastMiniPlayerLayout(
+                connectedDevice =
+                    Device(
+                        id = "jf:1",
+                        name = "Shield TV",
+                        source = DeviceSource.JELLYFIN_SESSION,
+                    ),
                 uiState = previewUiState(poster = null, fileLoaded = false),
                 playbackState = CastPlayerState(),
                 onTogglePlayback = {},

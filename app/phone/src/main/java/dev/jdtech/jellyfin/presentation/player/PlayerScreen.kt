@@ -232,6 +232,9 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onEnterPip: () -> Unit,
     initialPositionOverrideMs: Long? = null,
+    initialMediaSourceId: String? = null,
+    initialAudioStreamIndex: Int? = null,
+    initialSubtitleStreamIndex: Int? = null,
     isPipSupported: Boolean = true,
     isInPictureInPictureMode: Boolean = false,
     resizeMode: PlayerResizeMode? = null,
@@ -983,6 +986,9 @@ fun PlayerScreen(
                                     itemKind = itemKind,
                                     startFromBeginning = startFromBeginning,
                                     initialPositionOverrideMs = initialPositionOverrideMs,
+                                    initialMediaSourceId = initialMediaSourceId,
+                                    initialAudioStreamIndex = initialAudioStreamIndex,
+                                    initialSubtitleStreamIndex = initialSubtitleStreamIndex,
                                 )
                                 playerView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                 playerView.setShutterBackgroundColor(

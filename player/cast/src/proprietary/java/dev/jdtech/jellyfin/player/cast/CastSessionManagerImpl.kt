@@ -71,7 +71,7 @@ constructor(
     private val jellyfinApi: JellyfinApi,
     private val appPreferences: AppPreferences,
     private val database: ServerDatabaseDao,
-) : CastSessionManager {
+) : GoogleCastSessionDelegate {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

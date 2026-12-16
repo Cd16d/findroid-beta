@@ -26,4 +26,7 @@ interface NetworkConnectivity {
      * minSdk. Returns false when network capabilities cannot be determined.
      */
     fun isRoaming(): Boolean
+
+    /** True when the active network uses cellular transport without Wi-Fi or Ethernet. */
+    fun isMobileNetwork(): Boolean = false
 }

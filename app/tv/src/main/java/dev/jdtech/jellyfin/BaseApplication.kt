@@ -15,6 +15,7 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import dagger.hilt.android.HiltAndroidApp
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.ReleaseTree
@@ -34,6 +35,8 @@ class BaseApplication :
 
     @Inject lateinit var accountSecurityManager: AccountSecurityManager
 
+    @Inject lateinit var jellyfinRemoteReceiver: JellyfinRemoteReceiver
+
     private var activeActivityCount = 0
 
     companion object {
@@ -50,11 +53,13 @@ class BaseApplication :
         }
         registerActivityLifecycleCallbacks(this)
         serverConnectionManager.startMonitoring()
+        jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = true)
     }
 
     override fun onActivityStarted(activity: Activity) {
         if (activeActivityCount == 0) {
             accountSecurityManager.onAppForegrounded()
+            jellyfinRemoteReceiver.onAppForegrounded()
         }
         activeActivityCount++
         isAppInForeground = activeActivityCount > 0
@@ -65,6 +70,7 @@ class BaseApplication :
         isAppInForeground = activeActivityCount > 0
         if (activeActivityCount == 0 && !activity.isChangingConfigurations) {
             accountSecurityManager.onAppBackgrounded()
+            jellyfinRemoteReceiver.onAppBackgrounded()
         }
     }
 

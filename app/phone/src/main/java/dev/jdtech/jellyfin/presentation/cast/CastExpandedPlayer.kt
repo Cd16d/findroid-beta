@@ -1,18 +1,22 @@
 package dev.jdtech.jellyfin.presentation.cast
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -48,16 +52,26 @@ import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
 import dev.jdtech.jellyfin.models.FindroidSegment
+import dev.jdtech.jellyfin.player.cast.models.Device
+import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.player.core.R as PlayerCoreR
 import dev.jdtech.jellyfin.player.core.domain.models.Track
+import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
 import dev.jdtech.jellyfin.presentation.cast.components.CastChaptersDialog
-import dev.jdtech.jellyfin.presentation.cast.components.CastExpandedPlayerBottomSection
+import dev.jdtech.jellyfin.presentation.cast.components.CastExpandedPlayerControlsDeck
+import dev.jdtech.jellyfin.presentation.cast.components.CastExpandedPlayerHeader
+import dev.jdtech.jellyfin.presentation.cast.components.CastExpandedPlayerTitleAndTimeline
+import dev.jdtech.jellyfin.presentation.cast.components.CastRemoteControlView
+import dev.jdtech.jellyfin.presentation.cast.components.CastSettingsDialog
 import dev.jdtech.jellyfin.presentation.cast.components.CastTrackSelectionDialog
 import dev.jdtech.jellyfin.presentation.cast.components.PlayerTopSection
+import dev.jdtech.jellyfin.presentation.cast.components.RemoteDpadControl
+import dev.jdtech.jellyfin.presentation.cast.components.RemoteNavigationBar
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jellyfin.sdk.model.api.GeneralCommandType
 
 /**
  * Main Composable for the expanded Google Cast player sheet/panel.
@@ -102,6 +116,11 @@ fun CastExpandedPlayer(
                 onSubtitleTrackSelected = { viewModel.onSubtitleTrackSelected(it) },
                 onDeviceClick = onDeviceClick,
                 onClose = onClose,
+                onSetVideoQuality = { viewModel.setVideoQuality(it) },
+                onRefreshAutoQuality = { viewModel.refreshAutoQuality() },
+                onSendRemoteCommand = { viewModel.sendRemoteCommand(it) },
+                onStopPlayback = { viewModel.stopPlayback() },
+                onDisconnect = { viewModel.disconnect() },
             )
         }
 
@@ -192,6 +211,11 @@ data class CastPlayerActions(
     val onClose: () -> Unit,
     val onDragCollapse: ((Float) -> Unit)? = null,
     val onDragCollapseEnd: ((Float) -> Unit)? = null,
+    val onSetVideoQuality: (VideoQualityOption) -> Unit = {},
+    val onRefreshAutoQuality: () -> Unit = {},
+    val onSendRemoteCommand: (GeneralCommandType) -> Unit = {},
+    val onStopPlayback: () -> Unit = {},
+    val onDisconnect: () -> Unit = {},
 )
 
 /**
@@ -213,7 +237,20 @@ internal fun CastExpandedPlayerLayout(
     var scrubPosition by remember { mutableFloatStateOf(0f) }
     var showTrackSelection by remember { mutableStateOf(false) }
     var showChaptersSelection by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var trackType by remember { mutableIntStateOf(C.TRACK_TYPE_AUDIO) }
+    var isRemoteMode by
+        remember(uiState.connectedDevice?.id) {
+            mutableStateOf(uiState.supportsRemoteNavigation && !uiState.fileLoaded)
+        }
+
+    LaunchedEffect(
+        uiState.connectedDevice?.id,
+        uiState.supportsRemoteNavigation,
+        uiState.fileLoaded,
+    ) {
+        isRemoteMode = uiState.supportsRemoteNavigation && !uiState.fileLoaded
+    }
 
     val configuration = LocalConfiguration.current
     val isLandscape =
@@ -267,6 +304,8 @@ internal fun CastExpandedPlayerLayout(
 
     val topPadding = safePadding.top
 
+    val isLandscapePhone = isLandscape && !isExpandedScreen
+
     MaterialTheme(colorScheme = activeThemeColors.colorScheme) {
         Box(modifier = modifier.fillMaxSize()) {
             Column(
@@ -275,75 +314,174 @@ internal fun CastExpandedPlayerLayout(
                         .padding(
                             top = topPadding,
                             bottom = safePadding.bottom,
-                            start = safePadding.start,
+                            start = if (isExpandedScreen) 0.dp else safePadding.start,
                             end = safePadding.end,
                         ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (isLandscape && !isExpandedScreen) {
+                CastExpandedPlayerHeader(
+                    deviceName = uiState.connectedDevice?.name,
+                    onClose = actions.onClose,
+                    onDeviceClick = actions.onDeviceClick,
+                    deviceSource = uiState.deviceSource,
+                    supportsRemoteNavigation = uiState.supportsRemoteNavigation,
+                    isRemoteMode = isRemoteMode,
+                    onSelectRemoteMode = { isRemoteMode = it },
+                    onDisconnect = actions.onDisconnect,
+                    showSettingsButton = uiState.hasSettingsOptions,
+                    onSettingsClick = { showSettingsDialog = true },
+                    isExpandedScreen = isExpandedScreen,
+                    themeColors = activeThemeColors,
+                )
+
+                val showRemote = isRemoteMode && uiState.supportsRemoteNavigation
+                if (isLandscapePhone) {
                     Row(
                         modifier =
-                            Modifier.fillMaxSize()
+                            Modifier.weight(1f)
+                                .fillMaxWidth()
                                 .padding(horizontal = 24.dp)
                                 .padding(bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PlayerTopSection(
-                            uiState = uiState,
-                            isScrubbing = isScrubbing,
-                            scrubPosition = scrubPosition,
-                            onClose = actions.onClose,
-                            onDeviceClick = actions.onDeviceClick,
+                        AnimatedContent(
+                            targetState = showRemote,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(220)) togetherWith
+                                    fadeOut(animationSpec = tween(180))
+                            },
                             modifier = Modifier.weight(1f).fillMaxHeight(),
-                            onDragCollapse = actions.onDragCollapse,
-                            onDragCollapseEnd = actions.onDragCollapseEnd,
-                            isExpandedScreen = isExpandedScreen,
-                            themeColors = activeThemeColors,
-                        )
+                            label = "castLandscapeLeftSwitch",
+                        ) { remoteActive ->
+                            if (remoteActive) {
+                                BoxWithConstraints(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    val dpadSize =
+                                        minOf(maxWidth, maxHeight, 224.dp).coerceAtLeast(160.dp)
+                                    RemoteDpadControl(
+                                        dpadSize = dpadSize,
+                                        supportedCommands = uiState.supportedRemoteCommands,
+                                        supportsRemoteNavigation = uiState.supportsRemoteNavigation,
+                                        onSendCommand = actions.onSendRemoteCommand,
+                                        themeColors = activeThemeColors,
+                                    )
+                                }
+                            } else {
+                                PlayerTopSection(
+                                    uiState = uiState,
+                                    isScrubbing = isScrubbing,
+                                    scrubPosition = scrubPosition,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onDragCollapse = actions.onDragCollapse,
+                                    onDragCollapseEnd = actions.onDragCollapseEnd,
+                                    isExpandedScreen = isExpandedScreen,
+                                )
+                            }
+                        }
 
-                        CastExpandedPlayerBottomSection(
-                            uiState = uiState,
-                            isScrubbing = isScrubbing,
-                            scrubPosition = scrubPosition,
-                            onScrubStart = onScrubStart,
-                            onScrubStop = onScrubStop,
-                            onPlay = actions.onPlay,
-                            onPause = actions.onPause,
-                            onPlayPreviousItem = actions.onPlayPreviousItem,
-                            onPlayNextItem = actions.onPlayNextItem,
-                            onSkipSegment = actions.onSkipSegment,
-                            onVolumeChange = actions.onVolumeChange,
-                            onClickAudio = onClickAudio,
-                            onClickSubtitle = onClickSubtitle,
+                        Column(
                             modifier = Modifier.weight(1.25f),
-                            onOpenChapters = onOpenChapters,
-                            themeColors = activeThemeColors,
-                            isLandscapePhone = true,
-                        )
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            AnimatedContent(
+                                targetState = showRemote,
+                                transitionSpec = {
+                                    fadeIn(animationSpec = tween(220)) togetherWith
+                                        fadeOut(animationSpec = tween(180))
+                                },
+                                label = "castLandscapeRightTopSwitch",
+                            ) { remoteActive ->
+                                if (remoteActive) {
+                                    RemoteNavigationBar(
+                                        supportedCommands = uiState.supportedRemoteCommands,
+                                        supportsRemoteNavigation = uiState.supportsRemoteNavigation,
+                                        onSendCommand = actions.onSendRemoteCommand,
+                                        themeColors = activeThemeColors,
+                                    )
+                                } else {
+                                    CastExpandedPlayerTitleAndTimeline(
+                                        uiState = uiState,
+                                        isScrubbing = isScrubbing,
+                                        scrubPosition = scrubPosition,
+                                        onScrubStart = onScrubStart,
+                                        onScrubStop = onScrubStop,
+                                        themeColors = activeThemeColors,
+                                        isLandscapePhone = true,
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            CastExpandedPlayerControlsDeck(
+                                uiState = uiState,
+                                onPlay = actions.onPlay,
+                                onPause = actions.onPause,
+                                onPlayPreviousItem = actions.onPlayPreviousItem,
+                                onPlayNextItem = actions.onPlayNextItem,
+                                onSkipSegment = actions.onSkipSegment,
+                                onVolumeChange = actions.onVolumeChange,
+                                onClickAudio = onClickAudio,
+                                onClickSubtitle = onClickSubtitle,
+                                onOpenChapters = onOpenChapters,
+                                themeColors = activeThemeColors,
+                                isLandscapePhone = true,
+                            )
+                        }
                     }
                 } else {
-                    PlayerTopSection(
-                        uiState = uiState,
-                        isScrubbing = isScrubbing,
-                        scrubPosition = scrubPosition,
-                        onClose = actions.onClose,
-                        onDeviceClick = actions.onDeviceClick,
-                        modifier = Modifier.weight(1f),
-                        onDragCollapse = actions.onDragCollapse,
-                        onDragCollapseEnd = actions.onDragCollapseEnd,
-                        isExpandedScreen = isExpandedScreen,
-                        themeColors = activeThemeColors,
-                    )
+                    AnimatedContent(
+                        targetState = showRemote,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(220)) togetherWith
+                                fadeOut(animationSpec = tween(180))
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        label = "castPlayerRemoteSwitch",
+                    ) { remoteActive ->
+                        if (remoteActive) {
+                            CastRemoteControlView(
+                                uiState = uiState,
+                                onSendCommand = actions.onSendRemoteCommand,
+                                themeColors = activeThemeColors,
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                PlayerTopSection(
+                                    uiState = uiState,
+                                    isScrubbing = isScrubbing,
+                                    scrubPosition = scrubPosition,
+                                    modifier = Modifier.weight(1f),
+                                    onDragCollapse = actions.onDragCollapse,
+                                    onDragCollapseEnd = actions.onDragCollapseEnd,
+                                    isExpandedScreen = isExpandedScreen,
+                                )
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                                Spacer(modifier = Modifier.height(24.dp))
 
-                    CastExpandedPlayerBottomSection(
+                                CastExpandedPlayerTitleAndTimeline(
+                                    uiState = uiState,
+                                    isScrubbing = isScrubbing,
+                                    scrubPosition = scrubPosition,
+                                    onScrubStart = onScrubStart,
+                                    onScrubStop = onScrubStop,
+                                    themeColors = activeThemeColors,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    CastExpandedPlayerControlsDeck(
                         uiState = uiState,
-                        isScrubbing = isScrubbing,
-                        scrubPosition = scrubPosition,
-                        onScrubStart = onScrubStart,
-                        onScrubStop = onScrubStop,
                         onPlay = actions.onPlay,
                         onPause = actions.onPause,
                         onPlayPreviousItem = actions.onPlayPreviousItem,
@@ -355,6 +493,7 @@ internal fun CastExpandedPlayerLayout(
                         onOpenChapters = onOpenChapters,
                         themeColors = activeThemeColors,
                     )
+
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }
@@ -377,6 +516,16 @@ internal fun CastExpandedPlayerLayout(
                 segments = uiState.segments,
                 onChapterSelected = { startTimeMs -> actions.onSeek(startTimeMs) },
                 onDismiss = onDismissChaptersSelection,
+                modifier = Modifier.padding(bottom = safePadding.bottom),
+            )
+
+            CastSettingsDialog(
+                visible = showSettingsDialog,
+                uiState = uiState,
+                onQualitySelected = actions.onSetVideoQuality,
+                onRefreshSpeedTest = actions.onRefreshAutoQuality,
+                onStopPlayback = actions.onStopPlayback,
+                onDismiss = { showSettingsDialog = false },
                 modifier = Modifier.padding(bottom = safePadding.bottom),
             )
         }
@@ -455,6 +604,35 @@ private fun CastExpandedPlayerExpandedPreview() {
     }
 }
 
+@Preview(name = "Jellyfin TV Remote - Portrait", showBackground = true)
+@Composable
+private fun CastExpandedPlayerTvRemotePortraitPreview() {
+    FindroidTheme(darkTheme = true) {
+        CastExpandedPlayerLayout(
+            isExpandedScreen = false,
+            uiState = mockUiStateTvRemote(),
+            actions = mockActions(),
+        )
+    }
+}
+
+@Preview(
+    name = "Jellyfin TV Remote - Landscape",
+    showBackground = true,
+    widthDp = 800,
+    heightDp = 400,
+)
+@Composable
+private fun CastExpandedPlayerTvRemoteLandscapePreview() {
+    FindroidTheme(darkTheme = true) {
+        CastExpandedPlayerLayout(
+            isExpandedScreen = false,
+            uiState = mockUiStateTvRemote(),
+            actions = mockActions(),
+        )
+    }
+}
+
 private fun mockActions() =
     CastPlayerActions(
         onPlay = {},
@@ -501,4 +679,29 @@ private fun mockUiStateMovie() =
         currentTrickplay = null,
         currentChapters = emptyList(),
         fileLoaded = true,
+    )
+
+private fun mockUiStateTvRemote() =
+    CastPlayerViewModel.UiState(
+        connectedDevice =
+            Device(
+                id = "jf:tv1",
+                name = "Shield TV",
+                source = DeviceSource.JELLYFIN_SESSION,
+                clientName = "Findroid TV",
+                supportedCommands =
+                    setOf(
+                        GeneralCommandType.MOVE_UP,
+                        GeneralCommandType.MOVE_DOWN,
+                        GeneralCommandType.MOVE_LEFT,
+                        GeneralCommandType.MOVE_RIGHT,
+                        GeneralCommandType.SELECT,
+                        GeneralCommandType.BACK,
+                        GeneralCommandType.GO_HOME,
+                        GeneralCommandType.GO_TO_SETTINGS,
+                        GeneralCommandType.SET_VOLUME,
+                        GeneralCommandType.TOGGLE_MUTE,
+                    ),
+            ),
+        fileLoaded = false,
     )

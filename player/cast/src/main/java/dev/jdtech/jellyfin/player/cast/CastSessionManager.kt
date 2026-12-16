@@ -17,6 +17,8 @@ interface CastSessionManager {
 
     fun updateDiscovery(flags: Int = MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY)
 
+    fun setDeviceSheetVisible(visible: Boolean) {}
+
     fun resolveCastBaseUrl(): String?
 
     fun connect(device: Device)

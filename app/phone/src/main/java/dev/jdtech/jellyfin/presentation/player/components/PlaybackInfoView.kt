@@ -59,6 +59,7 @@ import kotlinx.coroutines.isActive
 fun PlaybackInfoView(
     infoData: PlaybackInfoData,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(bottom = 24.dp),
     onOpened: () -> Unit = {},
     onRefresh: () -> Unit = {},
 ) {
@@ -72,7 +73,7 @@ fun PlaybackInfoView(
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { PlaybackSessionSectionCard(playback = infoData.playback) }
