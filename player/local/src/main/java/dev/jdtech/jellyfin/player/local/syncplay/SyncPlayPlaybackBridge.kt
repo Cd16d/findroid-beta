@@ -319,6 +319,28 @@ class SyncPlayPlaybackBridge(
         }
     }
 
+    fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        if (!syncPlayManager.state.value.isActive) {
+            pausedForAudioFocusLossInSyncPlay = false
+            return
+        }
+        if (
+            playbackSuppressionReason ==
+                Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        ) {
+            pausedForAudioFocusLossInSyncPlay = true
+        } else if (
+            playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+                pausedForAudioFocusLossInSyncPlay
+        ) {
+            pausedForAudioFocusLossInSyncPlay = false
+            catchUpToLiveAnchorIfPlaying()
+            if (shouldBePlaying() && !player.isPlaying) {
+                player.play()
+            }
+        }
+    }
+
     fun onIsPlayingChanged(isPlaying: Boolean) {
         if (!syncPlayManager.state.value.isActive) {
             pausedForAudioFocusLossInSyncPlay = false

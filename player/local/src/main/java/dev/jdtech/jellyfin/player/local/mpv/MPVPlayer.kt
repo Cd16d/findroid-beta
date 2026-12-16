@@ -371,7 +371,7 @@ private constructor(
             audioFocusRequest =
                 AudioFocusRequestCompat.Builder(AudioManagerCompat.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(audioAttributes)
-                    .setOnAudioFocusChangeListener(this)
+                    .setOnAudioFocusChangeListener(this, handler)
                     .build()
             val res = AudioManagerCompat.requestAudioFocus(audioManager, audioFocusRequest)
             if (res != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
@@ -447,6 +447,9 @@ private constructor(
 
     @Player.State private var playbackState: Int = STATE_IDLE
     private var currentPlayWhenReady: Boolean = false
+    @Player.PlaybackSuppressionReason
+    private var playbackSuppressionReason: Int = PLAYBACK_SUPPRESSION_REASON_NONE
+    private var isDuckedForAudioFocus: Boolean = false
 
     @Player.RepeatMode private var repeatMode: Int = REPEAT_MODE_OFF
     private var currentTracks: Tracks = Tracks.EMPTY
@@ -862,7 +865,10 @@ private constructor(
                                 currentPositionMs =
                                     (preciseReadySec * C.MILLIS_PER_SECOND).roundToLong()
                             }
-                            if (playWhenReady) {
+                            if (
+                                playWhenReady &&
+                                    playbackSuppressionReason == PLAYBACK_SUPPRESSION_REASON_NONE
+                            ) {
                                 Timber.d("Starting playback...")
                                 if (handleAudioFocus) {
                                     val res =
@@ -919,6 +925,8 @@ private constructor(
         @Player.PlayWhenReadyChangeReason
         playWhenReadyChangeReason: Int = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
         @Player.State playbackState: Int = getPlaybackState(),
+        @Player.PlaybackSuppressionReason
+        playbackSuppressionReason: Int = getPlaybackSuppressionReason(),
     ) {
         val wasPlaying = isPlaying
         if (playbackState != getPlaybackState()) {
@@ -931,6 +939,12 @@ private constructor(
             this.currentPlayWhenReady = playWhenReady
             listeners.queueEvent(EVENT_PLAY_WHEN_READY_CHANGED) { listener ->
                 listener.onPlayWhenReadyChanged(playWhenReady, playWhenReadyChangeReason)
+            }
+        }
+        if (playbackSuppressionReason != getPlaybackSuppressionReason()) {
+            this.playbackSuppressionReason = playbackSuppressionReason
+            listeners.queueEvent(EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED) { listener ->
+                listener.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
             }
         }
         if (wasPlaying != isPlaying) {
@@ -951,7 +965,11 @@ private constructor(
             return
         }
         val shouldBuffer =
-            isSeekInProgress || isPausedForCache || (currentPlayWhenReady && isCoreIdle)
+            isSeekInProgress ||
+                isPausedForCache ||
+                (currentPlayWhenReady &&
+                    playbackSuppressionReason == PLAYBACK_SUPPRESSION_REASON_NONE &&
+                    isCoreIdle)
         setPlayerStateAndNotifyIfChanged(
             playbackState = if (shouldBuffer) STATE_BUFFERING else STATE_READY,
         )
@@ -1064,27 +1082,59 @@ private constructor(
         }
 
     // AudioFocus
+    private fun restoreDuckedVolumeIfNeeded() {
+        if (isDuckedForAudioFocus) {
+            isDuckedForAudioFocus = false
+            mpv.command(arrayOf("multiply", "volume", "${1f / AUDIO_FOCUS_DUCKING}"))
+        }
+    }
+
     override fun onAudioFocusChange(focusChange: Int) {
+        if (isReleased) return
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                val wasPlaying = isPlaying
-                if (wasPlaying) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                restoreDuckedVolumeIfNeeded()
+                if (
+                    currentPlayWhenReady ||
+                        playbackSuppressionReason != PLAYBACK_SUPPRESSION_REASON_NONE
+                ) {
                     setPlayerStateAndNotifyIfChanged(
                         playWhenReady = false,
                         playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
+                        playbackSuppressionReason = PLAYBACK_SUPPRESSION_REASON_NONE,
+                    )
+                    mpv.setPropertyBoolean("pause", true)
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (currentPlayWhenReady) {
+                    setPlayerStateAndNotifyIfChanged(
+                        playbackSuppressionReason =
+                            PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
                     )
                     mpv.setPropertyBoolean("pause", true)
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                val wasPlaying = isPlaying
-                if (wasPlaying) mpv.command(arrayOf("multiply", "volume", "$AUDIO_FOCUS_DUCKING"))
+                if (isPlaying && !isDuckedForAudioFocus) {
+                    isDuckedForAudioFocus = true
+                    mpv.command(arrayOf("multiply", "volume", "$AUDIO_FOCUS_DUCKING"))
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                val wasPlaying = isPlaying
-                if (wasPlaying) mpv.setPropertyBoolean("pause", false)
-                mpv.command(arrayOf("multiply", "volume", "${1f / AUDIO_FOCUS_DUCKING}"))
+                restoreDuckedVolumeIfNeeded()
+                if (
+                    playbackSuppressionReason ==
+                        PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+                ) {
+                    setPlayerStateAndNotifyIfChanged(
+                        playbackSuppressionReason = PLAYBACK_SUPPRESSION_REASON_NONE,
+                    )
+                    if (currentPlayWhenReady && isPlayerReady) {
+                        mpv.setPropertyBoolean("pause", false)
+                        updateBufferingState()
+                    }
+                }
             }
         }
     }
@@ -1449,7 +1499,7 @@ private constructor(
      * @see Player.Listener.onPlaybackSuppressionReasonChanged
      */
     override fun getPlaybackSuppressionReason(): Int {
-        return PLAYBACK_SUPPRESSION_REASON_NONE
+        return playbackSuppressionReason
     }
 
     /**
@@ -1476,10 +1526,14 @@ private constructor(
      */
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         if (!playWhenReady) {
-            if (currentPlayWhenReady != false) {
+            if (
+                currentPlayWhenReady != false ||
+                    playbackSuppressionReason != PLAYBACK_SUPPRESSION_REASON_NONE
+            ) {
                 setPlayerStateAndNotifyIfChanged(
                     playWhenReady = false,
                     playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
+                    playbackSuppressionReason = PLAYBACK_SUPPRESSION_REASON_NONE,
                 )
             }
             if (isPlayerReady) {
@@ -1498,19 +1552,28 @@ private constructor(
                     true
                 }
             if (focusGranted) {
-                if (!currentPlayWhenReady) {
+                restoreDuckedVolumeIfNeeded()
+                if (
+                    !currentPlayWhenReady ||
+                        playbackSuppressionReason != PLAYBACK_SUPPRESSION_REASON_NONE
+                ) {
                     setPlayerStateAndNotifyIfChanged(
                         playWhenReady = true,
                         playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
+                        playbackSuppressionReason = PLAYBACK_SUPPRESSION_REASON_NONE,
                     )
                 }
                 mpv.setPropertyBoolean("pause", false)
             } else {
                 mpv.setPropertyBoolean("pause", true)
-                if (currentPlayWhenReady) {
+                if (
+                    currentPlayWhenReady ||
+                        playbackSuppressionReason != PLAYBACK_SUPPRESSION_REASON_NONE
+                ) {
                     setPlayerStateAndNotifyIfChanged(
                         playWhenReady = false,
                         playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS,
+                        playbackSuppressionReason = PLAYBACK_SUPPRESSION_REASON_NONE,
                     )
                 }
             }
@@ -1521,11 +1584,16 @@ private constructor(
                 } else {
                     playbackState
                 }
-            if (!currentPlayWhenReady || nextState != playbackState) {
+            if (
+                !currentPlayWhenReady ||
+                    nextState != playbackState ||
+                    playbackSuppressionReason != PLAYBACK_SUPPRESSION_REASON_NONE
+            ) {
                 setPlayerStateAndNotifyIfChanged(
                     playWhenReady = true,
                     playWhenReadyChangeReason = PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST,
                     playbackState = nextState,
+                    playbackSuppressionReason = PLAYBACK_SUPPRESSION_REASON_NONE,
                 )
             }
         }
@@ -1784,6 +1852,8 @@ private constructor(
                 AudioManagerCompat.abandonAudioFocusRequest(audioManager, audioFocusRequest)
             } catch (_: Exception) {}
         }
+        isDuckedForAudioFocus = false
+        playbackSuppressionReason = PLAYBACK_SUPPRESSION_REASON_NONE
         resetInternalState()
         handler.removeCallbacksAndMessages(null)
         _videoOutputState.value =

@@ -3292,6 +3292,10 @@ constructor(
         }
     }
 
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        syncPlayBridge.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
+    }
+
     override fun onPlaybackStateChanged(state: Int) {
         when (state) {
             Player.STATE_READY -> {
