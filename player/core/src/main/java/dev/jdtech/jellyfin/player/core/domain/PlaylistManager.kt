@@ -45,6 +45,7 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
     private var currentSeasonIndex: Int? = null
     private var cachedSeasons: List<FindroidSeason>? = null
     private val loadedSeasonIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
+    private val exhaustedSeasonIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
     private val hydratedEpisodeIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
     /** The index of the currently active media item in the playlist. */
@@ -134,6 +135,7 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
 
         cachedSeasons = null
         loadedSeasonIds.clear()
+        exhaustedSeasonIds.clear()
         hydratedEpisodeIds.clear()
 
         val initialItem =
@@ -387,7 +389,11 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
         val seasonIdx = boundarySeasonIdx ?: return false
         if (seasonIdx <= 1) return false
         val seasons = cachedSeasons
-        return seasons?.any { it.indexNumber in 1 until seasonIdx } ?: true
+        return seasons?.any {
+            it.indexNumber in 1 until seasonIdx &&
+                it.id !in loadedSeasonIds &&
+                it.id !in exhaustedSeasonIds
+        } ?: true
     }
 
     /**
@@ -409,11 +415,10 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
         if (idx in 0 until lastIdx) return true
         if (idx < 0 || seriesId == null) return false
         val seasonIdx = boundarySeasonIdx ?: return false
+        if (seasonIdx <= 0) return false
         val seasons = cachedSeasons ?: return false
-        return if (seasonIdx > 0) {
-            seasons.any { it.indexNumber > seasonIdx }
-        } else {
-            seasons.any { it.indexNumber > 0 }
+        return seasons.any {
+            it.indexNumber > seasonIdx && it.id !in loadedSeasonIds && it.id !in exhaustedSeasonIds
         }
     }
 
@@ -516,34 +521,40 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
             synchronized(items) {
                 (items.lastOrNull() as? FindroidEpisode)?.parentIndexNumber ?: currentSeasonIndex
             } ?: return false
+        // Do not advance from Season 0 (Specials) or unnumbered seasons into Season 1
+        if (boundarySeasonIdx <= 0) return false
         try {
             val seasons = cachedSeasons ?: repository.getSeasons(sId).also { cachedSeasons = it }
-            val nextSeason =
-                if (boundarySeasonIdx > 0) {
-                    seasons
-                        .filter { it.indexNumber > boundarySeasonIdx && it.id !in loadedSeasonIds }
-                        .minByOrNull { it.indexNumber }
-                } else {
-                    seasons
-                        .filter { it.indexNumber > 0 && it.id !in loadedSeasonIds }
-                        .minByOrNull { it.indexNumber }
-                } ?: return false
+            val candidates =
+                seasons
+                    .filter {
+                        it.indexNumber > boundarySeasonIdx &&
+                            it.id !in loadedSeasonIds &&
+                            it.id !in exhaustedSeasonIds
+                    }
+                    .sortedBy { it.indexNumber }
 
-            val nextEpisodes =
-                repository
-                    .getEpisodes(
-                        seriesId = sId,
-                        seasonId = nextSeason.id,
-                        fields = null,
-                    )
-                    .filter { !it.missing }
+            for (nextSeason in candidates) {
+                val nextEpisodes =
+                    repository
+                        .getEpisodes(
+                            seriesId = sId,
+                            seasonId = nextSeason.id,
+                            fields = null,
+                        )
+                        .filter { !it.missing }
 
-            if (nextEpisodes.isEmpty()) return false
+                if (nextEpisodes.isEmpty()) {
+                    exhaustedSeasonIds.add(nextSeason.id)
+                    continue
+                }
 
-            val newItems = nextEpisodes.flatMap { it.toPlaylist() }
-            loadedSeasonIds.add(nextSeason.id)
-            synchronized(items) { items.addAll(newItems) }
-            return true
+                val newItems = nextEpisodes.flatMap { it.toPlaylist() }
+                loadedSeasonIds.add(nextSeason.id)
+                synchronized(items) { items.addAll(newItems) }
+                return true
+            }
+            return false
         } catch (e: Exception) {
             Timber.e(e, "Failed to load next season episodes")
             return false
@@ -561,29 +572,37 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
 
         try {
             val seasons = cachedSeasons ?: repository.getSeasons(sId).also { cachedSeasons = it }
-            val prevSeason =
+            val candidates =
                 seasons
                     .filter {
-                        it.indexNumber in 1 until boundarySeasonIdx && it.id !in loadedSeasonIds
+                        it.indexNumber in 1 until boundarySeasonIdx &&
+                            it.id !in loadedSeasonIds &&
+                            it.id !in exhaustedSeasonIds
                     }
-                    .maxByOrNull { it.indexNumber } ?: return false
+                    .sortedByDescending { it.indexNumber }
 
-            val prevEpisodes =
-                repository
-                    .getEpisodes(
-                        seriesId = sId,
-                        seasonId = prevSeason.id,
-                        fields = null,
-                    )
-                    .filter { !it.missing }
+            for (prevSeason in candidates) {
+                val prevEpisodes =
+                    repository
+                        .getEpisodes(
+                            seriesId = sId,
+                            seasonId = prevSeason.id,
+                            fields = null,
+                        )
+                        .filter { !it.missing }
 
-            if (prevEpisodes.isEmpty()) return false
+                if (prevEpisodes.isEmpty()) {
+                    exhaustedSeasonIds.add(prevSeason.id)
+                    continue
+                }
 
-            val prevItems = prevEpisodes.flatMap { it.toPlaylist() }
-            loadedSeasonIds.add(prevSeason.id)
-            synchronized(items) { items.addAll(0, prevItems) }
-            currentItemIndex += prevItems.size
-            return true
+                val prevItems = prevEpisodes.flatMap { it.toPlaylist() }
+                loadedSeasonIds.add(prevSeason.id)
+                synchronized(items) { items.addAll(0, prevItems) }
+                currentItemIndex += prevItems.size
+                return true
+            }
+            return false
         } catch (e: Exception) {
             Timber.e(e, "Failed to load previous season episodes")
             return false
