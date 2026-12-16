@@ -1,6 +1,7 @@
 package dev.jdtech.jellyfin.repository
 
 import androidx.paging.PagingData
+import dev.jdtech.jellyfin.models.FindroidBoxSet
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -61,6 +62,9 @@ class DelegatingJellyfinRepository(
     override suspend fun getSeason(itemId: UUID): FindroidSeason = current().getSeason(itemId)
 
     override suspend fun getLibraries(): List<FindroidCollection> = current().getLibraries()
+
+    override suspend fun getItemCollections(itemId: UUID): List<FindroidBoxSet> =
+        current().getItemCollections(itemId)
 
     override suspend fun getItem(itemId: UUID): FindroidItem? = current().getItem(itemId)
 

@@ -1,6 +1,7 @@
 package dev.jdtech.jellyfin.repository
 
 import androidx.paging.PagingData
+import dev.jdtech.jellyfin.models.FindroidBoxSet
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -58,6 +59,9 @@ interface JellyfinRepository {
 
     /** Retrieves media libraries available to the current user. */
     suspend fun getLibraries(): List<FindroidCollection>
+
+    /** Retrieves collections (box sets) that contain the given item. */
+    suspend fun getItemCollections(itemId: UUID): List<FindroidBoxSet> = emptyList()
 
     /** Retrieves a generic media item by its ID. */
     suspend fun getItem(itemId: UUID): FindroidItem?

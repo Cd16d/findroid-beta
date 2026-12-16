@@ -6,6 +6,7 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.FindroidBoxSet
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -19,6 +20,7 @@ import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.Server
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
+import dev.jdtech.jellyfin.models.toFindroidBoxSet
 import dev.jdtech.jellyfin.models.toFindroidCollection
 import dev.jdtech.jellyfin.models.toFindroidEpisode
 import dev.jdtech.jellyfin.models.toFindroidItem
@@ -32,9 +34,18 @@ import dev.jdtech.jellyfin.models.toFindroidSource
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.io.File
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceOptionsDto
@@ -69,6 +80,10 @@ class JellyfinRepositoryImpl(
     private var cachedSuggestions: List<FindroidItem>? = null
     private var cachedSuggestionsUserId: UUID? = null
     private var cachedSuggestionsBaseUrl: String? = null
+    private val boxSetIndexMutex = Mutex()
+    @Volatile private var itemCollectionsUnsupportedBaseUrl: String? = null
+    private var cachedBoxSetIndexKey: Pair<String?, UUID?>? = null
+    private var cachedBoxSetIndex: List<Pair<FindroidBoxSet, Set<UUID>>> = emptyList()
 
     override suspend fun getAdditionalParts(itemId: UUID): List<FindroidPart> =
         withContext(Dispatchers.IO) {
@@ -143,6 +158,98 @@ class JellyfinRepositoryImpl(
                 .items
                 .mapNotNull { it.toFindroidCollection(this@JellyfinRepositoryImpl) }
                 .distinctBy { it.id }
+        }
+
+    override suspend fun getItemCollections(itemId: UUID): List<FindroidBoxSet> =
+        withContext(Dispatchers.IO) {
+            val userId = jellyfinApi.userId ?: return@withContext emptyList()
+            val baseUrl = jellyfinApi.api.baseUrl
+            if (itemCollectionsUnsupportedBaseUrl != baseUrl) {
+                try {
+                    return@withContext jellyfinApi.libraryApi
+                        .getItemCollections(itemId = itemId, userId = userId)
+                        .content
+                        .items
+                        .map { it.toFindroidBoxSet(this@JellyfinRepositoryImpl) }
+                        .distinctBy { it.id }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: InvalidStatusException) {
+                    if (e.status == 404 || e.status == 405) {
+                        itemCollectionsUnsupportedBaseUrl = baseUrl
+                    } else {
+                        Timber.w(e, "Failed to load collections for item $itemId")
+                        return@withContext emptyList()
+                    }
+                } catch (e: Exception) {
+                    Timber.w(e, "Failed to load collections for item $itemId")
+                    return@withContext emptyList()
+                }
+            }
+
+            // Fallback for Jellyfin <10.12 servers without /Items/{itemId}/Collections
+            try {
+                val index = boxSetIndexMutex.withLock {
+                    val key = baseUrl to userId
+                    if (cachedBoxSetIndexKey == key) {
+                        cachedBoxSetIndex
+                    } else {
+                        val boxSets =
+                            jellyfinApi.libraryApi
+                                .getItems(
+                                    userId = userId,
+                                    includeItemTypes = listOf(BaseItemKind.BOX_SET),
+                                    recursive = true,
+                                    limit = 100,
+                                )
+                                .content
+                                .items
+                                .map { it.toFindroidBoxSet(this@JellyfinRepositoryImpl) }
+                                .distinctBy { it.id }
+
+                        val semaphore = Semaphore(4)
+                        val built = coroutineScope {
+                            boxSets
+                                .map { boxSet ->
+                                    async {
+                                        semaphore.withPermit {
+                                            val childIds =
+                                                try {
+                                                    jellyfinApi.libraryApi
+                                                        .getItems(
+                                                            userId = userId,
+                                                            parentId = boxSet.id,
+                                                            enableImages = false,
+                                                            enableUserData = false,
+                                                        )
+                                                        .content
+                                                        .items
+                                                        .mapTo(mutableSetOf()) { it.id }
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (_: Exception) {
+                                                    emptySet()
+                                                }
+                                            boxSet to childIds
+                                        }
+                                    }
+                                }
+                                .awaitAll()
+                        }
+                        cachedBoxSetIndexKey = key
+                        cachedBoxSetIndex = built
+                        built
+                    }
+                }
+                index.mapNotNull { (boxSet, childIds) ->
+                    if (itemId in childIds) boxSet else null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Fallback collection lookup failed for item $itemId")
+                emptyList()
+            }
         }
 
     override suspend fun getItem(itemId: UUID): FindroidItem? =

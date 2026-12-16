@@ -192,6 +192,7 @@ fun PlayerChaptersAndEpisodesSheet(
         PlayerNavTab.INFO -> {
             PlayerItemInfoContent(
                 viewModel = viewModel,
+                onPlayItem = onDismiss,
                 modifier = modifier,
             )
         }

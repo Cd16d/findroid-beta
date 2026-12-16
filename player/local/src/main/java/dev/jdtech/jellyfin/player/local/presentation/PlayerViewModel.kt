@@ -44,6 +44,7 @@ import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
+import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.player.core.R as CoreR
 import dev.jdtech.jellyfin.player.core.domain.PlayMethodHelper
 import dev.jdtech.jellyfin.player.core.domain.PlaybackManager
@@ -105,6 +106,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -126,6 +128,25 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.PlayMethod
 import timber.log.Timber
+
+data class PlayerCollectionSection(
+    val id: UUID,
+    val name: String,
+    val items: List<FindroidItem>,
+)
+
+sealed interface PlayerInfoDestination {
+    data class Person(
+        val person: FindroidPerson,
+        val items: List<FindroidItem>,
+    ) : PlayerInfoDestination
+
+    data class MediaItem(
+        val item: FindroidItem,
+        val people: List<FindroidItemPerson>,
+        val collections: List<PlayerCollectionSection>,
+    ) : PlayerInfoDestination
+}
 
 @kotlin.OptIn(ExperimentalCoroutinesApi::class)
 @OptIn(UnstableApi::class)
@@ -210,9 +231,9 @@ constructor(
         val currentItem: FindroidItem? = null,
         val currentItemPeople: List<FindroidItemPerson> = emptyList(),
         val currentShow: FindroidShow? = null,
-        val selectedPerson: FindroidPerson? = null,
-        val selectedPersonItems: List<FindroidItem> = emptyList(),
-        val isLoadingPerson: Boolean = false,
+        val currentItemCollections: List<PlayerCollectionSection> = emptyList(),
+        val infoBackStack: List<PlayerInfoDestination> = emptyList(),
+        val isLoadingInfoDestination: Boolean = false,
         val isSeasonLoadError: Boolean = false,
         val isSeasonEpisodesError: Boolean = false,
         val maxTranscodeBitrateBps: Int = 120_000_000,
@@ -230,7 +251,9 @@ constructor(
     private var playbackProgressJob: Job? = null
     private var initializePlayerJob: Job? = null
     private var loadMetadataJob: Job? = null
+    private var loadCollectionsJob: Job? = null
     private var mediaItemTransitionJob: Job? = null
+    private var infoNavigationJob: Job? = null
     private var queueRunwayJob: Job? = null
     var selectedAudioStreamIndex: Int? = null
         private set
@@ -667,6 +690,8 @@ constructor(
         activeInitializeItemId = effectiveItemId
         mediaItemTransitionJob?.cancel()
         loadMetadataJob?.cancel()
+        loadCollectionsJob?.cancel()
+        infoNavigationJob?.cancel()
         currentMediaSourceId = null
         currentSource = null
         currentSourceItemId = null
@@ -1095,6 +1120,8 @@ constructor(
 
     fun loadItemMetadata(itemId: UUID) {
         loadMetadataJob?.cancel()
+        loadCollectionsJob?.cancel()
+        infoNavigationJob?.cancel()
         loadMetadataJob = viewModelScope.launch {
             try {
                 val item = repository.getItem(itemId)
@@ -1252,6 +1279,12 @@ constructor(
                         } else {
                             null
                         }
+                    val collectionTargetId =
+                        when (item) {
+                            is FindroidEpisode -> item.seriesId
+                            is FindroidMovie -> item.id
+                            else -> null
+                        }
                     val people: List<FindroidItemPerson> =
                         when (item) {
                             is FindroidMovie -> item.people
@@ -1282,13 +1315,25 @@ constructor(
                             currentItem = item,
                             currentItemPeople = people,
                             currentShow = show,
-                            selectedPerson = null,
-                            selectedPersonItems = emptyList(),
-                            isLoadingPerson = false,
+                            currentItemCollections = emptyList(),
+                            infoBackStack = emptyList(),
+                            isLoadingInfoDestination = false,
                         )
                     }
                     updateAvailableAudioTracks()
                     autoSelectDefaultSubtitleIfNeeded(player.currentTracks)
+                    if (collectionTargetId != null) {
+                        loadCollectionsJob = viewModelScope.launch {
+                            val collections = loadCollectionsForItem(collectionTargetId)
+                            _uiState.update { state ->
+                                if (state.currentItem?.id == item.id) {
+                                    state.copy(currentItemCollections = collections)
+                                } else {
+                                    state
+                                }
+                            }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 if (e !is CancellationException) {
@@ -1327,45 +1372,248 @@ constructor(
         }
     }
 
+    private suspend fun loadCollectionsForItem(itemId: UUID): List<PlayerCollectionSection> {
+        return try {
+            val boxSets = repository.getItemCollections(itemId)
+            if (boxSets.isEmpty()) return emptyList()
+            coroutineScope {
+                boxSets
+                    .map { boxSet ->
+                        async {
+                            val sectionItems =
+                                try {
+                                    repository
+                                        .getItems(
+                                            parentId = boxSet.id,
+                                            sortBy = SortBy.RELEASE_DATE,
+                                        )
+                                        .filter {
+                                            it is FindroidMovie ||
+                                                it is FindroidShow ||
+                                                it is FindroidEpisode
+                                        }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    emptyList()
+                                }
+                            if (sectionItems.isEmpty()) {
+                                null
+                            } else {
+                                PlayerCollectionSection(
+                                    id = boxSet.id,
+                                    name = boxSet.name,
+                                    items = sectionItems,
+                                )
+                            }
+                        }
+                    }
+                    .awaitAll()
+                    .filterNotNull()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Error loading collections for item $itemId")
+            emptyList()
+        }
+    }
+
     /**
      * Loads the details and server-available media items for a selected cast or crew member.
      *
      * @param personId Unique [UUID] of the person to inspect.
      */
     fun selectPerson(personId: UUID) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingPerson = true) }
+        infoNavigationJob?.cancel()
+        infoNavigationJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingInfoDestination = true) }
             try {
-                val person = repository.getPerson(personId)
-                val items =
-                    repository.getPersonItems(
-                        personIds = listOf(personId),
-                        includeTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
-                        recursive = true,
-                    )
-                _uiState.update {
-                    it.copy(
-                        selectedPerson = person,
-                        selectedPersonItems = items,
-                        isLoadingPerson = false,
+                val (person, personItems) =
+                    coroutineScope {
+                        val personDeferred = async { repository.getPerson(personId) }
+                        val itemsDeferred = async {
+                            repository.getPersonItems(
+                                personIds = listOf(personId),
+                                includeTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                                recursive = true,
+                            )
+                        }
+                        personDeferred.await() to itemsDeferred.await()
+                    }
+                _uiState.update { state ->
+                    state.copy(
+                        infoBackStack =
+                            state.infoBackStack +
+                                PlayerInfoDestination.Person(
+                                    person = person,
+                                    items = personItems,
+                                ),
+                        isLoadingInfoDestination = false,
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Error loading person $personId")
-                _uiState.update { it.copy(isLoadingPerson = false) }
+                _uiState.update { it.copy(isLoadingInfoDestination = false) }
             }
         }
     }
 
-    /** Clears the currently selected person, returning the player info sheet to item details. */
-    fun clearSelectedPerson() {
-        _uiState.update {
-            it.copy(
-                selectedPerson = null,
-                selectedPersonItems = emptyList(),
-                isLoadingPerson = false,
+    /** Loads and pushes an in-player media info view for [item] onto [UiState.infoBackStack]. */
+    fun selectInfoItem(item: FindroidItem) {
+        val stateSnapshot = _uiState.value
+        val currentDisplayedMediaId =
+            if (stateSnapshot.infoBackStack.isEmpty()) {
+                stateSnapshot.currentItem?.id
+            } else {
+                (stateSnapshot.infoBackStack.lastOrNull() as? PlayerInfoDestination.MediaItem)
+                    ?.item
+                    ?.id
+            }
+        if (item.id == currentDisplayedMediaId) return
+
+        infoNavigationJob?.cancel()
+        infoNavigationJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingInfoDestination = true) }
+            try {
+                val hydrated =
+                    try {
+                        when (item) {
+                            is FindroidMovie -> repository.getMovie(item.id)
+                            is FindroidShow -> repository.getShow(item.id)
+                            is FindroidEpisode -> repository.getEpisode(item.id)
+                            else -> repository.getItem(item.id) ?: item
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        item
+                    }
+                val collectionTargetId =
+                    when (hydrated) {
+                        is FindroidEpisode -> hydrated.seriesId
+                        else -> hydrated.id
+                    }
+                val collections = loadCollectionsForItem(collectionTargetId)
+                val people =
+                    when (hydrated) {
+                        is FindroidMovie -> hydrated.people
+                        is FindroidShow -> hydrated.people
+                        is FindroidEpisode -> hydrated.people
+                        else -> emptyList()
+                    }
+                _uiState.update { state ->
+                    state.copy(
+                        infoBackStack =
+                            state.infoBackStack +
+                                PlayerInfoDestination.MediaItem(
+                                    item = hydrated,
+                                    people = people,
+                                    collections = collections,
+                                ),
+                        isLoadingInfoDestination = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Error loading info item ${item.id}")
+                _uiState.update { it.copy(isLoadingInfoDestination = false) }
+            }
+        }
+    }
+
+    /** Pops the active destination from [UiState.infoBackStack]. */
+    fun popInfoDestination() {
+        infoNavigationJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                infoBackStack =
+                    if (state.infoBackStack.isNotEmpty()) state.infoBackStack.dropLast(1)
+                    else emptyList(),
+                isLoadingInfoDestination = false,
             )
         }
+    }
+
+    /** Starts playback of an item inspected inside the player info sheet. */
+    fun playInfoItem(item: FindroidItem) {
+        infoNavigationJob?.cancel()
+        _uiState.update { it.copy(infoBackStack = emptyList(), isLoadingInfoDestination = false) }
+        if (item is FindroidEpisode) {
+            playEpisode(item)
+            return
+        }
+        val syncState = syncPlayManager.state.value
+        if (syncState.isActive) {
+            viewModelScope.launch {
+                val targetItemId =
+                    when (item) {
+                        is FindroidShow -> {
+                            val nextUpId = runCatching {
+                                repository
+                                    .getNextUp(item.id)
+                                    .firstOrNull { !it.missing && it.canPlay }
+                                    ?.id
+                            }
+                                .getOrNull()
+                            nextUpId
+                                ?: runCatching {
+                                    val seasons =
+                                        repository
+                                            .getSeasons(item.id)
+                                            .sortedWith(
+                                                compareBy<FindroidSeason> {
+                                                        it.indexNumber == 0
+                                                    }
+                                                    .thenBy { it.indexNumber },
+                                            )
+                                    var firstEpisodeId: UUID? = null
+                                    for (season in seasons) {
+                                        val episode =
+                                            repository
+                                                .getEpisodes(
+                                                    seriesId = item.id,
+                                                    seasonId = season.id,
+                                                )
+                                                .firstOrNull { !it.missing && it.canPlay }
+                                        if (episode != null) {
+                                            firstEpisodeId = episode.id
+                                            break
+                                        }
+                                    }
+                                    firstEpisodeId
+                                }
+                                    .getOrNull()
+                        }
+
+                        else -> item.id
+                    } ?: return@launch
+                val existingEntry = syncState.queue.firstOrNull { it.itemId == targetItemId }
+                if (existingEntry != null) {
+                    syncPlayManager.requestSetPlaylistItem(existingEntry.playlistItemId)
+                } else {
+                    syncPlayManager.startPlaybackForItem(
+                        itemId = targetItemId,
+                        startPositionMs = 0L,
+                    )
+                }
+            }
+            return
+        }
+        val itemKind =
+            when (item) {
+                is FindroidMovie -> BaseItemKind.MOVIE.serialName
+                is FindroidShow -> BaseItemKind.SERIES.serialName
+                else -> ""
+            }
+        initializePlayer(
+            itemId = item.id,
+            itemKind = itemKind,
+            startFromBeginning = false,
+        )
     }
 
     /**
@@ -3388,6 +3636,8 @@ constructor(
         syncPlayBridge.release()
         mediaItemTransitionJob?.cancel()
         loadMetadataJob?.cancel()
+        loadCollectionsJob?.cancel()
+        infoNavigationJob?.cancel()
         queueRunwayJob?.cancel()
         stopPlaybackProgressJob()
         Timber.d("Clearing Player ViewModel")

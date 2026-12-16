@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.paging.PagingData
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.FindroidBoxSet
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidImages
@@ -90,6 +91,8 @@ class JellyfinRepositoryOfflineImpl(
     override suspend fun getLibraries(): List<FindroidCollection> {
         return emptyList()
     }
+
+    override suspend fun getItemCollections(itemId: UUID): List<FindroidBoxSet> = emptyList()
 
     override suspend fun getItem(itemId: UUID): FindroidItem? {
         return null

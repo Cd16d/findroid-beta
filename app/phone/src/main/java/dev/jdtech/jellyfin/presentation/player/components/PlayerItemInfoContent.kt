@@ -26,10 +26,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,8 +65,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyPersonDetail
+import dev.jdtech.jellyfin.core.presentation.dummy.dummyShow
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
 import dev.jdtech.jellyfin.core.presentation.theme.Yellow
@@ -74,6 +80,9 @@ import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidPerson
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.player.core.R as PlayerR
+import dev.jdtech.jellyfin.player.core.domain.models.PlayerImages
+import dev.jdtech.jellyfin.player.local.presentation.PlayerCollectionSection
+import dev.jdtech.jellyfin.player.local.presentation.PlayerInfoDestination
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
@@ -83,40 +92,30 @@ import java.util.UUID
 import org.jellyfin.sdk.model.api.PersonKind
 
 /**
- * In-player information view presenting movie or episode artwork, metadata, ratings, external
- * provider links, overview, and separate expandable Cast and Crew sections with in-player actor
+ * In-player information view presenting movie, series, or episode artwork, metadata, ratings,
+ * external provider links, overview, Cast/Crew sections, collections, and in-player actor/media
  * exploration.
  *
  * @param viewModel Active [PlayerViewModel] supplying playback state and media details.
+ * @param onPlayItem Callback invoked when the user starts playback of an inspected item.
  * @param modifier Optional [Modifier] applied to root container.
  */
 @Composable
 fun PlayerItemInfoContent(
     viewModel: PlayerViewModel,
+    onPlayItem: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-
-    // 1. In-player person exploration sub-view (Amazon X-Ray style)
-    if (uiState.selectedPerson != null) {
-        PlayerPersonDetailContent(
-            person = uiState.selectedPerson!!,
-            items = uiState.selectedPersonItems,
-            isLoading = uiState.isLoadingPerson,
-            onBack = { viewModel.clearSelectedPerson() },
-            onOpenUrl = { url ->
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-                    context.startActivity(intent)
-                } catch (_: Exception) {}
-            },
-            modifier = modifier,
-        )
-        return
+    val openUrl: (String) -> Unit = { url ->
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+            context.startActivity(intent)
+        } catch (_: Exception) {}
     }
 
-    if (uiState.isLoadingPerson) {
+    if (uiState.isLoadingInfoDestination) {
         Box(
             modifier = modifier.fillMaxSize().padding(32.dp),
             contentAlignment = Alignment.Center,
@@ -129,24 +128,114 @@ fun PlayerItemInfoContent(
         return
     }
 
-    val currentItem = uiState.currentItem
-    val isSeries = uiState.seriesId != null
-    val title = currentItem?.name?.ifBlank { uiState.currentItemTitle } ?: uiState.currentItemTitle
+    val currentPlayingRootId = uiState.seriesId ?: uiState.currentItem?.id
+    when (val destination = uiState.infoBackStack.lastOrNull()) {
+        is PlayerInfoDestination.Person -> {
+            key(destination.person.id) {
+                PlayerPersonDetailContent(
+                    person = destination.person,
+                    items = destination.items,
+                    currentPlayingRootId = currentPlayingRootId,
+                    onBack = { viewModel.popInfoDestination() },
+                    onMediaItemClick = { item -> viewModel.selectInfoItem(item) },
+                    onOpenUrl = openUrl,
+                    modifier = modifier,
+                )
+            }
+        }
 
-    // Subtitle construction
+        is PlayerInfoDestination.MediaItem -> {
+            key(destination.item.id) {
+                val canPlayItem =
+                    when (val target = destination.item) {
+                        is FindroidEpisode -> !target.missing && target.canPlay
+                        else -> target.canPlay
+                    }
+                val isCurrentlyPlaying = destination.item.id == uiState.currentItem?.id
+                PlayerMediaDetailsContent(
+                    item = destination.item,
+                    fallbackTitle = destination.item.name,
+                    fallbackSubtitle = null,
+                    fallbackImages = null,
+                    currentShow = destination.item as? FindroidShow,
+                    people = destination.people,
+                    collections = destination.collections,
+                    currentPlayingRootId = currentPlayingRootId,
+                    onPersonClick = { person -> viewModel.selectPerson(person.id) },
+                    onMediaItemClick = { item -> viewModel.selectInfoItem(item) },
+                    onOpenUrl = openUrl,
+                    onBack = { viewModel.popInfoDestination() },
+                    onPlay =
+                        if (canPlayItem && !isCurrentlyPlaying) {
+                            {
+                                viewModel.playInfoItem(destination.item)
+                                onPlayItem()
+                            }
+                        } else {
+                            null
+                        },
+                    modifier = modifier,
+                )
+            }
+        }
+
+        null -> {
+            key(uiState.currentItem?.id) {
+                PlayerMediaDetailsContent(
+                    item = uiState.currentItem,
+                    fallbackTitle = uiState.currentItemTitle,
+                    fallbackSubtitle = uiState.currentItemSubtitle,
+                    fallbackImages = uiState.currentImages,
+                    currentShow = uiState.currentShow,
+                    people = uiState.currentItemPeople,
+                    collections = uiState.currentItemCollections,
+                    currentPlayingRootId = currentPlayingRootId,
+                    onPersonClick = { person -> viewModel.selectPerson(person.id) },
+                    onMediaItemClick = { item -> viewModel.selectInfoItem(item) },
+                    onOpenUrl = openUrl,
+                    onBack = null,
+                    onPlay = null,
+                    modifier = modifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerMediaDetailsContent(
+    item: FindroidItem?,
+    fallbackTitle: String,
+    fallbackSubtitle: String?,
+    fallbackImages: PlayerImages?,
+    currentShow: FindroidShow?,
+    people: List<FindroidItemPerson>,
+    collections: List<PlayerCollectionSection>,
+    currentPlayingRootId: UUID?,
+    onPersonClick: (FindroidItemPerson) -> Unit,
+    onMediaItemClick: (FindroidItem) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onBack: (() -> Unit)?,
+    onPlay: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val isEpisodeArtwork = item is FindroidEpisode || (item == null && currentShow != null)
+    val isTvProvider =
+        item is FindroidEpisode || item is FindroidShow || (item == null && currentShow != null)
+    val title = item?.name?.ifBlank { fallbackTitle } ?: fallbackTitle
+
     val subtitle: String? =
-        when (currentItem) {
+        when (item) {
             is FindroidEpisode -> {
                 val episodeCode =
-                    if (currentItem.parentIndexNumber > 0 && currentItem.indexNumber > 0) {
-                        "S${currentItem.parentIndexNumber}:E${currentItem.indexNumber}"
-                    } else if (currentItem.indexNumber > 0) {
-                        "E${currentItem.indexNumber}"
+                    if (item.parentIndexNumber > 0 && item.indexNumber > 0) {
+                        "S${item.parentIndexNumber}:E${item.indexNumber}"
+                    } else if (item.indexNumber > 0) {
+                        "E${item.indexNumber}"
                     } else {
                         ""
                     }
-                val seriesName =
-                    currentItem.seriesName.ifBlank { uiState.currentShow?.name.orEmpty() }
+                val seriesName = item.seriesName.ifBlank { currentShow?.name.orEmpty() }
                 when {
                     episodeCode.isNotBlank() && seriesName.isNotBlank() ->
                         "$episodeCode • $seriesName"
@@ -154,101 +243,108 @@ fun PlayerItemInfoContent(
                     else -> seriesName.ifBlank { null }
                 }
             }
+
             is FindroidMovie -> {
-                val year = currentItem.productionYear?.toString()
-                val genres = currentItem.genres.take(2).joinToString(", ")
+                val year = item.productionYear?.toString()
+                val genres = item.genres.take(2).joinToString(", ")
                 when {
                     year != null && genres.isNotBlank() -> "$year • $genres"
                     year != null -> year
                     else -> genres.ifBlank { null }
                 }
             }
-            else -> uiState.currentItemSubtitle
+
+            is FindroidShow -> {
+                val year = item.productionYear?.toString()
+                val genres = item.genres.take(2).joinToString(", ")
+                when {
+                    year != null && genres.isNotBlank() -> "$year • $genres"
+                    year != null -> year
+                    else -> genres.ifBlank { null }
+                }
+            }
+
+            else -> fallbackSubtitle
         }
 
-    // Ratings & External IDs
     val communityRating: Float? =
-        when (currentItem) {
-            is FindroidMovie -> currentItem.communityRating
-            is FindroidEpisode ->
-                currentItem.communityRating ?: uiState.currentShow?.communityRating
+        when (item) {
+            is FindroidMovie -> item.communityRating
+            is FindroidShow -> item.communityRating
+            is FindroidEpisode -> item.communityRating ?: currentShow?.communityRating
             else -> null
         }
 
     val criticRating: Float? =
-        when (currentItem) {
-            is FindroidMovie -> currentItem.criticRating
-            is FindroidEpisode -> currentItem.criticRating ?: uiState.currentShow?.criticRating
+        when (item) {
+            is FindroidMovie -> item.criticRating
+            is FindroidShow -> item.criticRating
+            is FindroidEpisode -> item.criticRating ?: currentShow?.criticRating
             else -> null
         }
 
     val providerIds: Map<String, String> =
-        when (currentItem) {
-            is FindroidMovie -> currentItem.providerIds
+        when (item) {
+            is FindroidMovie -> item.providerIds
+            is FindroidShow -> item.providerIds
             is FindroidEpisode ->
-                currentItem.providerIds.ifEmpty { uiState.currentShow?.providerIds ?: emptyMap() }
+                item.providerIds.ifEmpty { currentShow?.providerIds ?: emptyMap() }
             else -> emptyMap()
         }
 
-    // Cast vs Crew partition
     val cast =
-        remember(uiState.currentItemPeople) {
-            uiState.currentItemPeople
+        remember(people) {
+            people
                 .filter { it.type == PersonKind.ACTOR || it.type == PersonKind.GUEST_STAR }
                 .distinctBy { it.id to it.role }
         }
 
     val crew =
-        remember(uiState.currentItemPeople) {
-            uiState.currentItemPeople
+        remember(people) {
+            people
                 .filter { it.type != PersonKind.ACTOR && it.type != PersonKind.GUEST_STAR }
                 .distinctBy { (it.id to it.type) to it.role }
         }
 
-    val (artworkUri, artworkBlurHash) =
-        when (currentItem) {
-            is FindroidEpisode ->
-                (currentItem.images.primary?.uri ?: uiState.currentImages?.primary?.uri) to
-                    (currentItem.images.primary?.blurHash
-                        ?: uiState.currentImages?.primary?.blurHash)
-            is FindroidMovie ->
-                (currentItem.images.primary?.uri ?: uiState.currentImages?.primary?.uri) to
-                    (currentItem.images.primary?.blurHash
-                        ?: uiState.currentImages?.primary?.blurHash)
-            else -> uiState.currentImages?.primary?.uri to uiState.currentImages?.primary?.blurHash
-        }
+    val artworkUri = item?.images?.primary?.uri ?: fallbackImages?.primary?.uri
+    val artworkBlurHash = item?.images?.primary?.blurHash ?: fallbackImages?.primary?.blurHash
 
     PlayerItemInfoLayout(
         title = title,
         subtitle = subtitle,
         artworkUri = artworkUri,
         artworkBlurHash = artworkBlurHash,
-        isSeries = isSeries,
+        isEpisodeArtwork = isEpisodeArtwork,
+        isTvProvider = isTvProvider,
         communityRating = communityRating,
         criticRating = criticRating,
         providerIds = providerIds,
-        overview = currentItem?.overview.orEmpty(),
+        overview = item?.overview.orEmpty(),
         cast = cast,
         crew = crew,
-        onPersonClick = { person -> viewModel.selectPerson(person.id) },
-        onOpenUrl = { url ->
-            try {
-                val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-                context.startActivity(intent)
-            } catch (_: Exception) {}
-        },
+        collections = collections,
+        currentPlayingRootId = currentPlayingRootId,
+        onPersonClick = onPersonClick,
+        onMediaItemClick = onMediaItemClick,
+        onOpenUrl = onOpenUrl,
+        onBack = onBack,
+        onPlay = onPlay,
         modifier = modifier,
     )
 }
 
-/** Stateless layout displaying media details, ratings, providers, overview, and cast/crew cards. */
+/**
+ * Stateless layout displaying media details, ratings, providers, overview, cast/crew, and
+ * collections.
+ */
 @Composable
 private fun PlayerItemInfoLayout(
     title: String,
     subtitle: String?,
     artworkUri: Uri?,
     artworkBlurHash: String?,
-    isSeries: Boolean,
+    isEpisodeArtwork: Boolean,
+    isTvProvider: Boolean,
     communityRating: Float?,
     criticRating: Float?,
     providerIds: Map<String, String>,
@@ -258,9 +354,14 @@ private fun PlayerItemInfoLayout(
     onPersonClick: (FindroidItemPerson) -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    collections: List<PlayerCollectionSection> = emptyList(),
+    currentPlayingRootId: UUID? = null,
+    onBack: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null,
+    onMediaItemClick: (FindroidItem) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
-    val artworkAspectRatio = if (isSeries) 16f / 9f else 2f / 3f
+    val artworkAspectRatio = if (isEpisodeArtwork) 16f / 9f else 2f / 3f
     val blurHashPainter = remember(artworkBlurHash) { artworkBlurHash.toBlurHashPainter() }
 
     Column(
@@ -268,6 +369,12 @@ private fun PlayerItemInfoLayout(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (onBack != null) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                PlayerBackPill(onClick = onBack)
+            }
+        }
+
         // Top Info Card (Poster, Title, Ratings, Providers, Synopsis)
         Surface(
             shape = CentralShapes.GroupSingle,
@@ -281,7 +388,7 @@ private fun PlayerItemInfoLayout(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 1. Artwork Poster Header
-                val artworkMaxHeight = if (isSeries) 135.dp else 170.dp
+                val artworkMaxHeight = if (isEpisodeArtwork) 135.dp else 170.dp
                 Surface(
                     modifier = Modifier.height(artworkMaxHeight).aspectRatio(artworkAspectRatio),
                     shape = RoundedCornerShape(10.dp),
@@ -291,7 +398,7 @@ private fun PlayerItemInfoLayout(
                 ) {
                     val optimizedUri =
                         artworkUri.toOptimizedImageUri(
-                            widthDp = if (isSeries) 240.dp else 120.dp,
+                            widthDp = if (isEpisodeArtwork) 240.dp else 120.dp,
                             heightDp = artworkMaxHeight,
                         )
                     AsyncImage(
@@ -304,7 +411,7 @@ private fun PlayerItemInfoLayout(
                     )
                 }
 
-                // 2. Title & Subtitle
+                // 2. Title, Subtitle & Optional Play Action
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -326,6 +433,21 @@ private fun PlayerItemInfoLayout(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                    if (onPlay != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = onPlay,
+                            shape = CircleShape,
+                        ) {
+                            Icon(
+                                painter = painterResource(id = CoreR.drawable.ic_play),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(id = CoreR.string.play))
+                        }
                     }
                 }
 
@@ -400,7 +522,7 @@ private fun PlayerItemInfoLayout(
                         // TheMovieDb (TMDb)
                         val tmdbId = providerIds["Tmdb"]
                         if (!tmdbId.isNullOrBlank()) {
-                            val type = if (isSeries) "tv" else "movie"
+                            val type = if (isTvProvider) "tv" else "movie"
                             PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_tmdb,
                                 contentDescription =
@@ -413,7 +535,7 @@ private fun PlayerItemInfoLayout(
                         // TheTVDB
                         val tvdbId = providerIds["Tvdb"]
                         if (!tvdbId.isNullOrBlank()) {
-                            val type = if (isSeries) "series" else "movie"
+                            val type = if (isTvProvider) "series" else "movie"
                             PlayerProviderIconPill(
                                 iconRes = CoreR.drawable.ic_tvdb,
                                 contentDescription =
@@ -444,8 +566,8 @@ private fun PlayerItemInfoLayout(
 
                 // 5. Expandable Description / Overview
                 if (overview.isNotBlank()) {
-                    var isExpanded by remember { mutableStateOf(false) }
-                    var canExpand by remember { mutableStateOf(false) }
+                    var isExpanded by remember(title, overview) { mutableStateOf(false) }
+                    var canExpand by remember(title, overview) { mutableStateOf(false) }
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -503,6 +625,50 @@ private fun PlayerItemInfoLayout(
                 people = crew,
                 onPersonClick = onPersonClick,
                 emptyMessage = stringResource(id = PlayerR.string.no_crew_info),
+            )
+        }
+
+        // 8. Collections (BoxSets) containing this movie or series
+        collections.forEach { collection ->
+            PlayerMediaCollectionSectionCard(
+                title = collection.name,
+                items = collection.items,
+                currentPlayingRootId = currentPlayingRootId,
+                onItemClick = onMediaItemClick,
+            )
+        }
+    }
+}
+
+/** Pill-shaped back navigation button shared across in-player detail sub-views. */
+@Composable
+private fun PlayerBackPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painter = painterResource(id = CoreR.drawable.ic_arrow_left),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = stringResource(id = CoreR.string.back),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -763,10 +929,11 @@ private fun PlayerPersonRow(
 private fun PlayerPersonDetailContent(
     person: FindroidPerson,
     items: List<FindroidItem>,
-    isLoading: Boolean,
     onBack: () -> Unit,
+    onMediaItemClick: (FindroidItem) -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    currentPlayingRootId: UUID? = null,
 ) {
     Column(
         modifier =
@@ -774,31 +941,7 @@ private fun PlayerPersonDetailContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // 1. Back button pill
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-            onClick = onBack,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    painter = painterResource(id = CoreR.drawable.ic_arrow_left),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(id = CoreR.string.back),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
+        PlayerBackPill(onClick = onBack)
 
         // 2. Profile Card
         Surface(
@@ -904,8 +1047,8 @@ private fun PlayerPersonDetailContent(
 
                 // Overview / Biography
                 if (person.overview.isNotBlank()) {
-                    var isExpanded by remember { mutableStateOf(false) }
-                    var canExpand by remember { mutableStateOf(false) }
+                    var isExpanded by remember(person.id) { mutableStateOf(false) }
+                    var canExpand by remember(person.id) { mutableStateOf(false) }
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -944,94 +1087,104 @@ private fun PlayerPersonDetailContent(
             }
         }
 
-        // 3. Server Items ("Also on this server")
-        var isItemsExpanded by rememberSaveable(person.id.toString()) { mutableStateOf(true) }
-        val itemsChevronRotation by
-            animateFloatAsState(
-                targetValue = if (isItemsExpanded) 180f else 0f,
-                animationSpec = tween(durationMillis = 200),
-                label = "personItemsChevronRotation",
-            )
+        // 3. Server Items ("Appeared in")
+        PlayerMediaCollectionSectionCard(
+            title = stringResource(id = PlayerR.string.appeared_in),
+            items = items,
+            currentPlayingRootId = currentPlayingRootId,
+            onItemClick = onMediaItemClick,
+            emptyMessage = stringResource(id = PlayerR.string.no_other_items_found),
+        )
+    }
+}
 
-        Surface(
-            shape = CentralShapes.GroupSingle,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+/**
+ * Collapsible section card hosting a horizontal carousel of media cards with cover, title, year,
+ * and rating. Shared between collection listings and actor filmography.
+ */
+@Composable
+private fun PlayerMediaCollectionSectionCard(
+    title: String,
+    items: List<FindroidItem>,
+    currentPlayingRootId: UUID?,
+    onItemClick: (FindroidItem) -> Unit,
+    modifier: Modifier = Modifier,
+    emptyMessage: String = "",
+) {
+    var isExpanded by rememberSaveable(title) { mutableStateOf(true) }
+    val rotationAngle by
+        animateFloatAsState(
+            targetValue = if (isExpanded) 180f else 0f,
+            animationSpec = tween(durationMillis = 200),
+            label = "mediaCollectionChevronRotation",
+        )
+
+    Surface(
+        shape = CentralShapes.GroupSingle,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { isExpanded = !isExpanded }
+                        .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Row(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { isItemsExpanded = !isItemsExpanded }
-                            .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(id = PlayerR.string.appeared_in),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (items.isNotEmpty()) {
-                            Text(
-                                text = "(${items.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    Icon(
-                        painter = painterResource(id = CoreR.drawable.ic_chevron_down),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp).rotate(itemsChevronRotation),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                    if (items.isNotEmpty()) {
+                        Text(
+                            text = "(${items.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
-                AnimatedVisibility(
-                    visible = isItemsExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(12.dp))
+                Icon(
+                    painter = painterResource(id = CoreR.drawable.ic_chevron_down),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp).rotate(rotationAngle),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
-                        if (isLoading) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(28.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 3.dp,
-                                )
-                            }
-                        } else if (items.isEmpty()) {
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (items.isEmpty()) {
+                        if (emptyMessage.isNotBlank()) {
                             Text(
-                                text = stringResource(id = PlayerR.string.no_other_items_found),
+                                text = emptyMessage,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items.forEachIndexed { index, item ->
-                                    PlayerPersonMediaItemRow(item = item)
-                                    if (index < items.lastIndex) {
-                                        HorizontalDivider(
-                                            color = Color.White.copy(alpha = 0.05f),
-                                            modifier = Modifier.padding(start = 54.dp),
-                                        )
-                                    }
-                                }
+                        }
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(items = items, key = { it.id }) { item ->
+                                PlayerHorizontalMediaCard(
+                                    item = item,
+                                    isCurrentlyPlaying = item.id == currentPlayingRootId,
+                                    onClick = { onItemClick(item) },
+                                )
                             }
                         }
                     }
@@ -1041,29 +1194,57 @@ private fun PlayerPersonDetailContent(
     }
 }
 
-/** Row representation of a media item in the actor's server catalog. */
+/**
+ * Compact portrait media card displaying 2:3 cover artwork, title, release year, and star rating.
+ */
 @Composable
-private fun PlayerPersonMediaItemRow(
+private fun PlayerHorizontalMediaCard(
     item: FindroidItem,
+    isCurrentlyPlaying: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val image = item.images.primary
-        val imageUri = image?.uri.toOptimizedImageUri(widthDp = 42.dp, heightDp = 63.dp)
-        val blurPlaceholder = remember(image?.blurHash) { image?.blurHash.toBlurHashPainter() }
+    val image = (item as? FindroidEpisode)?.images?.showPrimary ?: item.images.primary
+    val imageUri = image?.uri.toOptimizedImageUri(widthDp = 112.dp, heightDp = 168.dp)
+    val blurPlaceholder = remember(image?.blurHash) { image?.blurHash.toBlurHashPainter() }
+    val year =
+        when (item) {
+            is FindroidMovie -> item.productionYear?.toString()
+            is FindroidShow -> item.productionYear?.toString()
+            is FindroidEpisode -> item.premiereDate?.year?.toString()
+            else -> null
+        }
+    val rating =
+        when (item) {
+            is FindroidMovie -> item.communityRating
+            is FindroidShow -> item.communityRating
+            is FindroidEpisode -> item.communityRating
+            else -> null
+        }
 
+    Column(
+        modifier =
+            modifier
+                .width(112.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Surface(
-            shape = RoundedCornerShape(6.dp),
+            shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.width(42.dp).aspectRatio(2f / 3f),
+            border =
+                if (isCurrentlyPlaying) {
+                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                } else {
+                    BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                },
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             AsyncImage(
                 model = imageUri,
-                contentDescription = null,
+                contentDescription = item.name,
                 placeholder = blurPlaceholder,
                 error = blurPlaceholder,
                 modifier = Modifier.fillMaxSize(),
@@ -1071,39 +1252,45 @@ private fun PlayerPersonMediaItemRow(
             )
         }
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val year =
-                when (item) {
-                    is FindroidMovie -> item.productionYear?.toString()
-                    is FindroidShow -> item.productionYear?.toString()
-                    else -> null
+        Text(
+            text = item.name,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (year != null || rating != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (year != null) {
+                    Text(
+                        text = year,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            val itemType =
-                when (item) {
-                    is FindroidMovie -> stringResource(id = CoreR.string.movies_label)
-                    is FindroidShow -> stringResource(id = CoreR.string.shows_label)
-                    else -> null
+                if (rating != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(id = CoreR.drawable.ic_star),
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = Yellow,
+                        )
+                        Text(
+                            text = String.format(Locale.ROOT, "%.1f", rating),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            val subtitle = listOfNotNull(year, itemType).joinToString(" • ")
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -1166,7 +1353,8 @@ private fun PlayerItemInfoMoviePreview() {
                     subtitle = "2010 • Sci-Fi, Action",
                     artworkUri = null,
                     artworkBlurHash = null,
-                    isSeries = false,
+                    isEpisodeArtwork = false,
+                    isTvProvider = false,
                     communityRating = 8.8f,
                     criticRating = 87f,
                     providerIds = mapOf("Imdb" to "tt1375666", "Tmdb" to "27205", "Tvdb" to "1234"),
@@ -1174,6 +1362,58 @@ private fun PlayerItemInfoMoviePreview() {
                         "A thief who steals corporate secrets through the use of dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O., but his tragic past may doom the project and his team to disaster.",
                     cast = dummyPreviewCast,
                     crew = dummyPreviewCrew,
+                    collections =
+                        listOf(
+                            PlayerCollectionSection(
+                                id = UUID.randomUUID(),
+                                name = "Christopher Nolan Collection",
+                                items = listOf(dummyMovie, dummyShow),
+                            ),
+                        ),
+                    currentPlayingRootId = dummyMovie.id,
+                    onPersonClick = {},
+                    onOpenUrl = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(
+    name = "Inspected Item Info (Play + Back)",
+    showBackground = true,
+    backgroundColor = 0xFF141416,
+    widthDp = 420,
+    heightDp = 820,
+)
+@Composable
+private fun PlayerItemInfoInspectedPreview() {
+    FindroidTheme(darkTheme = true) {
+        Surface(color = PlayerSheetContainer) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                PlayerItemInfoLayout(
+                    title = dummyShow.name,
+                    subtitle = "2008 • Crime, Drama",
+                    artworkUri = null,
+                    artworkBlurHash = null,
+                    isEpisodeArtwork = false,
+                    isTvProvider = true,
+                    communityRating = 9.5f,
+                    criticRating = 96f,
+                    providerIds = mapOf("Imdb" to "tt0903747", "Tmdb" to "1396", "Tvdb" to "81189"),
+                    overview = dummyShow.overview,
+                    cast = dummyPreviewCast,
+                    crew = dummyPreviewCrew,
+                    collections =
+                        listOf(
+                            PlayerCollectionSection(
+                                id = UUID.randomUUID(),
+                                name = "Breaking Bad Universe",
+                                items = listOf(dummyShow, dummyEpisode),
+                            ),
+                        ),
+                    onBack = {},
+                    onPlay = {},
                     onPersonClick = {},
                     onOpenUrl = {},
                 )
@@ -1199,7 +1439,8 @@ private fun PlayerItemInfoEpisodePreview() {
                     subtitle = "S5:E14 • Breaking Bad",
                     artworkUri = null,
                     artworkBlurHash = null,
-                    isSeries = true,
+                    isEpisodeArtwork = true,
+                    isTvProvider = true,
                     communityRating = 10.0f,
                     criticRating = 100f,
                     providerIds = mapOf("Imdb" to "tt2301451", "Tmdb" to "62085"),
@@ -1237,10 +1478,33 @@ private fun PlayerPersonDetailContentPreview() {
                                     "Tvdb" to "321",
                                 ),
                         ),
-                    items = listOf(dummyMovie),
-                    isLoading = false,
+                    items = listOf(dummyMovie, dummyShow),
+                    currentPlayingRootId = dummyMovie.id,
                     onBack = {},
+                    onMediaItemClick = {},
                     onOpenUrl = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(
+    name = "Collection Media Carousel Card",
+    showBackground = true,
+    backgroundColor = 0xFF141416,
+    widthDp = 420,
+)
+@Composable
+private fun PlayerMediaCollectionSectionCardPreview() {
+    FindroidTheme(darkTheme = true) {
+        Surface(color = PlayerSheetContainer) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                PlayerMediaCollectionSectionCard(
+                    title = "Breaking Bad Collection",
+                    items = listOf(dummyMovie, dummyShow, dummyEpisode),
+                    currentPlayingRootId = dummyShow.id,
+                    onItemClick = {},
                 )
             }
         }
