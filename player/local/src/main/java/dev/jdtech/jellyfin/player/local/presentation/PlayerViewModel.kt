@@ -298,6 +298,30 @@ constructor(
         itemDurationUs.set(if (durationMs == C.TIME_UNSET) C.TIME_UNSET else durationMs * 1000)
     }
 
+    private fun captureCurrentPlaybackMetrics() {
+        val pos = player.currentPosition
+        if (pos >= 0L) {
+            lastKnownPositionMs = pos
+            savedStateHandle["position"] = pos
+        }
+        val dur = player.duration
+        if (dur > 0L) {
+            lastKnownDurationMs = dur
+        }
+    }
+
+    private fun resolveDurationForItem(itemId: UUID, fallbackDurationMs: Long): Long {
+        if (fallbackDurationMs > 0L) return fallbackDurationMs
+        val currentRuntimeMs =
+            _uiState.value.currentItem
+                ?.takeIf { it.id == itemId }
+                ?.runtimeTicks
+                ?.takeIf { it > 0L }
+                ?.div(10_000L)
+        if (currentRuntimeMs != null && currentRuntimeMs > 0L) return currentRuntimeMs
+        return C.TIME_UNSET
+    }
+
     private var currentMediaItemIndex = savedStateHandle["mediaItemIndex"] ?: 0
     private var playbackPosition: Long = savedStateHandle["position"] ?: 0
     private var lastKnownPositionMs: Long = savedStateHandle["position"] ?: 0L
@@ -336,7 +360,6 @@ constructor(
     val displayExtraInfo: Boolean
         get() = appPreferences.getValue(appPreferences.displayExtraInfo)
 
-    private var hasReportedStart = false
     private val currentItem = MutableStateFlow<PlayerItem?>(null)
 
     init {
@@ -685,6 +708,23 @@ constructor(
             }
         if (activeInitializeItemId == effectiveItemId && initializePlayerJob?.isActive == true) {
             return
+        }
+        val activeReportedItemId = playbackManager.currentItemId
+        if (
+            playbackManager.isReporting &&
+                activeReportedItemId != null &&
+                activeReportedItemId != effectiveItemId
+        ) {
+            captureCurrentPlaybackMetrics()
+            val prevPositionMs = lastKnownPositionMs
+            val prevDurationMs = resolveDurationForItem(activeReportedItemId, lastKnownDurationMs)
+            appScope.launch {
+                playbackManager.stopSession(
+                    positionMs = prevPositionMs,
+                    durationMs = prevDurationMs,
+                    expectedItemId = activeReportedItemId,
+                )
+            }
         }
         hasStartedInitialLoad = true
         activeInitializeItemId = effectiveItemId
@@ -1226,11 +1266,15 @@ constructor(
                                         enableDirectPlay = enableDirectPlay,
                                         transcodingUrl = firstSource?.transcodingUrl,
                                     )
-                                if (playbackManager.isReporting) {
+                                if (
+                                    playbackManager.isReporting &&
+                                        playbackManager.currentItemId == itemId
+                                ) {
                                     playbackManager.updateActiveSessionParameters(
                                         playSessionId = playSessionId,
                                         mediaSourceId = currentMediaSourceId,
                                         playMethod = currentPlayMethod,
+                                        itemId = itemId,
                                     )
                                 }
                                 firstSource
@@ -2129,7 +2173,7 @@ constructor(
 
                 targetInternalTrackIndex?.let { switchToTrack(C.TRACK_TYPE_AUDIO, it) }
 
-                if (!playbackManager.isReporting) {
+                if (!playbackManager.isReporting || playbackManager.currentItemId != itemId) {
                     playbackManager.startSession(
                         itemId = itemId,
                         positionMs = targetResumePosMs,
@@ -2137,6 +2181,7 @@ constructor(
                         mediaSourceId = currentMediaSourceId,
                         playSessionId = playSessionId,
                         previousDurationMs = durationMs,
+                        previousPositionMs = currentPositionMs,
                     )
                 } else {
                     playbackManager.switchStreamSession(
@@ -2150,7 +2195,6 @@ constructor(
                     )
                     updatePlaybackProgress()
                 }
-                hasReportedStart = true
                 if (player.isPlaying) {
                     startPlaybackProgressJob()
                 }
@@ -3019,14 +3063,27 @@ constructor(
 
     private fun releasePlayer() {
         stopPlaybackProgressJob()
-        if (player.currentMediaItem?.mediaId != null) {
-            val position = player.currentPosition
-            val duration = player.duration
+        if (player.currentMediaItem?.mediaId != null || playbackManager.isReporting) {
+            val rawPos = player.currentPosition
+            val position = if (rawPos >= 0L) rawPos else lastKnownPositionMs
+            val expectedId =
+                (player.currentMediaItem?.mediaId ?: currentPlayingMediaId)?.let {
+                    runCatching { UUID.fromString(it) }.getOrNull()
+                }
+            val rawDur = player.duration
+            val duration =
+                if (rawDur > 0L) {
+                    rawDur
+                } else {
+                    expectedId?.let { resolveDurationForItem(it, lastKnownDurationMs) }
+                        ?: lastKnownDurationMs
+                }
 
             appScope.launch {
                 playbackManager.stopSession(
                     positionMs = position,
                     durationMs = duration,
+                    expectedItemId = expectedId,
                 )
             }
         }
@@ -3087,6 +3144,10 @@ constructor(
         if (currentPos < 0L) {
             return
         }
+        val mediaUuid =
+            (player.currentMediaItem?.mediaId ?: currentPlayingMediaId)?.let {
+                runCatching { UUID.fromString(it) }.getOrNull()
+            } ?: return
         lastKnownPositionMs = currentPos
         savedStateHandle["position"] = currentPos
         Timber.d("Updating playback progress")
@@ -3096,6 +3157,7 @@ constructor(
                     positionMs = currentPos,
                     isPaused = !player.isPlaying,
                     playSessionId = playSessionId,
+                    expectedItemId = mediaUuid,
                 )
             }
         }
@@ -3189,16 +3251,29 @@ constructor(
         if (newMediaId != null && newMediaId != suppressSameItemTransitionForMediaId) {
             suppressSameItemTransitionForMediaId = null
         }
-        updateItemDuration()
-        if (newMediaId != null && newMediaId != currentPlayingMediaId) {
+
+        val previousMediaId = currentPlayingMediaId
+        val previousItemUuid = previousMediaId?.let {
+            runCatching { UUID.fromString(it) }.getOrNull()
+        }
+        val previousPositionMs = lastKnownPositionMs
+        val previousDurationMs =
+            previousItemUuid?.let { resolveDurationForItem(it, lastKnownDurationMs) }
+                ?: lastKnownDurationMs
+        val activeReportedItemId = playbackManager.currentItemId
+        val newItemUuid = newMediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val shouldStopPrevious =
+            playbackManager.isReporting &&
+                activeReportedItemId != null &&
+                activeReportedItemId != newItemUuid
+
+        if (newMediaId != null && newMediaId != previousMediaId) {
             currentPlayingMediaId = newMediaId
             endedReportedForMediaId = null
             val nextItem = items.firstOrNull { it.itemId.toString() == newMediaId }
             lastKnownPositionMs = nextItem?.playbackPosition ?: 0L
             lastKnownDurationMs = 0L
-            if (nextItem?.playSessionId != null) {
-                playSessionId = nextItem.playSessionId
-            }
+            playSessionId = nextItem?.playSessionId
             if (nextItem?.mediaSourceId != null) {
                 currentMediaSourceId = nextItem.mediaSourceId
             }
@@ -3211,8 +3286,18 @@ constructor(
             _uiState.update { it.copy(isExternalSubtitleLoaded = false) }
             hasAttemptedDefaultSubtitleSelection = false
         }
+        updateItemDuration()
         val currentSleepMode = _uiState.value.sleepTimerStatus.mode
         if (currentSleepMode is SleepTimerMode.EndOfMedia) {
+            if (shouldStopPrevious && activeReportedItemId != null) {
+                appScope.launch {
+                    playbackManager.stopSession(
+                        positionMs = previousPositionMs,
+                        durationMs = previousDurationMs,
+                        expectedItemId = activeReportedItemId,
+                    )
+                }
+            }
             player.pause()
             setSleepTimer(SleepTimerMode.Off)
             eventsChannel.trySend(PlayerEvents.NavigateBack)
@@ -3225,6 +3310,15 @@ constructor(
                     appPreferences.playerAutoplayNext,
                 )
         ) {
+            if (shouldStopPrevious && activeReportedItemId != null) {
+                appScope.launch {
+                    playbackManager.stopSession(
+                        positionMs = previousPositionMs,
+                        durationMs = previousDurationMs,
+                        expectedItemId = activeReportedItemId,
+                    )
+                }
+            }
             player.pause()
             eventsChannel.trySend(PlayerEvents.NavigateBack)
             return
@@ -3297,8 +3391,38 @@ constructor(
             )
         }
 
-        hasReportedStart = false
         currentItem.value = item
+
+        val resolvedNewUuid = newItemUuid ?: item.itemId
+        val shouldStartNow =
+            player.isPlaying &&
+                (!playbackManager.isReporting || playbackManager.currentItemId != resolvedNewUuid)
+        if (shouldStopPrevious || shouldStartNow) {
+            val startPosMs =
+                player.currentPosition.takeIf { it >= 0L }
+                    ?: item.playbackPosition.coerceAtLeast(0L)
+            val startPlayMethod = currentPlayMethod
+            val startMediaSourceId = currentMediaSourceId
+            val startPlaySessionId = playSessionId
+            appScope.launch {
+                if (shouldStopPrevious && activeReportedItemId != null) {
+                    playbackManager.stopSession(
+                        positionMs = previousPositionMs,
+                        durationMs = previousDurationMs,
+                        expectedItemId = activeReportedItemId,
+                    )
+                }
+                if (shouldStartNow && currentPlayingMediaId == resolvedNewUuid.toString()) {
+                    playbackManager.startSession(
+                        itemId = resolvedNewUuid,
+                        positionMs = startPosMs,
+                        playMethod = startPlayMethod,
+                        mediaSourceId = startMediaSourceId,
+                        playSessionId = startPlaySessionId,
+                    )
+                }
+            }
+        }
 
         loadItemMetadata(item.itemId)
         playlistManager.setCurrentMediaItemIndex(item.itemId)
@@ -3470,6 +3594,7 @@ constructor(
             return
         }
         if (player.hasPreviousMediaItem()) {
+            captureCurrentPlaybackMetrics()
             player.seekToPreviousMediaItem()
             return
         }
@@ -3482,10 +3607,12 @@ constructor(
         viewModelScope.launch {
             queueRunwayJob?.join()
             if (player.hasPreviousMediaItem()) {
+                captureCurrentPlaybackMetrics()
                 player.seekToPreviousMediaItem()
             } else {
                 ensureQueueRunway(activeId).join()
                 if (player.hasPreviousMediaItem()) {
+                    captureCurrentPlaybackMetrics()
                     player.seekToPreviousMediaItem()
                 } else {
                     updateQueueAvailability(activeId)
@@ -3501,6 +3628,7 @@ constructor(
             return
         }
         if (player.hasNextMediaItem()) {
+            captureCurrentPlaybackMetrics()
             player.seekToNextMediaItem()
             return
         }
@@ -3513,10 +3641,12 @@ constructor(
         viewModelScope.launch {
             queueRunwayJob?.join()
             if (player.hasNextMediaItem()) {
+                captureCurrentPlaybackMetrics()
                 player.seekToNextMediaItem()
             } else {
                 ensureQueueRunway(activeId).join()
                 if (player.hasNextMediaItem()) {
+                    captureCurrentPlaybackMetrics()
                     player.seekToNextMediaItem()
                 } else {
                     updateQueueAvailability(activeId)
@@ -3572,13 +3702,21 @@ constructor(
 
         viewModelScope.launch {
             if (itemUuid != null) {
-                playbackManager.reportStop(
-                    itemId = itemUuid,
-                    positionMs = position,
-                    durationMs = duration,
-                    mediaSourceId = currentMediaSourceId,
-                    playSessionId = playSessionId,
-                )
+                val stoppedActive =
+                    playbackManager.stopSession(
+                        positionMs = position,
+                        durationMs = duration,
+                        expectedItemId = itemUuid,
+                    )
+                if (!stoppedActive) {
+                    playbackManager.reportStop(
+                        itemId = itemUuid,
+                        positionMs = position,
+                        durationMs = duration,
+                        mediaSourceId = currentMediaSourceId,
+                        playSessionId = playSessionId,
+                    )
+                }
             }
             val isEndOfMediaSleepTimer =
                 _uiState.value.sleepTimerStatus.mode is SleepTimerMode.EndOfMedia
@@ -3619,6 +3757,11 @@ constructor(
         reason: Int,
     ) {
         syncPlayBridge.onPositionDiscontinuity(reason)
+        if (
+            oldPosition.mediaItemIndex != newPosition.mediaItemIndex && oldPosition.positionMs >= 0L
+        ) {
+            lastKnownPositionMs = oldPosition.positionMs
+        }
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             if (newPosition.positionMs > 0L) {
                 lastKnownPositionMs = newPosition.positionMs
@@ -3982,18 +4125,31 @@ constructor(
 
         if (isPlaying) {
             startPlaybackProgressJob()
-            if (!playbackManager.isReporting) {
-                val mediaId = player.currentMediaItem?.mediaId
-                if (mediaId != null) {
-                    viewModelScope.launch {
-                        playbackManager.startSession(
-                            itemId = UUID.fromString(mediaId),
-                            positionMs = player.currentPosition,
-                            playMethod = currentPlayMethod,
-                            mediaSourceId = currentMediaSourceId,
-                            playSessionId = playSessionId,
-                        )
-                    }
+            val mediaId = player.currentMediaItem?.mediaId ?: currentPlayingMediaId
+            val mediaUuid = mediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            if (
+                mediaUuid != null &&
+                    (!playbackManager.isReporting || playbackManager.currentItemId != mediaUuid)
+            ) {
+                val prevItemId = playbackManager.currentItemId
+                val prevPositionMs = lastKnownPositionMs
+                val prevDurationMs =
+                    prevItemId?.let { resolveDurationForItem(it, lastKnownDurationMs) }
+                        ?: C.TIME_UNSET
+                val startPositionMs = player.currentPosition.coerceAtLeast(0L)
+                val startPlayMethod = currentPlayMethod
+                val startMediaSourceId = currentMediaSourceId
+                val startPlaySessionId = playSessionId
+                viewModelScope.launch {
+                    playbackManager.startSession(
+                        itemId = mediaUuid,
+                        positionMs = startPositionMs,
+                        playMethod = startPlayMethod,
+                        mediaSourceId = startMediaSourceId,
+                        playSessionId = startPlaySessionId,
+                        previousDurationMs = prevDurationMs,
+                        previousPositionMs = prevPositionMs,
+                    )
                 }
             } else {
                 updatePlaybackProgress()
