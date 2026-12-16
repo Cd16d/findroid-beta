@@ -469,6 +469,8 @@ private constructor(
     private var initialSeekExact: Boolean = false
     @Volatile private var useExactInitialSeek: Boolean = false
     private var oldMediaItem: MediaItem? = null
+    private var pendingTargetMediaId: String? = null
+    private var pendingTransitionReason: Int = MEDIA_ITEM_TRANSITION_REASON_AUTO
     private var currentResizeMode: PlayerResizeMode = PlayerResizeMode.FIT
     private var playerError: PlaybackException? = null
     private var isEofHandled = false
@@ -597,7 +599,11 @@ private constructor(
                                         playbackState = STATE_READY,
                                     )
                                 } else {
-                                    prepareMediaItem(currentMediaItemIndex + 1)
+                                    prepareMediaItem(
+                                        currentMediaItemIndex + 1,
+                                        forcePlayIndex = true,
+                                        transitionReason = MEDIA_ITEM_TRANSITION_REASON_AUTO,
+                                    )
                                     play()
                                 }
                             } else {
@@ -680,15 +686,30 @@ private constructor(
                         if (value < 0) {
                             return@post
                         }
-                        currentMediaItemIndex = value.toInt()
-                        val newMediaItem = currentMediaItem
-                        if (oldMediaItem?.mediaId != newMediaItem?.mediaId) {
-                            oldMediaItem = newMediaItem
-                            listeners.sendEvent(EVENT_MEDIA_ITEM_TRANSITION) { listener ->
-                                listener.onMediaItemTransition(
-                                    newMediaItem,
-                                    MEDIA_ITEM_TRANSITION_REASON_AUTO,
-                                )
+                        val pos = value.toInt()
+                        val itemAtPos = internalMediaItems.getOrNull(pos)
+                        val targetId = pendingTargetMediaId
+                        if (targetId != null) {
+                            if (itemAtPos?.mediaId == targetId) {
+                                currentMediaItemIndex = pos
+                                pendingTargetMediaId = null
+                                pendingTransitionReason = MEDIA_ITEM_TRANSITION_REASON_AUTO
+                            } else {
+                                return@post
+                            }
+                        } else {
+                            currentMediaItemIndex = pos
+                            val newMediaItem = currentMediaItem
+                            if (oldMediaItem?.mediaId != newMediaItem?.mediaId) {
+                                oldMediaItem = newMediaItem
+                                val reason = pendingTransitionReason
+                                pendingTransitionReason = MEDIA_ITEM_TRANSITION_REASON_AUTO
+                                listeners.sendEvent(EVENT_MEDIA_ITEM_TRANSITION) { listener ->
+                                    listener.onMediaItemTransition(
+                                        newMediaItem,
+                                        reason,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1107,9 +1128,11 @@ private constructor(
      *   [.getCurrentWindowIndex] and [.getCurrentPosition].
      */
     override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
-        mpv.command(arrayOf("playlist-clear"))
-        mpv.command(arrayOf("playlist-remove", "current"))
-        internalMediaItems = mediaItems
+        setMediaItems(
+            mediaItems = mediaItems,
+            startWindowIndex = if (resetPosition) 0 else currentMediaItemIndex,
+            startPositionMs = if (resetPosition) 0L else C.TIME_UNSET,
+        )
     }
 
     /**
@@ -1130,11 +1153,41 @@ private constructor(
         startWindowIndex: Int,
         startPositionMs: Long,
     ) {
-        mpv.command(arrayOf("playlist-clear"))
-        mpv.command(arrayOf("playlist-remove", "current"))
-        internalMediaItems = mediaItems
-        initialIndex = startWindowIndex
-        initialSeekTo = startPositionMs
+        mpv.command(arrayOf("stop"))
+        internalMediaItems = mediaItems.toMutableList()
+        val resolvedIndex =
+            if (internalMediaItems.isEmpty()) {
+                0
+            } else {
+                (if (startWindowIndex == C.INDEX_UNSET) 0 else startWindowIndex).coerceIn(
+                    0,
+                    internalMediaItems.lastIndex,
+                )
+            }
+        initialIndex = resolvedIndex
+        initialSeekTo =
+            if (startPositionMs == C.TIME_UNSET) 0L else startPositionMs.coerceAtLeast(0L)
+        currentMediaItemIndex = resolvedIndex
+        currentTracks = Tracks.EMPTY
+        pendingTargetMediaId =
+            internalMediaItems.getOrNull(resolvedIndex)?.mediaId?.takeIf { it.isNotEmpty() }
+        pendingTransitionReason = MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+        resetInternalState()
+        listeners.sendEvent(EVENT_TIMELINE_CHANGED) { listener ->
+            listener.onTimelineChanged(timeline, TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
+        }
+        val newMediaItem = currentMediaItem
+        if (internalMediaItems.isNotEmpty()) {
+            oldMediaItem = newMediaItem
+            listeners.sendEvent(EVENT_MEDIA_ITEM_TRANSITION) { listener ->
+                listener.onMediaItemTransition(
+                    newMediaItem,
+                    MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED,
+                )
+            }
+        } else {
+            oldMediaItem = null
+        }
     }
 
     /**
@@ -1358,19 +1411,24 @@ private constructor(
     /** Prepares the player. */
     override fun prepare() {
         playerError = null
-        if (internalMediaItems.isNotEmpty()) {
-            setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
-        }
-        internalMediaItems.forEachIndexed { index, mediaItem ->
+        if (internalMediaItems.isEmpty()) return
+        setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
+        // Append all items instead of replacing index 0 so mpv does not start loading index 0
+        // before jumping to initialIndex.
+        internalMediaItems.forEach { mediaItem ->
             mpv.command(
                 arrayOf(
                     "loadfile",
                     "${mediaItem.localConfiguration?.uri}",
-                    if (index == 0) "replace" else "append",
+                    "append",
                 ),
             )
         }
-        prepareMediaItem(initialIndex)
+        prepareMediaItem(
+            initialIndex,
+            forcePlayIndex = true,
+            transitionReason = MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED,
+        )
     }
 
     /**
@@ -1583,7 +1641,11 @@ private constructor(
                     seekTo
                 }
         } else {
-            prepareMediaItem(mediaItemIndex)
+            prepareMediaItem(
+                mediaItemIndex,
+                forcePlayIndex = true,
+                transitionReason = MEDIA_ITEM_TRANSITION_REASON_SEEK,
+            )
             play()
         }
     }
@@ -1620,10 +1682,14 @@ private constructor(
         }
     }
 
-    private fun prepareMediaItem(index: Int) {
+    private fun prepareMediaItem(
+        index: Int,
+        forcePlayIndex: Boolean = false,
+        transitionReason: Int = MEDIA_ITEM_TRANSITION_REASON_SEEK,
+    ) {
         internalMediaItems.getOrNull(index)?.let { mediaItem ->
             val isSameMediaItem =
-                mediaItem.mediaId.isNotEmpty() && mediaItem.mediaId == currentMediaItem?.mediaId
+                mediaItem.mediaId.isNotEmpty() && mediaItem.mediaId == oldMediaItem?.mediaId
             resetInternalState(preserveDuration = isSameMediaItem)
             mediaItem.localConfiguration?.subtitleConfigurations?.forEach { subtitle ->
                 val uriStr = "${subtitle.uri}"
@@ -1646,12 +1712,19 @@ private constructor(
                 )
                 appliedDialogueBoostChannelCount = currentAudioChannelCount
             }
-            // Only set the playlist index when the index is not the currently playing item.
-            // Otherwise, playback will be restarted.
-            // This is a problem on initial load when the first item is still loading causing
-            // duplicate external subtitle entries.
-            if (currentMediaItemIndex != index) {
+            val indexChanged = currentMediaItemIndex != index
+            currentMediaItemIndex = index
+            currentTracks = Tracks.EMPTY
+            pendingTargetMediaId = mediaItem.mediaId.takeIf { it.isNotEmpty() }
+            pendingTransitionReason = transitionReason
+            if (forcePlayIndex || indexChanged) {
                 mpv.command(arrayOf("playlist-play-index", "$index"))
+            }
+            if (oldMediaItem?.mediaId != mediaItem.mediaId) {
+                oldMediaItem = mediaItem
+                listeners.sendEvent(EVENT_MEDIA_ITEM_TRANSITION) { listener ->
+                    listener.onMediaItemTransition(mediaItem, transitionReason)
+                }
             }
             setPlayerStateAndNotifyIfChanged(playbackState = STATE_BUFFERING)
         }

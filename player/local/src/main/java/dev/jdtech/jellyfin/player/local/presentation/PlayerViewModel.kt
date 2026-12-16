@@ -230,6 +230,7 @@ constructor(
     private var playbackProgressJob: Job? = null
     private var initializePlayerJob: Job? = null
     private var loadMetadataJob: Job? = null
+    private var mediaItemTransitionJob: Job? = null
     private var queueRunwayJob: Job? = null
     var selectedAudioStreamIndex: Int? = null
         private set
@@ -664,6 +665,8 @@ constructor(
         }
         hasStartedInitialLoad = true
         activeInitializeItemId = effectiveItemId
+        mediaItemTransitionJob?.cancel()
+        loadMetadataJob?.cancel()
         currentMediaSourceId = null
         currentSource = null
         currentSourceItemId = null
@@ -671,7 +674,13 @@ constructor(
         suppressSameItemTransitionForMediaId = null
         endedReportedForMediaId = null
         selectedAudioStreamIndex = null
-        _uiState.update { it.copy(fileLoaded = false) }
+        hasAttemptedDefaultSubtitleSelection = false
+        pendingExternalSubtitleId = null
+        pendingExternalSubtitleFileName = null
+        externalSubtitleCacheFiles.forEach { runCatching { it.delete() } }
+        externalSubtitleCacheFiles.clear()
+        loadedExternalSubtitles.clear()
+        _uiState.update { it.copy(fileLoaded = false, isExternalSubtitleLoaded = false) }
         player.addListener(this)
 
         val initialDialogueBoost =
@@ -995,7 +1004,6 @@ constructor(
                     )
                 }
                 updateAvailableAudioTracks()
-                autoSelectDefaultSubtitleIfNeeded(player.currentTracks)
 
                 val currentSyncState = syncPlayManager.state.value
                 val isSyncPlayActive = currentSyncState.isActive
@@ -1063,8 +1071,18 @@ constructor(
                 } else {
                     player.playWhenReady = false
                 }
-                loadItemMetadata(updatedStartItem.itemId)
-                if (!isSyncPlayActive && updatedStartItem.mediaType == PlayerMediaType.EPISODE) {
+                if (
+                    currentItem.value?.itemId != updatedStartItem.itemId ||
+                        loadMetadataJob?.isActive != true
+                ) {
+                    loadItemMetadata(updatedStartItem.itemId)
+                }
+                if (
+                    !isSyncPlayActive &&
+                        updatedStartItem.mediaType == PlayerMediaType.EPISODE &&
+                        (currentItem.value?.itemId != updatedStartItem.itemId ||
+                            queueRunwayJob == null)
+                ) {
                     ensureQueueRunway(updatedStartItem.itemId)
                 }
             } finally {
@@ -1746,7 +1764,6 @@ constructor(
                     )
                 }
                 updateAvailableAudioTracks()
-                autoSelectDefaultSubtitleIfNeeded(player.currentTracks)
 
                 val currentItemObj = items.firstOrNull { it.itemId == itemId } ?: return@launch
                 val updatedSubtitles =
@@ -2967,93 +2984,96 @@ constructor(
         val targetMediaId = newMediaId ?: player.currentMediaItem?.mediaId ?: return
         Timber.d("Playing MediaItem: $targetMediaId")
         savedStateHandle["mediaItemIndex"] = player.currentMediaItemIndex
-        viewModelScope.launch {
-            try {
-                val item =
-                    items.firstOrNull { it.itemId.toString() == targetMediaId } ?: return@launch
-                if (currentSourceItemId != item.itemId) {
-                    currentMediaSourceId = item.mediaSourceId
-                    currentSource = null
-                    currentSourceItemId = null
-                    selectedAudioStreamIndex = null
-                    currentPlayMethod = PlayMethod.DIRECT_PLAY
-                }
-                val parentIndexNumber = item.parentIndexNumber
-                val indexNumber = item.indexNumber
-                val indexNumberEnd = item.indexNumberEnd
-                val (itemTitle, itemSubtitle) =
-                    if (parentIndexNumber != null && indexNumber != null) {
-                        val epNumberStr =
-                            if (indexNumberEnd == null || indexNumberEnd <= indexNumber) {
-                                indexNumber.toString()
-                            } else {
-                                "$indexNumber-$indexNumberEnd"
-                            }
-                        val baseStr = "S$parentIndexNumber:E$epNumberStr"
-                        val partName = item.partName
-                        val partSuffix =
-                            if (partName != null) {
-                                " - ${partName.getTranslatablePartName(application)}"
-                            } else {
-                                ""
-                            }
-                        val epTitle =
-                            application.getString(
-                                CoreR.string.player_episode_title_format,
-                                "$baseStr$partSuffix",
-                                item.name,
-                            )
-                        val seriesName = item.seriesName?.takeIf { it.isNotBlank() }
-                        if (seriesName != null) {
-                            seriesName to epTitle
-                        } else {
-                            item.name to "$baseStr$partSuffix"
-                        }
+        val item = items.firstOrNull { it.itemId.toString() == targetMediaId } ?: return
+        if (currentSourceItemId != item.itemId) {
+            currentMediaSourceId = item.mediaSourceId
+            currentSource = null
+            currentSourceItemId = null
+            selectedAudioStreamIndex = null
+            currentPlayMethod = PlayMethod.DIRECT_PLAY
+        }
+        val parentIndexNumber = item.parentIndexNumber
+        val indexNumber = item.indexNumber
+        val indexNumberEnd = item.indexNumberEnd
+        val (itemTitle, itemSubtitle) =
+            if (parentIndexNumber != null && indexNumber != null) {
+                val epNumberStr =
+                    if (indexNumberEnd == null || indexNumberEnd <= indexNumber) {
+                        indexNumber.toString()
                     } else {
-                        val partName = item.partName
-                        val title =
-                            if (partName != null) {
-                                "${item.name} - ${partName.getTranslatablePartName(application)}"
-                            } else {
-                                item.name
-                            }
-                        title to null
+                        "$indexNumber-$indexNumberEnd"
                     }
+                val baseStr = "S$parentIndexNumber:E$epNumberStr"
+                val partName = item.partName
+                val partSuffix =
+                    if (partName != null) {
+                        " - ${partName.getTranslatablePartName(application)}"
+                    } else {
+                        ""
+                    }
+                val epTitle =
+                    application.getString(
+                        CoreR.string.player_episode_title_format,
+                        "$baseStr$partSuffix",
+                        item.name,
+                    )
+                val seriesName = item.seriesName?.takeIf { it.isNotBlank() }
+                if (seriesName != null) {
+                    seriesName to epTitle
+                } else {
+                    item.name to "$baseStr$partSuffix"
+                }
+            } else {
+                val partName = item.partName
+                val title =
+                    if (partName != null) {
+                        "${item.name} - ${partName.getTranslatablePartName(application)}"
+                    } else {
+                        item.name
+                    }
+                title to null
+            }
+        activeSegment = null
+        currentMediaItemSegments = emptyList()
+
+        _uiState.update {
+            it.copy(
+                currentItemTitle = itemTitle,
+                currentItemSubtitle = itemSubtitle,
+                currentSegment = null,
+                currentChapters = item.chapters,
+                segments = emptyList(),
+                currentImages = item.images,
+                showChapterMarkers = appPreferences.getValue(appPreferences.playerChapterMarkers),
+                fileLoaded = false,
+            )
+        }
+
+        hasReportedStart = false
+        currentItem.value = item
+
+        loadItemMetadata(item.itemId)
+        playlistManager.setCurrentMediaItemIndex(item.itemId)
+        updateQueueAvailability(item.itemId)
+        if (!syncPlayManager.state.value.isActive && item.mediaType == PlayerMediaType.EPISODE) {
+            ensureQueueRunway(item.itemId)
+        }
+
+        mediaItemTransitionJob?.cancel()
+        mediaItemTransitionJob = viewModelScope.launch {
+            try {
                 val loadedSegments =
                     getSegments(item.itemId, repository) { appPreferences.getSegmentColor(it.name) }
-                activeSegment = null
-                currentMediaItemSegments = loadedSegments
-
-                _uiState.update {
-                    it.copy(
-                        currentItemTitle = itemTitle,
-                        currentItemSubtitle = itemSubtitle,
-                        currentSegment = null,
-                        currentChapters = item.chapters,
-                        segments = loadedSegments,
-                        currentImages = item.images,
-                        showChapterMarkers =
-                            appPreferences.getValue(appPreferences.playerChapterMarkers),
-                        fileLoaded = false,
-                    )
-                }
-
-                hasReportedStart = false
-
-                currentItem.value = item
-
-                loadItemMetadata(item.itemId)
-
-                playlistManager.setCurrentMediaItemIndex(item.itemId)
-                updateQueueAvailability(item.itemId)
-                if (
-                    !syncPlayManager.state.value.isActive &&
-                        item.mediaType == PlayerMediaType.EPISODE
-                ) {
-                    ensureQueueRunway(item.itemId)
+                if (currentPlayingMediaId == targetMediaId) {
+                    activeSegment = null
+                    currentMediaItemSegments = loadedSegments
+                    _uiState.update { it.copy(segments = loadedSegments) }
+                    updateCurrentSegment()
                 }
             } catch (e: Exception) {
-                Timber.e(e)
+                if (e !is CancellationException) {
+                    Timber.e(e)
+                }
             }
         }
     }
@@ -3362,6 +3382,8 @@ constructor(
 
     override fun onCleared() {
         syncPlayBridge.release()
+        mediaItemTransitionJob?.cancel()
+        loadMetadataJob?.cancel()
         queueRunwayJob?.cancel()
         stopPlaybackProgressJob()
         Timber.d("Clearing Player ViewModel")
