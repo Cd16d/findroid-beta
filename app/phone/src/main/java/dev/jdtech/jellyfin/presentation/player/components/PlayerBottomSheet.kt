@@ -172,8 +172,10 @@ fun PlayerBottomSheet(
     val isSeries = uiState.seriesId != null
     var selectedNavTab by rememberSaveable { mutableStateOf(PlayerNavTab.CHAPTERS) }
 
-    LaunchedEffect(panelType, isSeries) {
-        if (!isSeries && selectedNavTab == PlayerNavTab.EPISODES) {
+    LaunchedEffect(panelType, openedDirectly, isSeries) {
+        if (panelType == PlayerSidePanelType.CHAPTERS && openedDirectly) {
+            selectedNavTab = PlayerNavTab.CHAPTERS
+        } else if (!isSeries && selectedNavTab == PlayerNavTab.EPISODES) {
             selectedNavTab = PlayerNavTab.CHAPTERS
         }
     }
@@ -340,6 +342,10 @@ fun PlayerBottomSheet(
                             onAmbientModeToggle = onAmbientModeToggle,
                             onNavigate = onPanelTypeChange,
                             onLock = handleLock,
+                            onOpenInfo = {
+                                selectedNavTab = PlayerNavTab.INFO
+                                onPanelTypeChange(PlayerSidePanelType.CHAPTERS)
+                            },
                         )
                     }
                     PlayerSidePanelType.QUALITY -> {

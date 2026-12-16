@@ -53,6 +53,7 @@ internal fun PlayerSettingsMenu(
     onAmbientModeToggle: (Boolean) -> Unit,
     onNavigate: (PlayerSidePanelType) -> Unit,
     onLock: () -> Unit,
+    onOpenInfo: () -> Unit = {},
     isTablet: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -254,6 +255,14 @@ internal fun PlayerSettingsMenu(
                 onClick = onLock,
             )
         }
+        item {
+            PlayerNavigationItem(
+                title = stringResource(id = PlayerR.string.player_tab_info),
+                iconRes = CoreR.drawable.ic_info,
+                showChevron = true,
+                onClick = onOpenInfo,
+            )
+        }
         if (viewModel.displayExtraInfo) {
             item {
                 PlayerNavigationItem(
@@ -278,6 +287,7 @@ internal fun PhoneSettingsMenu(
     onAmbientModeToggle: (Boolean) -> Unit,
     onNavigate: (PlayerSidePanelType) -> Unit,
     onLock: () -> Unit,
+    onOpenInfo: () -> Unit = {},
 ) =
     PlayerSettingsMenu(
         viewModel = viewModel,
@@ -289,6 +299,7 @@ internal fun PhoneSettingsMenu(
         onAmbientModeToggle = onAmbientModeToggle,
         onNavigate = onNavigate,
         onLock = onLock,
+        onOpenInfo = onOpenInfo,
         isTablet = false,
     )
 
@@ -303,6 +314,7 @@ internal fun TabletSettingsMenu(
     onAmbientModeToggle: (Boolean) -> Unit,
     onNavigate: (PlayerSidePanelType) -> Unit,
     onLock: () -> Unit,
+    onOpenInfo: () -> Unit = {},
 ) =
     PlayerSettingsMenu(
         viewModel = viewModel,
@@ -314,6 +326,7 @@ internal fun TabletSettingsMenu(
         onAmbientModeToggle = onAmbientModeToggle,
         onNavigate = onNavigate,
         onLock = onLock,
+        onOpenInfo = onOpenInfo,
         isTablet = true,
     )
 
@@ -376,6 +389,12 @@ private fun TabletSettingsMenuPreview() {
                 title = "Sleep Timer",
                 subtitle = "Off",
                 iconRes = PlayerR.drawable.ic_sleep_timer,
+                onClick = {},
+            )
+            PlayerNavigationItem(
+                title = "Info",
+                iconRes = CoreR.drawable.ic_info,
+                showChevron = true,
                 onClick = {},
             )
         }

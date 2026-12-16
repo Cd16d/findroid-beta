@@ -146,58 +146,18 @@ fun VideoPlayerSeeker(
                             .padding(end = if (endsAtText != null) 90.dp else 0.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (canOpenChapters) {
-                        Box(
-                            modifier =
-                                Modifier.clip(CircleShape)
-                                    .background(pillBackground)
-                                    .border(pillBorder, CircleShape)
-                                    .clickable {
-                                        state.resetTimeout()
-                                        onOpenChapters()
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = displayedSectionTitle,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(
-                                    painter = painterResource(id = CoreR.drawable.ic_arrow_right),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                )
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier =
-                                Modifier.clip(CircleShape)
-                                    .background(pillBackground)
-                                    .border(pillBorder, CircleShape)
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = displayedSectionTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    SeekerChaptersPill(
+                        title = displayedSectionTitle,
+                        pillBackground = pillBackground,
+                        pillBorder = pillBorder,
+                        onClick =
+                            if (canOpenChapters) {
+                                {
+                                    state.resetTimeout()
+                                    onOpenChapters()
+                                }
+                            } else null,
+                    )
 
                     // Pill 2: Current progress • Content duration (right above seekbar)
                     Box(
@@ -221,12 +181,7 @@ fun VideoPlayerSeeker(
                                     if (isScrubbing) MaterialTheme.colorScheme.primary
                                     else Color.White,
                             )
-                            Box(
-                                modifier =
-                                    Modifier.size(4.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.6f)),
-                            )
+                            SeekerDotSeparator()
                             Text(
                                 text = contentDurationString,
                                 style = MaterialTheme.typography.labelMedium,
@@ -267,12 +222,7 @@ fun VideoPlayerSeeker(
                                     if (isScrubbing) MaterialTheme.colorScheme.primary
                                     else Color.White,
                             )
-                            Box(
-                                modifier =
-                                    Modifier.size(4.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.6f)),
-                            )
+                            SeekerDotSeparator()
                             Text(
                                 text = contentDurationString,
                                 style = MaterialTheme.typography.labelMedium,
@@ -282,60 +232,19 @@ fun VideoPlayerSeeker(
                         }
                     }
 
-                    if (canOpenChapters) {
-                        Box(
-                            modifier =
-                                Modifier.weight(1f, fill = false)
-                                    .clip(CircleShape)
-                                    .background(pillBackground)
-                                    .border(pillBorder, CircleShape)
-                                    .clickable {
-                                        state.resetTimeout()
-                                        onOpenChapters()
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = displayedSectionTitle,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(
-                                    painter = painterResource(id = CoreR.drawable.ic_arrow_right),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                )
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier =
-                                Modifier.weight(1f, fill = false)
-                                    .clip(CircleShape)
-                                    .background(pillBackground)
-                                    .border(pillBorder, CircleShape)
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = displayedSectionTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    SeekerChaptersPill(
+                        title = displayedSectionTitle,
+                        pillBackground = pillBackground,
+                        pillBorder = pillBorder,
+                        onClick =
+                            if (canOpenChapters) {
+                                {
+                                    state.resetTimeout()
+                                    onOpenChapters()
+                                }
+                            } else null,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                 }
             }
 
@@ -393,6 +302,71 @@ fun VideoPlayerSeeker(
     }
 }
 
+@Composable
+private fun SeekerDotSeparator(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.size(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.6f)),
+    )
+}
+
+@Composable
+private fun SeekerChaptersPill(
+    title: String,
+    pillBackground: Color,
+    pillBorder: BorderStroke,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val clickableModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    Box(
+        modifier =
+            modifier
+                .clip(CircleShape)
+                .background(pillBackground)
+                .border(pillBorder, CircleShape)
+                .then(clickableModifier)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painter = painterResource(id = CoreR.drawable.ic_info),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = Color.White.copy(alpha = 0.9f),
+            )
+            SeekerDotSeparator()
+            Icon(
+                painter = painterResource(id = CoreR.drawable.ic_chapters),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = Color.White.copy(alpha = 0.9f),
+            )
+            SeekerDotSeparator()
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (onClick != null) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (onClick != null) Color.White else Color.White.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onClick != null) {
+                Icon(
+                    painter = painterResource(id = CoreR.drawable.ic_arrow_right),
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = Color.White.copy(alpha = 0.85f),
+                )
+            }
+        }
+    }
+}
+
 @Preview(showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun VideoPlayerSeekerPreview() {
@@ -422,6 +396,24 @@ private fun VideoPlayerSeekerWithChaptersPreview() {
                     PlayerChapter(name = "Prologue", startPosition = 0L),
                     PlayerChapter(name = "Main Story", startPosition = 180_000L),
                 ),
+            onOpenChapters = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 360)
+@Composable
+private fun VideoPlayerSeekerCompactSeriesPreview() {
+    FindroidTheme {
+        val state = rememberVideoPlayerState()
+        VideoPlayerSeeker(
+            state = state,
+            onSeek = {},
+            contentProgress = 8.minutes,
+            contentDuration = 42.minutes,
+            isSeries = true,
+            isPortrait = true,
+            isCompactWidth = true,
             onOpenChapters = {},
         )
     }

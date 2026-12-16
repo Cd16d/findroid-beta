@@ -98,8 +98,10 @@ fun PlayerSidePanel(
     val isSeries = uiState.seriesId != null
     var selectedNavTab by rememberSaveable { mutableStateOf(PlayerNavTab.CHAPTERS) }
 
-    LaunchedEffect(panelType, isSeries) {
-        if (!isSeries && selectedNavTab == PlayerNavTab.EPISODES) {
+    LaunchedEffect(panelType, openedDirectly, isSeries) {
+        if (panelType == PlayerSidePanelType.CHAPTERS && openedDirectly) {
+            selectedNavTab = PlayerNavTab.CHAPTERS
+        } else if (!isSeries && selectedNavTab == PlayerNavTab.EPISODES) {
             selectedNavTab = PlayerNavTab.CHAPTERS
         }
     }
@@ -151,6 +153,10 @@ fun PlayerSidePanel(
                         onLock = {
                             onClose()
                             onLock()
+                        },
+                        onOpenInfo = {
+                            selectedNavTab = PlayerNavTab.INFO
+                            onPanelTypeChange(PlayerSidePanelType.CHAPTERS)
                         },
                     )
                 }
