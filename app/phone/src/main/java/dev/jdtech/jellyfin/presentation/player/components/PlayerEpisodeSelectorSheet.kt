@@ -35,7 +35,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,6 +60,8 @@ import dev.jdtech.jellyfin.presentation.film.components.Direction
 import dev.jdtech.jellyfin.presentation.film.components.ItemPoster
 import dev.jdtech.jellyfin.presentation.film.components.PlayedBadge
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 private val EpisodeThumbShape = RoundedCornerShape(16.dp)
 
@@ -211,7 +216,66 @@ fun PlayerEpisodeSelectorContent(
     val selectedSeasonId = uiState.selectedSeasonId
     val episodes = uiState.seasonEpisodes
     val currentEpisodeId = uiState.currentEpisodeId
+    val seasonListState = rememberLazyListState()
     val episodeListState = rememberLazyListState()
+    var hasCenteredInitialSeason by remember { mutableStateOf(false) }
+
+    val selectedSeasonIndex =
+        remember(selectedSeasonId, seasons) { seasons.indexOfFirst { it.id == selectedSeasonId } }
+
+    LaunchedEffect(selectedSeasonIndex, seasons.size) {
+        if (selectedSeasonIndex < 0 || seasons.size <= 1) return@LaunchedEffect
+        val viewportWidth = snapshotFlow {
+            val info = seasonListState.layoutInfo
+            info.viewportEndOffset -
+                info.viewportStartOffset -
+                info.beforeContentPadding -
+                info.afterContentPadding
+        }
+            .first { it > 0 }
+        val shouldAnimate = hasCenteredInitialSeason
+        hasCenteredInitialSeason = true
+        when (selectedSeasonIndex) {
+            0 -> {
+                if (shouldAnimate) seasonListState.animateScrollToItem(0)
+                else seasonListState.scrollToItem(0)
+            }
+            seasons.lastIndex -> {
+                if (shouldAnimate) seasonListState.animateScrollToItem(seasons.lastIndex)
+                else seasonListState.scrollToItem(seasons.lastIndex)
+            }
+            else -> {
+                val visibleItem =
+                    seasonListState.layoutInfo.visibleItemsInfo.firstOrNull {
+                        it.index == selectedSeasonIndex
+                    }
+                val measuredItem =
+                    visibleItem
+                        ?: run {
+                            seasonListState.scrollToItem(selectedSeasonIndex)
+                            snapshotFlow {
+                                seasonListState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    it.index == selectedSeasonIndex
+                                }
+                            }
+                                .filterNotNull()
+                                .first()
+                        }
+                val centerOffset = -((viewportWidth - measuredItem.size) / 2)
+                if (shouldAnimate) {
+                    seasonListState.animateScrollToItem(
+                        index = selectedSeasonIndex,
+                        scrollOffset = centerOffset,
+                    )
+                } else {
+                    seasonListState.scrollToItem(
+                        index = selectedSeasonIndex,
+                        scrollOffset = centerOffset,
+                    )
+                }
+            }
+        }
+    }
 
     val currentEpisodeIndex =
         remember(currentEpisodeId, episodes) { episodes.indexOfFirst { it.id == currentEpisodeId } }
@@ -231,6 +295,7 @@ fun PlayerEpisodeSelectorContent(
     Column(modifier = modifier.fillMaxWidth()) {
         if (seasons.size > 1) {
             LazyRow(
+                state = seasonListState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
