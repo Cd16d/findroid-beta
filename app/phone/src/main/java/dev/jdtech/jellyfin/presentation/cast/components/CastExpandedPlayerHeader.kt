@@ -48,6 +48,8 @@ import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.presentation.cast.MiniPlayerThemeColors
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 
+private val HEADER_MENU_WIDTH = 260.dp
+
 @Composable
 fun CastExpandedPlayerHeader(
     deviceName: String?,
@@ -200,10 +202,17 @@ fun CastExpandedPlayerHeader(
                     }
                 }
             }
+        }
 
+        // Anchor the dropdown to a centered box matching the menu width so it aligns symmetrically
+        // with the sheet instead of overflowing only past the pill's trailing edge.
+        Box(
+            modifier = Modifier.align(Alignment.Center).width(HEADER_MENU_WIDTH).height(40.dp),
+        ) {
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
+                modifier = Modifier.width(HEADER_MENU_WIDTH),
                 shape = RoundedCornerShape(16.dp),
                 containerColor =
                     themeColors?.colorScheme?.surfaceContainerHigh
@@ -225,6 +234,7 @@ fun CastExpandedPlayerHeader(
                             menuExpanded = false
                             onSelectRemoteMode(remote)
                         },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 4.dp),
