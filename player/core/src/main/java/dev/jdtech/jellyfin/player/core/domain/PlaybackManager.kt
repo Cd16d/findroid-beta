@@ -6,6 +6,8 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jellyfin.sdk.model.api.PlayMethod
 import timber.log.Timber
 
@@ -20,6 +22,7 @@ constructor(
     private val repository: JellyfinRepository,
     private val downloadQueue: dagger.Lazy<DownloadQueue>,
 ) {
+    private val sessionMutex = Mutex()
     @Volatile private var activeItemId: UUID? = null
     @Volatile private var activeMediaSourceId: String? = null
     @Volatile private var activePlaySessionId: String? = null
@@ -29,6 +32,9 @@ constructor(
     val isReporting: Boolean
         get() = isSessionActive
 
+    val currentItemId: UUID?
+        get() = activeItemId
+
     val currentPlaySessionId: String?
         get() = activePlaySessionId
 
@@ -36,8 +42,9 @@ constructor(
         get() = activePlayMethod
 
     /**
-     * Starts a new managed playback session. If an existing session is running, it is automatically
-     * reported as stopped before starting the new session.
+     * Starts a new managed playback session. If an existing session for another item is running, it
+     * is reported as stopped before starting the new session (when valid previous duration is
+     * available).
      */
     suspend fun startSession(
         itemId: UUID,
@@ -46,29 +53,54 @@ constructor(
         mediaSourceId: String? = null,
         playSessionId: String? = null,
         previousDurationMs: Long? = null,
+        previousPositionMs: Long? = null,
     ) {
-        if (isSessionActive && activeItemId != null) {
-            reportStop(
-                itemId = activeItemId!!,
-                positionMs = positionMs ?: 0L,
-                durationMs = previousDurationMs ?: 1L,
-                mediaSourceId = activeMediaSourceId,
-                playSessionId = activePlaySessionId,
+        sessionMutex.withLock {
+            if (isSessionActive && activeItemId == itemId) {
+                playSessionId?.let { activePlaySessionId = it }
+                mediaSourceId?.let { activeMediaSourceId = it }
+                activePlayMethod = playMethod
+                return@withLock
+            }
+
+            if (isSessionActive && activeItemId != null) {
+                val previousItemId = activeItemId!!
+                val previousMediaSource = activeMediaSourceId
+                val previousSessionId = activePlaySessionId
+                isSessionActive = false
+                activeItemId = null
+                activeMediaSourceId = null
+                activePlaySessionId = null
+
+                if (
+                    previousDurationMs != null &&
+                        previousDurationMs != C.TIME_UNSET &&
+                        previousDurationMs > 0L
+                ) {
+                    reportStop(
+                        itemId = previousItemId,
+                        positionMs = previousPositionMs?.coerceAtLeast(0L) ?: 0L,
+                        durationMs = previousDurationMs,
+                        mediaSourceId = previousMediaSource,
+                        playSessionId = previousSessionId,
+                    )
+                }
+            }
+
+            activeItemId = itemId
+            activeMediaSourceId = mediaSourceId
+            activePlaySessionId = playSessionId
+            activePlayMethod = playMethod
+            isSessionActive = true
+
+            reportStart(
+                itemId = itemId,
+                positionMs = positionMs,
+                playMethod = playMethod,
+                mediaSourceId = mediaSourceId,
+                playSessionId = playSessionId,
             )
         }
-        activeItemId = itemId
-        activeMediaSourceId = mediaSourceId
-        activePlaySessionId = playSessionId
-        activePlayMethod = playMethod
-        isSessionActive = true
-
-        reportStart(
-            itemId = itemId,
-            positionMs = positionMs,
-            playMethod = playMethod,
-            mediaSourceId = mediaSourceId,
-            playSessionId = playSessionId,
-        )
     }
 
     /** Reports periodic progress using active session parameters. */
@@ -76,49 +108,61 @@ constructor(
         positionMs: Long,
         isPaused: Boolean,
         playSessionId: String? = null,
+        expectedItemId: UUID? = null,
         volumeLevel: Int? = null,
         isMuted: Boolean = false,
         audioStreamIndex: Int? = null,
         subtitleStreamIndex: Int? = null,
     ) {
-        val itemId = activeItemId ?: return
-        if (!isSessionActive) return
-        val effectivePlaySessionId = playSessionId ?: activePlaySessionId
-        if (playSessionId != null && playSessionId != activePlaySessionId) {
-            activePlaySessionId = playSessionId
+        sessionMutex.withLock {
+            val itemId = activeItemId ?: return@withLock
+            if (!isSessionActive) return@withLock
+            if (expectedItemId != null && itemId != expectedItemId) return@withLock
+            val effectivePlaySessionId = playSessionId ?: activePlaySessionId
+            if (playSessionId != null && playSessionId != activePlaySessionId) {
+                activePlaySessionId = playSessionId
+            }
+            reportProgress(
+                itemId = itemId,
+                positionMs = positionMs,
+                isPaused = isPaused,
+                playMethod = activePlayMethod,
+                mediaSourceId = activeMediaSourceId,
+                playSessionId = effectivePlaySessionId,
+                volumeLevel = volumeLevel,
+                isMuted = isMuted,
+                audioStreamIndex = audioStreamIndex,
+                subtitleStreamIndex = subtitleStreamIndex,
+            )
         }
-        reportProgress(
-            itemId = itemId,
-            positionMs = positionMs,
-            isPaused = isPaused,
-            playMethod = activePlayMethod,
-            mediaSourceId = activeMediaSourceId,
-            playSessionId = effectivePlaySessionId,
-            volumeLevel = volumeLevel,
-            isMuted = isMuted,
-            audioStreamIndex = audioStreamIndex,
-            subtitleStreamIndex = subtitleStreamIndex,
-        )
     }
 
     /** Stops the active playback session and resets session tracking. */
     suspend fun stopSession(
         positionMs: Long,
         durationMs: Long,
-    ) {
-        val itemId = activeItemId ?: return
-        if (!isSessionActive) return
-        reportStop(
-            itemId = itemId,
-            positionMs = positionMs,
-            durationMs = durationMs,
-            mediaSourceId = activeMediaSourceId,
-            playSessionId = activePlaySessionId,
-        )
-        isSessionActive = false
-        activeItemId = null
-        activeMediaSourceId = null
-        activePlaySessionId = null
+        expectedItemId: UUID? = null,
+    ): Boolean {
+        return sessionMutex.withLock {
+            val itemId = activeItemId ?: return@withLock false
+            if (!isSessionActive) return@withLock false
+            if (expectedItemId != null && itemId != expectedItemId) return@withLock false
+            val mediaSource = activeMediaSourceId
+            val sessionId = activePlaySessionId
+            isSessionActive = false
+            activeItemId = null
+            activeMediaSourceId = null
+            activePlaySessionId = null
+
+            reportStop(
+                itemId = itemId,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                mediaSourceId = mediaSource,
+                playSessionId = sessionId,
+            )
+            true
+        }
     }
 
     fun updateActivePlayMethod(playMethod: PlayMethod) {
@@ -129,7 +173,9 @@ constructor(
         playSessionId: String?,
         mediaSourceId: String? = null,
         playMethod: PlayMethod = PlayMethod.DIRECT_PLAY,
+        itemId: UUID? = null,
     ) {
+        if (itemId != null && activeItemId != itemId) return
         activePlaySessionId = playSessionId
         mediaSourceId?.let { activeMediaSourceId = it }
         activePlayMethod = playMethod
@@ -173,28 +219,30 @@ constructor(
         oldPlaySessionId: String? = activePlaySessionId,
         oldMediaSourceId: String? = activeMediaSourceId,
     ) {
-        if (oldPlaySessionId != null && oldPlaySessionId != newPlaySessionId) {
-            stopStreamSession(
+        sessionMutex.withLock {
+            if (oldPlaySessionId != null && oldPlaySessionId != newPlaySessionId) {
+                stopStreamSession(
+                    itemId = itemId,
+                    positionMs = positionMs,
+                    mediaSourceId = oldMediaSourceId,
+                    playSessionId = oldPlaySessionId,
+                )
+            }
+
+            activeItemId = itemId
+            activePlaySessionId = newPlaySessionId
+            activeMediaSourceId = newMediaSourceId
+            activePlayMethod = newPlayMethod
+            isSessionActive = true
+
+            reportStart(
                 itemId = itemId,
                 positionMs = positionMs,
-                mediaSourceId = oldMediaSourceId,
-                playSessionId = oldPlaySessionId,
+                playMethod = newPlayMethod,
+                mediaSourceId = newMediaSourceId,
+                playSessionId = newPlaySessionId,
             )
         }
-
-        activeItemId = itemId
-        activePlaySessionId = newPlaySessionId
-        activeMediaSourceId = newMediaSourceId
-        activePlayMethod = newPlayMethod
-        isSessionActive = true
-
-        reportStart(
-            itemId = itemId,
-            positionMs = positionMs,
-            playMethod = newPlayMethod,
-            mediaSourceId = newMediaSourceId,
-            playSessionId = newPlaySessionId,
-        )
     }
 
     /**
