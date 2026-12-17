@@ -30,9 +30,13 @@ import kotlinx.coroutines.test.setMain
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.operations.DeviceApi
 import org.jellyfin.sdk.api.operations.SessionApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceInfoDto
 import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
+import org.jellyfin.sdk.model.api.PlayMethod
+import org.jellyfin.sdk.model.api.PlayerStateInfo
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.SessionInfoDto
 import org.junit.After
@@ -420,5 +424,79 @@ class JellyfinSessionControllerTest {
         val devices = controller.availableDevices.value
         assertEquals(2, devices.size)
         assertEquals(setOf("s-other-phone", "s-tv"), devices.map { it.sessionId }.toSet())
+    }
+
+    @Test
+    fun `setVolume holds optimistic volume across stale snapshots until confirmed`() {
+        val itemUuid = UUID.fromString("00000000-0000-0000-0000-000000000099")
+        fun playingSession(volumePercent: Int): SessionInfoDto =
+            mockk(relaxed = true) {
+                every { id } returns "s-tv"
+                every { deviceId } returns "tv-1"
+                every { deviceName } returns "Shield TV"
+                every { client } returns "Findroid TV"
+                every { supportsRemoteControl } returns true
+                every { isActive } returns true
+                every { supportedCommands } returns listOf(GeneralCommandType.SET_VOLUME)
+                every { userId } returns ownUserId
+                every { nowPlayingItem } returns
+                    mockk<BaseItemDto>(relaxed = true) {
+                        every { id } returns itemUuid
+                        every { type } returns BaseItemKind.MOVIE
+                        every { runTimeTicks } returns 1_000_000_000L
+                        every { mediaStreams } returns emptyList()
+                    }
+                every { playState } returns
+                    mockk<PlayerStateInfo>(relaxed = true) {
+                        every { isPaused } returns false
+                        every { positionTicks } returns 10_000_000L
+                        every { volumeLevel } returns volumePercent
+                        every { playMethod } returns PlayMethod.DIRECT_PLAY
+                    }
+            }
+
+        controller.handleSessionsSnapshot(listOf(playingSession(volumePercent = 50)))
+        val device = controller.availableDevices.value.single()
+        controller.connect(device)
+        assertEquals(0.50f, controller.playerState.value.volume, 0.01f)
+        assertNull(controller.playbackInfoData.value?.nerdStats)
+
+        // User changes volume to 80% at t = 10_000ms
+        every { SystemClock.elapsedRealtime() } returns 10_000L
+        controller.setVolume(0.80f)
+        assertEquals(0.80f, controller.playerState.value.volume, 0.01f)
+
+        // Stale in-flight snapshot with old 50% arrives at t = 10_800ms -> must NOT jump back
+        every { SystemClock.elapsedRealtime() } returns 10_800L
+        controller.handleSessionsSnapshot(listOf(playingSession(volumePercent = 50)))
+        assertEquals(0.80f, controller.playerState.value.volume, 0.01f)
+
+        // Confirmed snapshot at 80% arrives -> stays 80% and clears guard
+        every { SystemClock.elapsedRealtime() } returns 11_200L
+        controller.handleSessionsSnapshot(listOf(playingSession(volumePercent = 80)))
+        assertEquals(0.80f, controller.playerState.value.volume, 0.01f)
+    }
+
+    @Test
+    fun `idle snapshot without volumeLevel does not snap volume back to 100 percent`() {
+        val idleSession =
+            mockSession(
+                sessionId = "s-tv",
+                deviceId = "tv-1",
+                deviceName = "Shield TV",
+                client = "Findroid TV",
+                supportedCommands = listOf(GeneralCommandType.SET_VOLUME),
+            )
+
+        controller.handleSessionsSnapshot(listOf(idleSession))
+        val device = controller.availableDevices.value.single()
+        controller.connect(device)
+
+        controller.setVolume(0.40f)
+        assertEquals(0.40f, controller.playerState.value.volume, 0.01f)
+
+        every { SystemClock.elapsedRealtime() } returns 20_000L
+        controller.handleSessionsSnapshot(listOf(idleSession))
+        assertEquals(0.40f, controller.playerState.value.volume, 0.01f)
     }
 }

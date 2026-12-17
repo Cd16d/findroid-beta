@@ -96,6 +96,10 @@ constructor(
     @Volatile private var hydratedItemId: UUID? = null
     @Volatile private var lastSessionsMessageElapsedMs: Long = 0L
     @Volatile private var lastSeekElapsedMs: Long = 0L
+    @Volatile private var lastVolumeChangeElapsedMs: Long = 0L
+    @Volatile private var pendingVolumePercent: Int? = null
+    @Volatile private var lastMuteChangeElapsedMs: Long = 0L
+    @Volatile private var pendingMutedState: Boolean? = null
     @Volatile private var missingSessionStreak: Int = 0
     @Volatile private var resolvedForToken: String? = null
     @Volatile private var lastRawSessions: List<SessionInfoDto> = emptyList()
@@ -167,6 +171,7 @@ constructor(
         connectedSessionId = device.sessionId
         missingSessionStreak = 0
         hydratedItemId = null
+        clearPendingSyncGuards()
         _connectedDevice.value = device
         _connectionState.value = CastConnectionState.CONNECTED
         remoteReceiver.setRemoteControlSessionActive(true)
@@ -180,6 +185,7 @@ constructor(
         connectedSessionId = null
         hydratedItemId = null
         missingSessionStreak = 0
+        clearPendingSyncGuards()
         hydrationJob?.cancel()
         hydrationJob = null
         tickerJob?.cancel()
@@ -288,6 +294,8 @@ constructor(
         val userId = jellyfinApi.userId ?: return
         val clamped = volume.coerceIn(0f, 1f)
         val percent = (clamped * 100f).roundToInt().coerceIn(0, 100)
+        lastVolumeChangeElapsedMs = SystemClock.elapsedRealtime()
+        pendingVolumePercent = percent
         _playerState.update { it.copy(volume = clamped) }
         scope.launch(ioDispatcher) {
             try {
@@ -300,6 +308,7 @@ constructor(
                             arguments = mapOf("Volume" to percent.toString()),
                         ),
                 )
+                refreshSoon()
             } catch (e: Exception) {
                 Timber.w(e, "Failed to set volume on session $sessionId")
             }
@@ -308,8 +317,21 @@ constructor(
 
     fun toggleMute() {
         val sessionId = connectedSessionId ?: return
-        _playerState.update { it.copy(isMuted = !it.isMuted) }
-        sendGeneralCommandForSession(sessionId, GeneralCommandType.TOGGLE_MUTE)
+        val nextMuted = !_playerState.value.isMuted
+        lastMuteChangeElapsedMs = SystemClock.elapsedRealtime()
+        pendingMutedState = nextMuted
+        _playerState.update { it.copy(isMuted = nextMuted) }
+        scope.launch(ioDispatcher) {
+            try {
+                jellyfinApi.sessionApi.sendGeneralCommand(
+                    sessionId = sessionId,
+                    command = GeneralCommandType.TOGGLE_MUTE,
+                )
+                refreshSoon()
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to toggle mute on session $sessionId")
+            }
+        }
     }
 
     fun setAudioTrack(track: Track?) {
@@ -468,6 +490,49 @@ constructor(
         }
     }
 
+    private fun clearPendingSyncGuards() {
+        lastVolumeChangeElapsedMs = 0L
+        pendingVolumePercent = null
+        lastMuteChangeElapsedMs = 0L
+        pendingMutedState = null
+    }
+
+    /**
+     * Prevents stale in-flight WebSocket session snapshots from snapping the volume slider back
+     * before the remote client finishes applying SET_VOLUME and reporting its updated progress.
+     */
+    private fun resolveEffectiveVolume(serverVolumePercent: Int?, currentVolume: Float): Float {
+        if (serverVolumePercent == null) return currentVolume
+        val withinGuard =
+            (SystemClock.elapsedRealtime() - lastVolumeChangeElapsedMs) < VOLUME_GUARD_WINDOW_MS
+        val target = pendingVolumePercent
+        if (withinGuard && target != null) {
+            if (serverVolumePercent == target) {
+                pendingVolumePercent = null
+                return (serverVolumePercent / 100f).coerceIn(0f, 1f)
+            }
+            return currentVolume
+        }
+        pendingVolumePercent = null
+        return (serverVolumePercent / 100f).coerceIn(0f, 1f)
+    }
+
+    private fun resolveEffectiveMuted(serverMuted: Boolean?, currentMuted: Boolean): Boolean {
+        if (serverMuted == null) return currentMuted
+        val withinGuard =
+            (SystemClock.elapsedRealtime() - lastMuteChangeElapsedMs) < VOLUME_GUARD_WINDOW_MS
+        val target = pendingMutedState
+        if (withinGuard && target != null) {
+            if (serverMuted == target) {
+                pendingMutedState = null
+                return serverMuted
+            }
+            return currentMuted
+        }
+        pendingMutedState = null
+        return serverMuted
+    }
+
     private fun SessionInfoDto.toDevice(sessionId: String): JellyfinSessionDevice {
         val clientLabel = client?.takeIf { it.isNotBlank() } ?: "Jellyfin"
         val deviceLabel = deviceName?.takeIf { it.isNotBlank() } ?: clientLabel
@@ -504,13 +569,23 @@ constructor(
             tickerJob?.cancel()
             _currentItem.value = null
             _playbackInfoData.value = null
+            val effectiveVolume =
+                resolveEffectiveVolume(
+                    serverVolumePercent = playState?.volumeLevel,
+                    currentVolume = _playerState.value.volume,
+                )
+            val effectiveMuted =
+                resolveEffectiveMuted(
+                    serverMuted = playState?.isMuted,
+                    currentMuted = _playerState.value.isMuted,
+                )
             _playerState.update { current ->
                 current.copy(
                     status = CastPlaybackStatus.IDLE,
                     currentPosition = 0L,
                     duration = 0L,
-                    volume = ((playState?.volumeLevel ?: 100) / 100f).coerceIn(0f, 1f),
-                    isMuted = playState?.isMuted == true,
+                    volume = effectiveVolume,
+                    isMuted = effectiveMuted,
                     hasNextItem = false,
                     hasPreviousItem = false,
                     canSeek = true,
@@ -531,8 +606,15 @@ constructor(
             if (withinSeekGuard) _playerState.value.currentPosition else serverPositionMs
 
         val volumeFloat =
-            playState?.volumeLevel?.let { (it / 100f).coerceIn(0f, 1f) }
-                ?: _playerState.value.volume
+            resolveEffectiveVolume(
+                serverVolumePercent = playState?.volumeLevel,
+                currentVolume = _playerState.value.volume,
+            )
+        val effectiveMuted =
+            resolveEffectiveMuted(
+                serverMuted = playState?.isMuted,
+                currentMuted = _playerState.value.isMuted,
+            )
         val queueSize = session.nowPlayingQueue?.size ?: 0
 
         _playerState.update { current ->
@@ -541,7 +623,7 @@ constructor(
                 currentPosition = effectivePosMs,
                 duration = if (durationMs > 0L) durationMs else current.duration,
                 volume = volumeFloat,
-                isMuted = playState?.isMuted == true,
+                isMuted = effectiveMuted,
                 hasNextItem = queueSize > 1 || current.hasNextItem,
                 hasPreviousItem = queueSize > 1 || current.hasPreviousItem,
                 canSeek = playState?.canSeek ?: true,
@@ -979,6 +1061,7 @@ constructor(
         private const val FALLBACK_POLL_INTERVAL_MS = 4_000L
         private const val FALLBACK_STALE_THRESHOLD_MS = 3_500L
         private const val SEEK_GUARD_WINDOW_MS = 1_500L
+        private const val VOLUME_GUARD_WINDOW_MS = 2_500L
         private const val MISSING_SESSION_DISCONNECT_THRESHOLD = 3
         private val REMOTE_NAV_REQUIRED_COMMANDS =
             setOf(
