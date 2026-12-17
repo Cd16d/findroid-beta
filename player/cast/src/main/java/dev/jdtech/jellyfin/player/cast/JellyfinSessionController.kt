@@ -100,6 +100,10 @@ constructor(
     @Volatile private var pendingVolumePercent: Int? = null
     @Volatile private var lastMuteChangeElapsedMs: Long = 0L
     @Volatile private var pendingMutedState: Boolean? = null
+    @Volatile private var lastAudioChangeElapsedMs: Long = 0L
+    @Volatile private var pendingAudioStreamIndex: Int? = null
+    @Volatile private var lastSubtitleChangeElapsedMs: Long = 0L
+    @Volatile private var pendingSubtitleStreamIndex: Int? = null
     @Volatile private var missingSessionStreak: Int = 0
     @Volatile private var resolvedForToken: String? = null
     @Volatile private var lastRawSessions: List<SessionInfoDto> = emptyList()
@@ -338,6 +342,8 @@ constructor(
         val sessionId = connectedSessionId ?: return
         val userId = jellyfinApi.userId ?: return
         if (track == null) return
+        lastAudioChangeElapsedMs = SystemClock.elapsedRealtime()
+        pendingAudioStreamIndex = track.id
         _currentItem.update { item ->
             item?.copy(audioTracks = item.audioTracks.map { it.copy(selected = it.id == track.id) })
         }
@@ -363,6 +369,8 @@ constructor(
         val sessionId = connectedSessionId ?: return
         val userId = jellyfinApi.userId ?: return
         val index = track?.id ?: -1
+        lastSubtitleChangeElapsedMs = SystemClock.elapsedRealtime()
+        pendingSubtitleStreamIndex = index
         _currentItem.update { item ->
             item?.copy(
                 subtitleTracks =
@@ -495,6 +503,46 @@ constructor(
         pendingVolumePercent = null
         lastMuteChangeElapsedMs = 0L
         pendingMutedState = null
+        lastAudioChangeElapsedMs = 0L
+        pendingAudioStreamIndex = null
+        lastSubtitleChangeElapsedMs = 0L
+        pendingSubtitleStreamIndex = null
+    }
+
+    private fun resolveEffectiveAudioIndex(
+        serverAudioIndex: Int?,
+        currentSelectedIndex: Int?,
+    ): Int? {
+        val withinGuard =
+            (SystemClock.elapsedRealtime() - lastAudioChangeElapsedMs) < TRACK_GUARD_WINDOW_MS
+        val pending = pendingAudioStreamIndex
+        if (withinGuard && pending != null) {
+            if (serverAudioIndex == pending) {
+                pendingAudioStreamIndex = null
+                return serverAudioIndex
+            }
+            return pending
+        }
+        pendingAudioStreamIndex = null
+        return serverAudioIndex ?: currentSelectedIndex
+    }
+
+    private fun resolveEffectiveSubtitleIndex(
+        serverSubtitleIndex: Int?,
+        currentSelectedIndex: Int?,
+    ): Int? {
+        val withinGuard =
+            (SystemClock.elapsedRealtime() - lastSubtitleChangeElapsedMs) < TRACK_GUARD_WINDOW_MS
+        val pending = pendingSubtitleStreamIndex
+        if (withinGuard && pending != null) {
+            if (serverSubtitleIndex == pending) {
+                pendingSubtitleStreamIndex = null
+                return serverSubtitleIndex
+            }
+            return pending
+        }
+        pendingSubtitleStreamIndex = null
+        return serverSubtitleIndex ?: currentSelectedIndex
     }
 
     /**
@@ -565,6 +613,10 @@ constructor(
 
         if (nowPlaying == null) {
             hydratedItemId = null
+            lastAudioChangeElapsedMs = 0L
+            pendingAudioStreamIndex = null
+            lastSubtitleChangeElapsedMs = 0L
+            pendingSubtitleStreamIndex = null
             hydrationJob?.cancel()
             tickerJob?.cancel()
             _currentItem.value = null
@@ -636,37 +688,56 @@ constructor(
             tickerJob?.cancel()
         }
 
-        val audioIndex = playState?.audioStreamIndex
-        val subtitleIndex = playState?.subtitleStreamIndex
+        val serverAudioIndex = playState?.audioStreamIndex
+        val serverSubtitleIndex = playState?.subtitleStreamIndex
 
         if (hydratedItemId != itemId) {
             hydratedItemId = itemId
+            lastAudioChangeElapsedMs = 0L
+            pendingAudioStreamIndex = null
+            lastSubtitleChangeElapsedMs = 0L
+            pendingSubtitleStreamIndex = null
             hydrateNowPlayingItem(
                 itemId = itemId,
                 dto = nowPlaying,
-                audioIndex = audioIndex,
-                subtitleIndex = subtitleIndex,
+                audioIndex = serverAudioIndex,
+                subtitleIndex = serverSubtitleIndex,
             )
         } else {
+            val currentAudioIndex = _currentItem.value?.audioTracks?.firstOrNull { it.selected }?.id
+            val currentSubtitleIndex =
+                _currentItem.value?.subtitleTracks?.firstOrNull { it.selected }?.id
+            val effectiveAudioIndex =
+                resolveEffectiveAudioIndex(serverAudioIndex, currentAudioIndex)
+            val effectiveSubtitleIndex =
+                resolveEffectiveSubtitleIndex(serverSubtitleIndex, currentSubtitleIndex)
             _currentItem.update { current ->
                 current?.copy(
                     audioTracks =
                         current.audioTracks.map {
-                            it.copy(selected = audioIndex != null && it.id == audioIndex)
+                            it.copy(
+                                selected =
+                                    effectiveAudioIndex != null && it.id == effectiveAudioIndex,
+                            )
                         },
                     subtitleTracks =
                         current.subtitleTracks.map {
                             it.copy(
                                 selected =
-                                    subtitleIndex != null &&
-                                        subtitleIndex >= 0 &&
-                                        it.id == subtitleIndex,
+                                    effectiveSubtitleIndex != null &&
+                                        effectiveSubtitleIndex >= 0 &&
+                                        it.id == effectiveSubtitleIndex,
                             )
                         },
                 )
             }
         }
 
+        val effectivePlaybackAudioIndex =
+            resolveEffectiveAudioIndex(
+                serverAudioIndex,
+                _currentItem.value?.audioTracks?.firstOrNull { it.selected }?.id,
+            )
         val streams = nowPlaying.mediaStreams.orEmpty()
         if (streams.isNotEmpty() || _playbackInfoData.value == null) {
             val clientName = session.client?.takeIf { it.isNotBlank() } ?: "Jellyfin"
@@ -681,7 +752,7 @@ constructor(
                     sourceBitrate = null,
                     transcodingUrl = null,
                     streams = streams,
-                    selectedAudioStreamIndex = audioIndex,
+                    selectedAudioStreamIndex = effectivePlaybackAudioIndex,
                     transcodingInfo = session.transcodingInfo,
                 )
         }
@@ -725,7 +796,10 @@ constructor(
                             }
                             .orEmpty()
 
-                val (audioTracks, subtitleTracks) = buildTracks(streams, audioIndex, subtitleIndex)
+                val effectiveAudioIndex = resolveEffectiveAudioIndex(audioIndex, null)
+                val effectiveSubtitleIndex = resolveEffectiveSubtitleIndex(subtitleIndex, null)
+                val (audioTracks, subtitleTracks) =
+                    buildTracks(streams, effectiveAudioIndex, effectiveSubtitleIndex)
                 val videoStream = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
 
                 val nextItem =
@@ -1062,6 +1136,7 @@ constructor(
         private const val FALLBACK_STALE_THRESHOLD_MS = 3_500L
         private const val SEEK_GUARD_WINDOW_MS = 1_500L
         private const val VOLUME_GUARD_WINDOW_MS = 2_500L
+        private const val TRACK_GUARD_WINDOW_MS = 3_000L
         private const val MISSING_SESSION_DISCONNECT_THRESHOLD = 3
         private val REMOTE_NAV_REQUIRED_COMMANDS =
             setOf(

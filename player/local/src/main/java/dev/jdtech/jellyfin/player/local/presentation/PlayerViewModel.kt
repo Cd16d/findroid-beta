@@ -1805,6 +1805,9 @@ constructor(
             }
         }
         updateAvailableAudioTracks()
+        if (playbackManager.isReporting) {
+            updatePlaybackProgress()
+        }
         val pendingId = pendingExternalSubtitleId
         val pendingName = pendingExternalSubtitleFileName
         if (pendingId != null || pendingName != null) {
@@ -3143,9 +3146,15 @@ constructor(
     }
 
     private fun resolveActiveSubtitleStreamIndex(): Int {
+        if (player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) {
+            return -1
+        }
         val textGroups =
             player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
-        val selectedTextIdx = textGroups.indexOfFirst { it.isSelected }
+        val overrides = player.trackSelectionParameters.overrides
+        val selectedTextIdx =
+            textGroups.indexOfFirst { overrides.containsKey(it.mediaTrackGroup) }.takeIf { it >= 0 }
+                ?: textGroups.indexOfFirst { it.isSelected }
         if (selectedTextIdx < 0) return -1
         val subtitleStreams =
             (currentSource?.mediaStreams?.ifEmpty { null } ?: _uiState.value.mediaStreams).filter {

@@ -34,6 +34,8 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceInfoDto
 import org.jellyfin.sdk.model.api.GeneralCommandType
+import org.jellyfin.sdk.model.api.MediaStream
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlayerStateInfo
@@ -498,5 +500,101 @@ class JellyfinSessionControllerTest {
         every { SystemClock.elapsedRealtime() } returns 20_000L
         controller.handleSessionsSnapshot(listOf(idleSession))
         assertEquals(0.40f, controller.playerState.value.volume, 0.01f)
+    }
+
+    @Test
+    fun `setAudioTrack and setSubtitleTrack hold selection across stale snapshots until confirmed`() {
+        val itemUuid = UUID.fromString("00000000-0000-0000-0000-000000000077")
+        val streams =
+            listOf(
+                mockk<MediaStream>(relaxed = true) {
+                    every { type } returns MediaStreamType.AUDIO
+                    every { index } returns 1
+                    every { title } returns "English"
+                    every { isDefault } returns true
+                },
+                mockk<MediaStream>(relaxed = true) {
+                    every { type } returns MediaStreamType.AUDIO
+                    every { index } returns 2
+                    every { title } returns "Italian"
+                    every { isDefault } returns false
+                },
+                mockk<MediaStream>(relaxed = true) {
+                    every { type } returns MediaStreamType.SUBTITLE
+                    every { index } returns 3
+                    every { title } returns "English Sub"
+                    every { isDefault } returns false
+                },
+                mockk<MediaStream>(relaxed = true) {
+                    every { type } returns MediaStreamType.SUBTITLE
+                    every { index } returns 4
+                    every { title } returns "Italian Sub"
+                    every { isDefault } returns false
+                },
+            )
+
+        fun playingSession(audioIdx: Int, subIdx: Int): SessionInfoDto =
+            mockk(relaxed = true) {
+                every { id } returns "s-tv"
+                every { deviceId } returns "tv-1"
+                every { deviceName } returns "Shield TV"
+                every { client } returns "Findroid TV"
+                every { supportsRemoteControl } returns true
+                every { isActive } returns true
+                every { supportedCommands } returns
+                    listOf(
+                        GeneralCommandType.SET_AUDIO_STREAM_INDEX,
+                        GeneralCommandType.SET_SUBTITLE_STREAM_INDEX,
+                    )
+                every { userId } returns ownUserId
+                every { nowPlayingItem } returns
+                    mockk<BaseItemDto>(relaxed = true) {
+                        every { id } returns itemUuid
+                        every { type } returns BaseItemKind.MOVIE
+                        every { runTimeTicks } returns 1_000_000_000L
+                        every { mediaStreams } returns streams
+                    }
+                every { playState } returns
+                    mockk<PlayerStateInfo>(relaxed = true) {
+                        every { isPaused } returns false
+                        every { positionTicks } returns 10_000_000L
+                        every { audioStreamIndex } returns audioIdx
+                        every { subtitleStreamIndex } returns subIdx
+                        every { playMethod } returns PlayMethod.DIRECT_PLAY
+                    }
+            }
+
+        controller.handleSessionsSnapshot(listOf(playingSession(audioIdx = 1, subIdx = 3)))
+        controller.connect(controller.availableDevices.value.single())
+
+        val italianAudio = controller.currentItem.value!!.audioTracks.first { it.id == 2 }
+        val italianSub = controller.currentItem.value!!.subtitleTracks.first { it.id == 4 }
+
+        every { SystemClock.elapsedRealtime() } returns 10_000L
+        controller.setAudioTrack(italianAudio)
+        controller.setSubtitleTrack(italianSub)
+        assertEquals(2, controller.currentItem.value!!.audioTracks.first { it.selected }.id)
+        assertEquals(4, controller.currentItem.value!!.subtitleTracks.first { it.selected }.id)
+
+        // Stale snapshot with old tracks arrives at t = 11_000ms -> must NOT revert
+        every { SystemClock.elapsedRealtime() } returns 11_000L
+        controller.handleSessionsSnapshot(listOf(playingSession(audioIdx = 1, subIdx = 3)))
+        assertEquals(2, controller.currentItem.value!!.audioTracks.first { it.selected }.id)
+        assertEquals(4, controller.currentItem.value!!.subtitleTracks.first { it.selected }.id)
+
+        // Confirmed snapshot arrives -> remains selected
+        every { SystemClock.elapsedRealtime() } returns 11_500L
+        controller.handleSessionsSnapshot(listOf(playingSession(audioIdx = 2, subIdx = 4)))
+        assertEquals(2, controller.currentItem.value!!.audioTracks.first { it.selected }.id)
+        assertEquals(4, controller.currentItem.value!!.subtitleTracks.first { it.selected }.id)
+
+        // Turning subtitles off (-1) also stays protected against stale snapshots
+        every { SystemClock.elapsedRealtime() } returns 12_000L
+        controller.setSubtitleTrack(null)
+        assertTrue(controller.currentItem.value!!.subtitleTracks.none { it.selected })
+
+        every { SystemClock.elapsedRealtime() } returns 12_800L
+        controller.handleSessionsSnapshot(listOf(playingSession(audioIdx = 2, subIdx = 4)))
+        assertTrue(controller.currentItem.value!!.subtitleTracks.none { it.selected })
     }
 }
