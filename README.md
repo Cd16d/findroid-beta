@@ -75,7 +75,8 @@ I am developing this application in my spare time.
   - Sleep timer picker
   - Playback speed selector & audio dialogue boost
   - Aspect ratio selector & subtitle synchronization controls
-  - Chapters list & cross-season episode queue traversal
+  - Chapters list & cross-season episode queue traversal with background episode runway
+  - Interactive in-player media info and collections navigation
 - **Android TV**
   - Redesigned TV home carousel and main screen navigation
   - Dedicated TV video player controls layout with D-Pad scrubbing, chapter pills, and settings panel
@@ -110,6 +111,11 @@ I am developing this application in my spare time.
     - chapter dialog
     - track/subtitle selector
     - volume controls
+  - Chromecast video quality selection with transcode bitrate capping and separate Wi-Fi/mobile defaults
+- **Jellyfin Remote Sessions (Play On)**
+  - Unified *Play On* device picker combining Google Cast devices and Jellyfin client sessions (also available on the Libre build)
+  - Remote mini player and expanded remote controller (play/pause, seek, volume, audio and subtitle tracks)
+  - Findroid (Phone & TV) can be remote-controlled from other Jellyfin clients via a persistent WebSocket connection
 - **Jellyfin SyncPlay**
   - Real-time group playback synchronization across Phone, TV, ExoPlayer, and mpv
   - Low-latency clock synchronization and sub-10 ms SpeedToSync drift correction
