@@ -668,8 +668,9 @@ constructor(
                     val hdrPq = outputState.outputMode == MpvHdrOutputMode.HDR10
                     _uiState.update { state ->
                         val cur = state.playbackInfoData
+                        val curNerd = cur.nerdStats ?: PlaybackNerdStats()
                         if (
-                            cur.nerdStats.videoOutput == formatted &&
+                            curNerd.videoOutput == formatted &&
                                 state.isHdrContent == hdrActive &&
                                 state.isHdrPq == hdrPq
                         ) {
@@ -680,7 +681,7 @@ constructor(
                                 isHdrPq = hdrPq,
                                 playbackInfoData =
                                     cur.copy(
-                                        nerdStats = cur.nerdStats.copy(videoOutput = formatted),
+                                        nerdStats = curNerd.copy(videoOutput = formatted),
                                     ),
                             )
                         }
@@ -2625,7 +2626,7 @@ constructor(
                 playbackInfoData =
                     currentInfo.copy(
                         transcode = currentInfo.transcode?.copy(speedHistory = emptyList()),
-                        nerdStats = currentInfo.nerdStats.copy(bufferHealthHistory = emptyList()),
+                        nerdStats = currentInfo.nerdStats?.copy(bufferHealthHistory = emptyList()),
                     ),
             )
         }
@@ -2689,13 +2690,14 @@ constructor(
 
         _uiState.update { state ->
             val cur = state.playbackInfoData
-            val newBufHistory = (cur.nerdStats.bufferHealthHistory + currentBufferSecs).takeLast(60)
+            val curNerd = cur.nerdStats ?: PlaybackNerdStats()
+            val newBufHistory = (curNerd.bufferHealthHistory + currentBufferSecs).takeLast(60)
             state.copy(
                 playbackInfoData =
                     applySyncPlayInfo(
                         cur.copy(
                             nerdStats =
-                                cur.nerdStats.copy(
+                                curNerd.copy(
                                     droppedFrames = droppedCount,
                                     bufferHealth = bufferHealthText,
                                     playbackStatus = statusText,

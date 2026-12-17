@@ -88,7 +88,9 @@ fun PlaybackInfoView(
 
         item { MediaContentSectionCard(media = infoData.media) }
 
-        item { NerdStatsSectionCard(nerdStats = infoData.nerdStats) }
+        infoData.nerdStats?.let { nerdStats ->
+            item { NerdStatsSectionCard(nerdStats = nerdStats) }
+        }
     }
 }
 

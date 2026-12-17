@@ -56,6 +56,7 @@ internal object CastPlaybackInfoMapper {
         selectedAudioStreamIndex: Int? = null,
         transcodingInfo: TranscodingInfo? = null,
         playbackStatus: String? = null,
+        includeNerdStats: Boolean = false,
     ): PlaybackInfoData {
         val videoStream = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
         val audioStream =
@@ -173,9 +174,13 @@ internal object CastPlaybackInfoMapper {
                         },
                 ),
             nerdStats =
-                PlaybackNerdStats(
-                    playbackStatus = playbackStatus,
-                ),
+                if (includeNerdStats || !playbackStatus.isNullOrBlank()) {
+                    PlaybackNerdStats(
+                        playbackStatus = playbackStatus,
+                    )
+                } else {
+                    null
+                },
         )
     }
 
