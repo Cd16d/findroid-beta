@@ -101,16 +101,21 @@ fun CastRemoteControlView(
     modifier: Modifier = Modifier,
     themeColors: MiniPlayerThemeColors? = null,
 ) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly,
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 12.dp),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.Center,
+        val navBarHeight = 56.dp
+        val minVerticalGaps = 48.dp
+        val dpadSize =
+            minOf(maxWidth, maxHeight - navBarHeight - minVerticalGaps, 268.dp)
+                .coerceAtLeast(160.dp)
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val dpadSize = minOf(maxWidth, maxHeight, 268.dp).coerceAtLeast(180.dp)
+            Spacer(modifier = Modifier.weight(0.8f))
+
             RemoteDpadControl(
                 dpadSize = dpadSize,
                 supportedCommands = uiState.supportedRemoteCommands,
@@ -118,16 +123,18 @@ fun CastRemoteControlView(
                 onSendCommand = onSendCommand,
                 themeColors = themeColors,
             )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            RemoteNavigationBar(
+                supportedCommands = uiState.supportedRemoteCommands,
+                supportsRemoteNavigation = uiState.supportsRemoteNavigation,
+                onSendCommand = onSendCommand,
+                themeColors = themeColors,
+            )
+
+            Spacer(modifier = Modifier.weight(0.55f))
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        RemoteNavigationBar(
-            supportedCommands = uiState.supportedRemoteCommands,
-            supportsRemoteNavigation = uiState.supportsRemoteNavigation,
-            onSendCommand = onSendCommand,
-            themeColors = themeColors,
-        )
     }
 }
 
