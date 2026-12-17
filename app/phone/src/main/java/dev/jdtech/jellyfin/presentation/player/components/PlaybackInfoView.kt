@@ -470,7 +470,7 @@ private fun PlaybackInfoRow(
             modifier = Modifier.weight(0.45f),
         )
         Text(
-            text = value,
+            text = value.ifBlank { "-" },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
