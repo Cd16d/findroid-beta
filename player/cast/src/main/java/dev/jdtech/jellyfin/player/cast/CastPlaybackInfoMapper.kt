@@ -11,6 +11,7 @@ import dev.jdtech.jellyfin.player.core.domain.models.PlaybackSessionInfo
 import dev.jdtech.jellyfin.player.core.domain.models.TranscodePlaybackInfo
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
 import dev.jdtech.jellyfin.player.core.domain.models.VideoStreamInfo
+import dev.jdtech.jellyfin.player.core.presentation.PlaybackInfoFormatter
 import java.util.Locale
 import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStream
@@ -237,7 +238,7 @@ internal object CastPlaybackInfoMapper {
                 null
             }
 
-        val reasons =
+        val reasonKeys =
             transcodingInfo
                 ?.transcodeReasons
                 ?.map { it.serialName }
@@ -249,6 +250,7 @@ internal object CastPlaybackInfoMapper {
                         ?.filter { it.isNotEmpty() }
                         .orEmpty()
                 }
+        val reasons = PlaybackInfoFormatter.parseTranscodeReasonKeys(context, reasonKeys)
 
         val bitrateText = transcodingInfo?.bitrate?.let { VideoQualityOption.formatBitrate(it) }
         val progressRatio =

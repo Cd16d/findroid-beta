@@ -92,16 +92,22 @@
     <string name="transcode_reason_video_profile_not_supported">Video profile not supported</string>
     <string name="transcode_reason_video_level_not_supported">Video level not supported</string>
     <string name="transcode_reason_video_resolution_not_supported">Resolution exceeds device limit</string>
+    <string name="transcode_reason_video_bit_depth_not_supported">Video bit depth not supported</string>
     <string name="transcode_reason_video_bitrate_exceeds_limit">Video bitrate exceeds limit</string>
     <string name="transcode_reason_video_framerate_exceeds_limit">Video framerate exceeds limit</string>
     <string name="transcode_reason_ref_frames_not_supported">Reference frames not supported</string>
     <string name="transcode_reason_anamorphic_video_not_supported">Anamorphic video not supported</string>
     <string name="transcode_reason_interlaced_video_not_supported">Interlaced video not supported</string>
     <string name="transcode_reason_video_range_type_not_supported">Video range type not supported</string>
+    <string name="transcode_reason_video_codec_tag_not_supported">Video codec tag not supported</string>
+    <string name="transcode_reason_video_rotation_not_supported">Video rotation not supported</string>
     <string name="transcode_reason_container_bitrate_exceeds_limit">Container bitrate exceeds limit</string>
+    <string name="transcode_reason_stream_count_exceeds_limit">Stream count exceeds limit</string>
     <string name="transcode_reason_device_profile_not_satisfied">Device profile constraint</string>
     <string name="transcode_reason_audio_is_external">External audio track selected</string>
     <string name="transcode_reason_secondary_audio_not_supported">Secondary audio track requested</string>
+    <string name="transcode_reason_unknown_video_stream_info">Unknown video stream info</string>
+    <string name="transcode_reason_unknown_audio_stream_info">Unknown audio stream info</string>
     <string name="transcode_reason_direct_play_error">Direct play failed on device</string>
     <string name="transcode_reason_unknown">Transcoding required</string>
 

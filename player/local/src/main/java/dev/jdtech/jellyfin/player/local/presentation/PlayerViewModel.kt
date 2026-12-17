@@ -75,6 +75,7 @@ import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils.getSkipButtonTe
 import dev.jdtech.jellyfin.player.core.domain.utils.StreamUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
 import dev.jdtech.jellyfin.player.core.domain.utils.fetchTrickplay
+import dev.jdtech.jellyfin.player.core.presentation.PlaybackInfoFormatter
 import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
 import dev.jdtech.jellyfin.player.core.remote.RemotePlaybackTarget
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
@@ -2403,7 +2404,7 @@ constructor(
 
         val transcodeReasons =
             if (currentPlayMethod == PlayMethod.DIRECT_PLAY) emptyList()
-            else parseTranscodeReasons(source.transcodingUrl)
+            else PlaybackInfoFormatter.parseTranscodeReasons(application, source.transcodingUrl)
 
         val uri = runCatching { source.transcodingUrl?.toUri() }.getOrNull()
 
@@ -2527,99 +2528,6 @@ constructor(
                     ),
             ),
         )
-    }
-
-    private fun parseTranscodeReasons(transcodingUrl: String?): List<String> {
-        if (transcodingUrl.isNullOrBlank()) return emptyList()
-        val uri =
-            try {
-                transcodingUrl.toUri()
-            } catch (_: Exception) {
-                return emptyList()
-            }
-        val reasonsParam = uri.getQueryParameter("TranscodeReasons") ?: return emptyList()
-        return parseTranscodeReasonKeys(reasonsParam.split(",").map { it.trim() })
-    }
-
-    private fun parseTranscodeReasonKeys(reasons: List<String>): List<String> {
-        return reasons.mapNotNull { reason ->
-            val resId =
-                when (reason) {
-                    "ContainerNotSupported" -> CoreR.string.transcode_reason_container_not_supported
-                    "VideoCodecNotSupported" ->
-                        CoreR.string.transcode_reason_video_codec_not_supported
-
-                    "AudioCodecNotSupported" ->
-                        CoreR.string.transcode_reason_audio_codec_not_supported
-
-                    "SubtitleCodecNotSupported" ->
-                        CoreR.string.transcode_reason_subtitle_codec_not_supported
-
-                    "AudioProfileNotSupported" ->
-                        CoreR.string.transcode_reason_audio_profile_not_supported
-
-                    "AudioChannelsNotSupported" ->
-                        CoreR.string.transcode_reason_audio_channels_not_supported
-
-                    "AudioBitrateExceedsLimit" ->
-                        CoreR.string.transcode_reason_audio_bitrate_exceeds_limit
-
-                    "AudioSampleRateNotSupported" ->
-                        CoreR.string.transcode_reason_audio_sample_rate_not_supported
-
-                    "AudioBitDepthNotSupported" ->
-                        CoreR.string.transcode_reason_audio_bit_depth_not_supported
-
-                    "VideoProfileNotSupported" ->
-                        CoreR.string.transcode_reason_video_profile_not_supported
-
-                    "VideoLevelNotSupported" ->
-                        CoreR.string.transcode_reason_video_level_not_supported
-
-                    "VideoResolutionNotSupported" ->
-                        CoreR.string.transcode_reason_video_resolution_not_supported
-
-                    "VideoBitrateExceedsLimit" ->
-                        CoreR.string.transcode_reason_video_bitrate_exceeds_limit
-
-                    "VideoFramerateExceedsLimit" ->
-                        CoreR.string.transcode_reason_video_framerate_exceeds_limit
-
-                    "RefFramesNotSupported" ->
-                        CoreR.string.transcode_reason_ref_frames_not_supported
-
-                    "AnamorphicVideoNotSupported" ->
-                        CoreR.string.transcode_reason_anamorphic_video_not_supported
-
-                    "InterlacedVideoNotSupported" ->
-                        CoreR.string.transcode_reason_interlaced_video_not_supported
-
-                    "VideoRangeTypeNotSupported" ->
-                        CoreR.string.transcode_reason_video_range_type_not_supported
-
-                    "ContainerBitrateExceedsLimit" ->
-                        CoreR.string.transcode_reason_container_bitrate_exceeds_limit
-
-                    "DeviceProfileNotSatisfied" ->
-                        CoreR.string.transcode_reason_device_profile_not_satisfied
-
-                    "AudioIsExternal" -> CoreR.string.transcode_reason_audio_is_external
-                    "SecondaryAudioNotSupported" ->
-                        CoreR.string.transcode_reason_secondary_audio_not_supported
-
-                    "DirectPlayError" -> CoreR.string.transcode_reason_direct_play_error
-                    else -> null
-                }
-            if (resId != null) {
-                application.getString(resId)
-            } else if (reason.isNotBlank()) {
-                reason
-                    .replace("_", " ")
-                    .replace(Regex("([a-z])([A-Z])"), "$1 $2")
-                    .lowercase()
-                    .replaceFirstChar { it.uppercase() }
-            } else null
-        }
     }
 
     fun resetPlaybackStatsHistory() {
@@ -2802,7 +2710,10 @@ constructor(
 
                     val reasons =
                         if (transInfo.transcodeReasons.isNotEmpty()) {
-                            parseTranscodeReasonKeys(transInfo.transcodeReasons.map { it.name })
+                            PlaybackInfoFormatter.parseTranscodeReasonKeys(
+                                application,
+                                transInfo.transcodeReasons.map { it.serialName },
+                            )
                         } else existingTranscode.reasons
 
                     val newSpeedHistory =

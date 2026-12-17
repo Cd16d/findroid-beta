@@ -63,4 +63,35 @@
     <string name="sleep_timer_min_short">min</string>
     <string name="sleep_timer_start">Avvia timer</string>
     <string name="sleep_timer_remaining">%1$d min rimanenti</string>
+
+    <string name="transcode_reason_container_not_supported">Container non supportato</string>
+    <string name="transcode_reason_video_codec_not_supported">Il codec video non è supportato</string>
+    <string name="transcode_reason_audio_codec_not_supported">Codec audio non supportato</string>
+    <string name="transcode_reason_subtitle_codec_not_supported">Il codec dei sottotitoli non è supportato</string>
+    <string name="transcode_reason_audio_profile_not_supported">Il profilo del codec audio non è supportato</string>
+    <string name="transcode_reason_audio_channels_not_supported">Il numero dei canali audio non è supportato</string>
+    <string name="transcode_reason_audio_bitrate_exceeds_limit">Il bitrate audio non è supportato</string>
+    <string name="transcode_reason_audio_sample_rate_not_supported">Il campionamento audio non è supportato</string>
+    <string name="transcode_reason_audio_bit_depth_not_supported">La profondità di bit dell\'audio non è supportata</string>
+    <string name="transcode_reason_video_profile_not_supported">Il profilo codec video non è supportato</string>
+    <string name="transcode_reason_video_level_not_supported">Il livello del codec video non è supportato</string>
+    <string name="transcode_reason_video_resolution_not_supported">La risoluzione del video non è supportata</string>
+    <string name="transcode_reason_video_bit_depth_not_supported">La profondità di bit del video non è supportata</string>
+    <string name="transcode_reason_video_bitrate_exceeds_limit">Il bitrate video non è supportato</string>
+    <string name="transcode_reason_video_framerate_exceeds_limit">Il framerate del video non è supportato</string>
+    <string name="transcode_reason_ref_frames_not_supported">I fotogrammi di riferimento non sono supportati</string>
+    <string name="transcode_reason_anamorphic_video_not_supported">Il video anamorfico non è supportato</string>
+    <string name="transcode_reason_interlaced_video_not_supported">Il video interlacciato non è supportato</string>
+    <string name="transcode_reason_video_range_type_not_supported">Tipo range del video non supportato</string>
+    <string name="transcode_reason_video_codec_tag_not_supported">Il tag del codec video non è supportato</string>
+    <string name="transcode_reason_video_rotation_not_supported">La rotazione del video non è supportata</string>
+    <string name="transcode_reason_container_bitrate_exceeds_limit">Il bitrate video supera il limite</string>
+    <string name="transcode_reason_stream_count_exceeds_limit">Il numero di flussi supera il limite</string>
+    <string name="transcode_reason_device_profile_not_satisfied">Vincolo del profilo dispositivo</string>
+    <string name="transcode_reason_audio_is_external">Il flusso audio è esterno</string>
+    <string name="transcode_reason_secondary_audio_not_supported">Le tracce audio secondarie non sono supportate</string>
+    <string name="transcode_reason_unknown_video_stream_info">Informazioni flusso video sconosciute</string>
+    <string name="transcode_reason_unknown_audio_stream_info">Informazioni flusso audio sconosciute</string>
+    <string name="transcode_reason_direct_play_error">Si è verificato un errore nell\'avvio della riproduzione</string>
+    <string name="transcode_reason_unknown">Transcodifica richiesta</string>
 </resources>
