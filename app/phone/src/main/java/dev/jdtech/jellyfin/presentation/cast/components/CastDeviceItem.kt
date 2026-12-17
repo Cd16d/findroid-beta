@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.models.Device
+import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 
@@ -69,35 +71,54 @@ fun CastDeviceItem(
                     },
             ),
     ) {
+        val iconRes =
+            when (device.source) {
+                DeviceSource.JELLYFIN_SESSION -> CoreR.drawable.ic_jellyfin
+                DeviceSource.GOOGLE_CAST -> CoreR.drawable.ic_cast
+            }
+        val titleColor =
+            if (connected) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurface
+        val subtitleColor =
+            if (connected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+            else MaterialTheme.colorScheme.onSurfaceVariant
+
         Row(
             modifier = Modifier.fillMaxWidth().padding(MaterialTheme.spacings.small),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!connected) {
-                Box(
-                    modifier = Modifier.size(48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(CoreR.drawable.ic_monitor),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = titleColor,
+                )
             }
 
             Spacer(Modifier.width(MaterialTheme.spacings.medium))
 
-            Text(
-                text = device.name,
-                style = MaterialTheme.typography.titleMedium,
-                color =
-                    if (connected) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!device.subtitle.isNullOrBlank()) {
+                    Text(
+                        text = device.subtitle!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
 
             if (connected) {
                 Box(
@@ -163,6 +184,63 @@ private fun CastDeviceItemConnectedPreview() {
     FindroidTheme {
         CastDeviceItem(
             device = Device("1", "Living Room TV"),
+            connected = true,
+            connectionState = CastConnectionState.CONNECTED,
+            onClick = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CastDeviceItemJellyfinIdlePreview() {
+    FindroidTheme {
+        CastDeviceItem(
+            device =
+                Device(
+                    id = "jf:1",
+                    name = "Shield TV",
+                    source = DeviceSource.JELLYFIN_SESSION,
+                    subtitle = "Findroid TV",
+                ),
+            connected = false,
+            connectionState = CastConnectionState.DISCONNECTED,
+            onClick = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CastDeviceItemJellyfinPlayingPreview() {
+    FindroidTheme {
+        CastDeviceItem(
+            device =
+                Device(
+                    id = "jf:2",
+                    name = "Shield TV",
+                    source = DeviceSource.JELLYFIN_SESSION,
+                    subtitle = "Findroid TV · Severance",
+                ),
+            connected = false,
+            connectionState = CastConnectionState.DISCONNECTED,
+            onClick = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CastDeviceItemJellyfinConnectedPreview() {
+    FindroidTheme {
+        CastDeviceItem(
+            device =
+                Device(
+                    id = "jf:3",
+                    name = "Shield TV",
+                    source = DeviceSource.JELLYFIN_SESSION,
+                    subtitle = "Findroid TV · Now Playing",
+                ),
             connected = true,
             connectionState = CastConnectionState.CONNECTED,
             onClick = {},

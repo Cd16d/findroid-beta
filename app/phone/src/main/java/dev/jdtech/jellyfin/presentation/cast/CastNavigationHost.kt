@@ -65,9 +65,11 @@ import dev.jdtech.jellyfin.viewmodels.MainViewModel
  */
 @Stable
 interface CastNavigationScope {
+    val isTabletExpandedPlayerOpen: Boolean
+
     /**
-     * Wraps the primary navigation display with the floating [CastButton], tablet side-by-side
-     * [CastExpandedPlayer], and tablet [CastMiniPlayer].
+     * Wraps the primary navigation display with the floating [CastButton] and tablet
+     * [CastMiniPlayer].
      */
     @Composable
     fun CastContentLayout(
@@ -97,6 +99,9 @@ private class CastNavigationState(
     var isCastButtonExpanded by mutableStateOf(true)
     var showNavSuite by mutableStateOf(initialShowNavSuite)
     var showTabletExpandedPlayer by mutableStateOf(initialShowTabletExpandedPlayer)
+    override val isTabletExpandedPlayerOpen: Boolean
+        get() = showTabletExpandedPlayer
+
     var isExpandedScreen by mutableStateOf(initialIsExpandedScreen)
     var showTabletMiniPlayer by mutableStateOf(initialShowTabletMiniPlayer)
 
@@ -125,12 +130,10 @@ private class CastNavigationState(
             showCastButton = showCastButton,
             isCastButtonExpanded = isCastButtonExpanded,
             showNavSuite = showNavSuite,
-            showTabletExpandedPlayer = showTabletExpandedPlayer,
             isExpandedScreen = isExpandedScreen,
             showTabletMiniPlayer = showTabletMiniPlayer,
             onCastButtonClick = onCastButtonClick,
             onOpenExpandedPlayer = onOpenExpandedPlayer,
-            onCloseExpandedPlayer = onCloseExpandedPlayer,
             modifier = modifier.nestedScroll(scrollConnection),
             content = content,
         )
@@ -264,7 +267,28 @@ fun CastNavigationHost(
 
     CompositionLocalProvider(LocalCastPlayerHeight provides castPlayerHeight) {
         Box(modifier = Modifier.fillMaxSize()) {
-            scope.content()
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    scope.content()
+                }
+
+                AnimatedVisibility(
+                    visible = effectiveShowTabletExpandedPlayer,
+                    enter =
+                        slideInHorizontally(initialOffsetX = { it }) +
+                            expandHorizontally(expandFrom = Alignment.End) +
+                            fadeIn(),
+                    exit =
+                        slideOutHorizontally(targetOffsetX = { it }) +
+                            shrinkHorizontally(shrinkTowards = Alignment.End) +
+                            fadeOut(),
+                ) {
+                    CastExpandedPlayer(
+                        onDeviceClick = { showCastSheet = true },
+                        onClose = { showCastExpandedPlayer = false },
+                    )
+                }
+            }
 
             if (showCastSheet) {
                 CastBottomSheet(onDismissRequest = { showCastSheet = false })
@@ -297,44 +321,23 @@ private fun CastContentLayoutInternal(
     showCastButton: Boolean,
     isCastButtonExpanded: Boolean,
     showNavSuite: Boolean,
-    showTabletExpandedPlayer: Boolean,
     isExpandedScreen: Boolean,
     showTabletMiniPlayer: Boolean,
     onCastButtonClick: () -> Unit,
     onOpenExpandedPlayer: () -> Unit,
-    onCloseExpandedPlayer: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.weight(1f).fillMaxHeight().then(modifier)) {
-                content()
+        Box(modifier = Modifier.fillMaxSize().then(modifier)) {
+            content()
 
-                if (showCastButton) {
-                    CastButton(
-                        expanded = isCastButtonExpanded,
-                        onClick = onCastButtonClick,
-                        modifier = Modifier.align(Alignment.BottomEnd),
-                        handleBottomInsets = !showNavSuite,
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = showTabletExpandedPlayer,
-                enter =
-                    slideInHorizontally(initialOffsetX = { it }) +
-                        expandHorizontally(expandFrom = Alignment.End) +
-                        fadeIn(),
-                exit =
-                    slideOutHorizontally(targetOffsetX = { it }) +
-                        shrinkHorizontally(shrinkTowards = Alignment.End) +
-                        fadeOut(),
-            ) {
-                CastExpandedPlayer(
-                    onDeviceClick = onCastButtonClick,
-                    onClose = onCloseExpandedPlayer,
+            if (showCastButton) {
+                CastButton(
+                    expanded = isCastButtonExpanded,
+                    onClick = onCastButtonClick,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    handleBottomInsets = !showNavSuite,
                 )
             }
         }
@@ -382,12 +385,10 @@ private fun CastContentLayoutExpandedButtonPreview() {
             showCastButton = true,
             isCastButtonExpanded = true,
             showNavSuite = true,
-            showTabletExpandedPlayer = false,
             isExpandedScreen = false,
             showTabletMiniPlayer = false,
             onCastButtonClick = {},
             onOpenExpandedPlayer = {},
-            onCloseExpandedPlayer = {},
         ) {
             Box(
                 modifier =
@@ -413,12 +414,10 @@ private fun CastContentLayoutCollapsedButtonPreview() {
             showCastButton = true,
             isCastButtonExpanded = false,
             showNavSuite = false,
-            showTabletExpandedPlayer = false,
             isExpandedScreen = false,
             showTabletMiniPlayer = false,
             onCastButtonClick = {},
             onOpenExpandedPlayer = {},
-            onCloseExpandedPlayer = {},
         ) {
             Box(
                 modifier =

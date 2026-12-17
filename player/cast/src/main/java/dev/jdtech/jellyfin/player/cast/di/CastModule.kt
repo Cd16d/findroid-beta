@@ -8,6 +8,10 @@ import dev.jdtech.jellyfin.player.cast.CastPlayerController
 import dev.jdtech.jellyfin.player.cast.CastPlayerControllerImpl
 import dev.jdtech.jellyfin.player.cast.CastSessionManager
 import dev.jdtech.jellyfin.player.cast.CastSessionManagerImpl
+import dev.jdtech.jellyfin.player.cast.GoogleCastPlayerDelegate
+import dev.jdtech.jellyfin.player.cast.GoogleCastSessionDelegate
+import dev.jdtech.jellyfin.player.cast.UnifiedCastPlayerController
+import dev.jdtech.jellyfin.player.cast.UnifiedCastSessionManager
 import javax.inject.Singleton
 
 @Module
@@ -15,9 +19,21 @@ import javax.inject.Singleton
 abstract class CastModule {
     @Binds
     @Singleton
-    abstract fun bindCastSessionManager(impl: CastSessionManagerImpl): CastSessionManager
+    abstract fun bindGoogleCastSessionDelegate(
+        impl: CastSessionManagerImpl,
+    ): GoogleCastSessionDelegate
 
     @Binds
     @Singleton
-    abstract fun bindCastPlayerController(impl: CastPlayerControllerImpl): CastPlayerController
+    abstract fun bindGoogleCastPlayerDelegate(
+        impl: CastPlayerControllerImpl,
+    ): GoogleCastPlayerDelegate
+
+    @Binds
+    @Singleton
+    abstract fun bindCastSessionManager(impl: UnifiedCastSessionManager): CastSessionManager
+
+    @Binds
+    @Singleton
+    abstract fun bindCastPlayerController(impl: UnifiedCastPlayerController): CastPlayerController
 }

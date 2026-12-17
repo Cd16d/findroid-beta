@@ -85,6 +85,7 @@ constructor(
     val castMaxBitrateKbps = Preference("pref_cast_max_bitrate_kbps", 120_000)
     val playerRememberQuality = Preference("pref_player_remember_quality", false)
     val playerDefaultQuality = Preference("pref_player_default_quality", "original")
+    val playerDefaultQualityMobile = Preference("pref_player_default_quality_mobile", "auto")
 
     // Player - mpv
     val playerMpv = Preference("pref_player_mpv", false)

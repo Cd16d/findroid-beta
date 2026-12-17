@@ -450,4 +450,27 @@
     <string name="rating_imdb_content_description">IMDb rating %1$.1f out of 10</string>
     <string name="rating_rt_content_description">Rotten Tomatoes rating %1$d percent</string>
     <string name="about_trademarks_notice">IMDb and the IMDb logo are trademarks of IMDb.com, Inc. or its affiliates. Rotten Tomatoes® and the Tomatometer™ logos are trademarks of Fandango Media, LLC.</string>
+    <string name="devices_connect">Devices</string>
+    <string name="devices_searching">Searching for devices…</string>
+    <string name="devices_instruction">Open Jellyfin on another device or connect a Chromecast on the same Wi-Fi network.</string>
+    <string name="cast_now_playing_subtitle">%1$s · %2$s</string>
+    <string name="cast_remote_mode">Remote</string>
+    <string name="cast_player_mode">Player</string>
+    <string name="cast_settings">Settings</string>
+    <string name="cast_stop_playback">Stop playback</string>
+    <string name="cast_disconnect">Disconnect</string>
+    <string name="cast_device_menu">Device options</string>
+    <string name="remote_dpad_up">Up</string>
+    <string name="remote_dpad_down">Down</string>
+    <string name="remote_dpad_left">Left</string>
+    <string name="remote_dpad_right">Right</string>
+    <string name="remote_dpad_ok">OK</string>
+    <string name="remote_back">Back</string>
+    <string name="remote_home">Home</string>
+    <string name="remote_settings">Settings</string>
+    <string name="remote_mute">Mute</string>
+    <string name="remote_unmute">Unmute</string>
+    <string name="remote_volume_up">Volume up</string>
+    <string name="remote_volume_down">Volume down</string>
+    <string name="remote_message_with_header">%1$s: %2$s</string>
 </resources>

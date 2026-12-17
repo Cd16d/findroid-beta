@@ -26,9 +26,11 @@ import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.core.domain.PlayMethodHelper
 import dev.jdtech.jellyfin.player.core.domain.PlaybackManager
 import dev.jdtech.jellyfin.player.core.domain.PlaylistManager
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerMediaType
 import dev.jdtech.jellyfin.player.core.domain.models.Track
+import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
 import dev.jdtech.jellyfin.player.core.domain.utils.NetworkSpeedUtils.measureNetworkSpeed
 import dev.jdtech.jellyfin.player.core.domain.utils.StreamUtils
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
@@ -52,11 +54,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CodecType
+import org.jellyfin.sdk.model.api.DeviceProfile
 import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
+import org.jellyfin.sdk.model.api.ProfileCondition
+import org.jellyfin.sdk.model.api.ProfileConditionType
+import org.jellyfin.sdk.model.api.ProfileConditionValue
 import org.jellyfin.sdk.model.serializer.toUUID
 import org.json.JSONObject
 import timber.log.Timber
@@ -67,11 +74,11 @@ class CastPlayerControllerImpl
 constructor(
     @param:ApplicationContext private val context: Context,
     private val jellyfinApi: JellyfinApi,
-    private val sessionManager: CastSessionManager,
+    private val sessionManager: GoogleCastSessionDelegate,
     private val playbackManager: PlaybackManager,
     private val playlistManager: PlaylistManager,
     private val appPreferences: AppPreferences,
-) : CastPlayerController {
+) : GoogleCastPlayerDelegate {
 
     internal var mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -81,6 +88,24 @@ constructor(
 
     private val _playerState = MutableStateFlow(CastPlayerState())
     override val playerState: StateFlow<CastPlayerState> = _playerState.asStateFlow()
+
+    private val _playbackInfoData = MutableStateFlow<PlaybackInfoData?>(null)
+    override val playbackInfoData: StateFlow<PlaybackInfoData?> = _playbackInfoData.asStateFlow()
+
+    private val _selectedQuality =
+        MutableStateFlow(
+            VideoQualityOption.fromPreferenceKey(
+                appPreferences.getValue(appPreferences.playerDefaultQuality),
+            ),
+        )
+    override val selectedQuality: StateFlow<VideoQualityOption> = _selectedQuality.asStateFlow()
+
+    private val _isSpeedTesting = MutableStateFlow(false)
+    override val isSpeedTesting: StateFlow<Boolean> = _isSpeedTesting.asStateFlow()
+
+    private val _autoResolvedQualityLabel = MutableStateFlow<String?>(null)
+    override val autoResolvedQualityLabel: StateFlow<String?> =
+        _autoResolvedQualityLabel.asStateFlow()
 
     private var _castContext: CastContext? = null
     private val castContext: CastContext?
@@ -112,7 +137,7 @@ constructor(
     @Volatile private var lastActiveItemId: Int = MediaQueueItem.INVALID_ITEM_ID
     @Volatile private var lastActiveItemUuid: UUID? = null
 
-    @Volatile private var maxBitrate: Int? = null
+    @Volatile private var measuredSpeedBps: Int? = null
     @Volatile private var playMethod: PlayMethod = PlayMethod.DIRECT_PLAY
     @Volatile private var audioStreamIndex: Int? = null
     @Volatile private var subtitleStreamIndex: Int? = null
@@ -122,6 +147,8 @@ constructor(
         val playbackInfo: PlaybackInfoResponse,
         val subtitleTracks: List<Track>,
         val audioTracks: List<Track>,
+        val videoWidth: Int?,
+        val videoHeight: Int?,
     )
 
     private val itemCache = ConcurrentHashMap<UUID, CastMediaItem>()
@@ -152,6 +179,7 @@ constructor(
                 val cachedItem = itemCache[itemId]
                 if (cachedItem != null) {
                     _currentItem.value = cachedItem
+                    updatePlaybackInfoData(cachedItem)
                     itemDuration[itemId] = client.streamDuration
                     manageQueue(itemId)
                 } else {
@@ -325,30 +353,6 @@ constructor(
                         } catch (e: Exception) {
                             Timber.e(e, "Failed to read initial volume/mute state")
                         }
-
-                        if (maxBitrate == null) {
-                            scope.launch(ioDispatcher) {
-                                val speedTestBitrate = measureNetworkSpeed(jellyfinApi)
-                                val settingBitrateKbps =
-                                    appPreferences.getValue(appPreferences.castMaxBitrateKbps)
-                                val settingBitrateBps = settingBitrateKbps * 1_000L
-
-                                maxBitrate =
-                                    if (settingBitrateBps > 0) {
-                                        val settingBitrateBpsInt =
-                                            settingBitrateBps
-                                                .coerceAtMost(Int.MAX_VALUE.toLong())
-                                                .toInt()
-                                        if (speedTestBitrate != null) {
-                                            minOf(settingBitrateBpsInt, speedTestBitrate)
-                                        } else {
-                                            settingBitrateBpsInt
-                                        }
-                                    } else {
-                                        speedTestBitrate
-                                    }
-                            }
-                        }
                     }
                 } else if (state == CastConnectionState.DISCONNECTED) {
                     clearSession()
@@ -379,6 +383,7 @@ constructor(
         castSession = null
 
         _currentItem.value = null
+        _playbackInfoData.value = null
         _playerState.update { CastPlayerState() }
         isSessionRestored = false
         lastActiveItemId = MediaQueueItem.INVALID_ITEM_ID
@@ -683,6 +688,10 @@ constructor(
                         } else {
                             Triple(emptyList(), emptyList(), emptyList())
                         }
+                    val videoStream =
+                        mediaSource?.mediaStreams?.firstOrNull {
+                            it.type == MediaStreamType.VIDEO
+                        }
 
                     val castItem =
                         CastMediaItem(
@@ -690,12 +699,15 @@ constructor(
                             playbackInfo = playbackInfo,
                             subtitleTracks = subtitles,
                             audioTracks = audio,
+                            videoWidth = videoStream?.width,
+                            videoHeight = videoStream?.height,
                         )
 
                     itemCache[playerItem.itemId] = castItem
 
                     if (isCurrent) {
                         _currentItem.value = castItem
+                        updatePlaybackInfoData(castItem)
                         manageQueue(itemId)
                     }
                 }
@@ -708,23 +720,60 @@ constructor(
     private suspend fun getPlaybackInfo(
         item: PlayerItem,
         audioStreamIndex: Int?,
+        forceSpeedTest: Boolean = false,
     ): PlaybackInfoResponse? =
         withContext(ioDispatcher) {
             val userId = jellyfinApi.userId
             val connectedDevice = sessionManager.connectedDevice.value
-            val profile =
-                if (connectedDevice?.supportsH265 == true) {
-                    ChromecastH265.deviceProfile
+            val supportsH265 = connectedDevice?.supportsH265 == true
+            val baseProfile =
+                if (supportsH265) ChromecastH265.deviceProfile else Chromecast.deviceProfile
+            val deviceMaxBitrate =
+                baseProfile.maxStaticBitrate ?: baseProfile.maxStreamingBitrate ?: 12_000_000
+
+            val quality = _selectedQuality.value
+            val speedBps =
+                if (quality.isAuto && (forceSpeedTest || measuredSpeedBps == null)) {
+                    _isSpeedTesting.value = true
+                    try {
+                        measureNetworkSpeed(jellyfinApi).also { measured ->
+                            if (measured != null) measuredSpeedBps = measured
+                        }
+                    } finally {
+                        _isSpeedTesting.value = false
+                    }
                 } else {
-                    Chromecast.deviceProfile
+                    measuredSpeedBps
                 }
 
-            val maxStreamingBitrate =
-                StreamUtils.computeEffectiveBitrate(
+            val bitrates =
+                StreamUtils.computePlaybackBitrates(
+                    selectedQuality = quality,
                     settingMaxBitrateKbps =
                         appPreferences.getValue(appPreferences.castMaxBitrateKbps),
-                    requestedBitrate = maxBitrate,
+                    measuredSpeedBps = speedBps,
+                    deviceMaxBitrateBps = deviceMaxBitrate,
                 )
+
+            _autoResolvedQualityLabel.value =
+                if (quality.isAuto) {
+                    VideoQualityOption.formatBitrate(bitrates.maxStreamingBitrate)
+                } else {
+                    null
+                }
+
+            val profile =
+                baseProfile.withQualityConstraints(
+                    maxStreamingBitrate = bitrates.maxStreamingBitrate,
+                    maxStaticBitrate = bitrates.maxStaticBitrate,
+                    maxWidth = quality.maxWidth,
+                    maxHeight = quality.maxHeight,
+                )
+
+            val enableDirectPlay =
+                (quality.isOriginal || quality.isAuto) && audioStreamIndex == null
+            val requestMaxStreamingBitrate =
+                if (enableDirectPlay) null else bitrates.maxStreamingBitrate
 
             try {
                 jellyfinApi.mediaInfoApi
@@ -734,9 +783,9 @@ constructor(
                             userId = userId,
                             mediaSourceId = item.mediaSourceId,
                             deviceProfile = profile,
-                            maxStreamingBitrate = maxStreamingBitrate,
+                            maxStreamingBitrate = requestMaxStreamingBitrate,
                             audioStreamIndex = audioStreamIndex,
-                            enableDirectPlay = audioStreamIndex == null,
+                            enableDirectPlay = enableDirectPlay,
                             enableDirectStream = true,
                             enableTranscoding = true,
                             allowAudioStreamCopy = true,
@@ -887,11 +936,16 @@ constructor(
                 mediaInfoBuilder.setMediaTracks(castTracks)
             }
 
+            val videoStream =
+                mediaSource.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }
+
             BuildMediaResult(
                 mediaInfo = mediaInfoBuilder.build(),
                 playbackInfo = playbackInfo,
                 subtitleTracks = subtitles,
                 audioTracks = audio,
+                videoWidth = videoStream?.width,
+                videoHeight = videoStream?.height,
             )
         }
 
@@ -1037,6 +1091,8 @@ constructor(
                         playbackInfo = result.playbackInfo,
                         subtitleTracks = result.subtitleTracks,
                         audioTracks = result.audioTracks,
+                        videoWidth = result.videoWidth,
+                        videoHeight = result.videoHeight,
                     )
 
                 val startPositionMs = initialItem.playbackPosition.coerceAtLeast(0L)
@@ -1058,6 +1114,7 @@ constructor(
 
                 itemCache[initialItem.itemId] = castItem
                 _currentItem.value = castItem
+                updatePlaybackInfoData(castItem)
 
                 client.load(loadRequest).setResultCallback { callbackResult ->
                     if (callbackResult.status.isSuccess) {
@@ -1124,6 +1181,8 @@ constructor(
                 playbackInfo = result.playbackInfo,
                 subtitleTracks = result.subtitleTracks,
                 audioTracks = result.audioTracks,
+                videoWidth = result.videoWidth,
+                videoHeight = result.videoHeight,
             )
 
         queueMutex.withLock {
@@ -1163,6 +1222,8 @@ constructor(
                 playbackInfo = result.playbackInfo,
                 subtitleTracks = result.subtitleTracks,
                 audioTracks = result.audioTracks,
+                videoWidth = result.videoWidth,
+                videoHeight = result.videoHeight,
             )
 
         queueMutex.withLock {
@@ -1291,6 +1352,28 @@ constructor(
             item?.copy(audioTracks = audioTracks)
         }
 
+        reloadCurrentStream(itemId, "Selected audio track: $track")
+    }
+
+    override fun setVideoQuality(option: VideoQualityOption) {
+        if (_selectedQuality.value == option) return
+        _selectedQuality.value = option
+        if (appPreferences.getValue(appPreferences.playerRememberQuality)) {
+            appPreferences.setValue(appPreferences.playerDefaultQuality, option.toPreferenceKey())
+        }
+        val activeItemId = _currentItem.value?.item?.itemId ?: return
+        reloadCurrentStream(activeItemId, "Selected Cast video quality: ${option.label}")
+    }
+
+    override fun refreshAutoQuality() {
+        measuredSpeedBps = null
+        val activeItemId = _currentItem.value?.item?.itemId
+        if (activeItemId != null && _selectedQuality.value.isAuto) {
+            reloadCurrentStream(activeItemId, "Refreshed Cast Auto quality")
+        }
+    }
+
+    private fun reloadCurrentStream(itemId: UUID, logMessage: String) {
         audioTrackJob?.cancel()
         audioTrackJob = scope.launch {
             val client = remoteMediaClient ?: return@launch
@@ -1302,11 +1385,9 @@ constructor(
             val oldPlaySessionId = cachedMedia.playbackInfo?.playSessionId
             val oldMediaSourceId = cachedMedia.playbackInfo?.mediaSources?.firstOrNull()?.id
 
-            // Request new playback info from Jellyfin with the selected audio track index
             val result = buildMediaInfo(cachedMedia.item) ?: return@launch
             val newPlaySessionId = result.playbackInfo.playSessionId
 
-            // Update the current item
             val loadRequest =
                 MediaLoadRequestData.Builder()
                     .setMediaInfo(result.mediaInfo)
@@ -1334,21 +1415,50 @@ constructor(
                             playbackInfo = result.playbackInfo,
                             audioTracks = result.audioTracks,
                             subtitleTracks = result.subtitleTracks,
+                            videoWidth = result.videoWidth,
+                            videoHeight = result.videoHeight,
                         )
 
                     itemCache[itemId] = updatedMedia
                     _currentItem.value = updatedMedia
+                    updatePlaybackInfoData(updatedMedia)
 
                     subtitleStreamIndex?.let { subId ->
                         client.setActiveMediaTracks(longArrayOf(subId.toLong()))
                     }
 
-                    Timber.d("Selected audio track: $track")
+                    Timber.d(logMessage)
                 } else {
-                    Timber.e("Failed to set audio track: ${callbackResult.status.statusMessage}")
+                    Timber.e("Failed to reload Cast stream: ${callbackResult.status.statusMessage}")
                 }
             }
         }
+    }
+
+    private fun updatePlaybackInfoData(castItem: CastMediaItem) {
+        val mediaSource = castItem.playbackInfo?.mediaSources?.firstOrNull()
+        val quality = _selectedQuality.value
+        val enableDirectPlay = (quality.isOriginal || quality.isAuto) && audioStreamIndex == null
+        val method =
+            PlayMethodHelper.determinePlayMethod(
+                supportsDirectPlay = mediaSource?.supportsDirectPlay == true,
+                enableDirectPlay = enableDirectPlay,
+                transcodingUrl = mediaSource?.transcodingUrl,
+            )
+        val backendName =
+            if (sessionManager.connectedDevice.value?.supportsH265 == true) {
+                "Chromecast (HEVC)"
+            } else {
+                "Chromecast"
+            }
+        _playbackInfoData.value =
+            CastPlaybackInfoMapper.fromMediaSource(
+                context = context,
+                playerBackend = backendName,
+                playMethod = method,
+                mediaSource = mediaSource,
+                selectedAudioStreamIndex = audioStreamIndex,
+            )
     }
 
     override fun stop() {
@@ -1360,4 +1470,120 @@ constructor(
             clearSession()
         }
     }
+}
+
+/**
+ * Derives a per-request [DeviceProfile] copy from an immutable base hardware profile, clamping
+ * streaming/static bitrates and video resolution constraints to the requested quality without
+ * exceeding hardware limits or mutating the shared profile singleton.
+ */
+internal fun DeviceProfile.withQualityConstraints(
+    maxStreamingBitrate: Int,
+    maxStaticBitrate: Int,
+    maxWidth: Int?,
+    maxHeight: Int?,
+): DeviceProfile {
+    val effectiveStreaming =
+        this.maxStreamingBitrate?.let { minOf(it, maxStreamingBitrate) } ?: maxStreamingBitrate
+    val effectiveStatic =
+        this.maxStaticBitrate?.let { minOf(it, maxStaticBitrate) } ?: maxStaticBitrate
+    val targetWidth = maxWidth?.takeIf { it > 0 }
+    val targetHeight = maxHeight?.takeIf { it > 0 }
+
+    val updatedCodecProfiles =
+        if (targetWidth == null && targetHeight == null) {
+            this.codecProfiles
+        } else {
+            this.codecProfiles.map { codecProfile ->
+                if (codecProfile.type != CodecType.VIDEO) {
+                    codecProfile
+                } else {
+                    var hasWidthCondition = false
+                    var hasHeightCondition = false
+                    val updatedConditions =
+                        codecProfile.conditions
+                            .map { condition ->
+                                when (condition.property) {
+                                    ProfileConditionValue.WIDTH -> {
+                                        hasWidthCondition = true
+                                        val existing = condition.value?.toIntOrNull()
+                                        val clamped =
+                                            if (targetWidth != null && existing != null) {
+                                                minOf(existing, targetWidth)
+                                            } else {
+                                                targetWidth ?: existing
+                                            }
+                                        if (
+                                            clamped != null && clamped.toString() != condition.value
+                                        ) {
+                                            condition.copy(value = clamped.toString())
+                                        } else {
+                                            condition
+                                        }
+                                    }
+                                    ProfileConditionValue.HEIGHT -> {
+                                        hasHeightCondition = true
+                                        val existing = condition.value?.toIntOrNull()
+                                        val clamped =
+                                            if (targetHeight != null && existing != null) {
+                                                minOf(existing, targetHeight)
+                                            } else {
+                                                targetHeight ?: existing
+                                            }
+                                        if (
+                                            clamped != null && clamped.toString() != condition.value
+                                        ) {
+                                            condition.copy(value = clamped.toString())
+                                        } else {
+                                            condition
+                                        }
+                                    }
+                                    else -> condition
+                                }
+                            }
+                            .toMutableList()
+
+                    if (!hasWidthCondition && targetWidth != null) {
+                        updatedConditions.add(
+                            ProfileCondition(
+                                condition = ProfileConditionType.LESS_THAN_EQUAL,
+                                property = ProfileConditionValue.WIDTH,
+                                value = targetWidth.toString(),
+                                isRequired = false,
+                            ),
+                        )
+                    }
+                    if (!hasHeightCondition && targetHeight != null) {
+                        updatedConditions.add(
+                            ProfileCondition(
+                                condition = ProfileConditionType.LESS_THAN_EQUAL,
+                                property = ProfileConditionValue.HEIGHT,
+                                value = targetHeight.toString(),
+                                isRequired = false,
+                            ),
+                        )
+                    }
+
+                    if (updatedConditions == codecProfile.conditions) {
+                        codecProfile
+                    } else {
+                        codecProfile.copy(conditions = updatedConditions)
+                    }
+                }
+            }
+        }
+
+    val bitratesUnchanged =
+        this.maxStreamingBitrate == effectiveStreaming && this.maxStaticBitrate == effectiveStatic
+    val codecsUnchanged = updatedCodecProfiles == this.codecProfiles
+
+    if (bitratesUnchanged && codecsUnchanged) {
+        return this
+    }
+
+    return copy(
+        maxStreamingBitrate = effectiveStreaming,
+        maxStaticBitrate = effectiveStatic,
+        codecProfiles = updatedCodecProfiles,
+    )
 }

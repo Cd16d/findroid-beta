@@ -18,6 +18,8 @@ android {
         register("beta") { initWith(getByName("release")) }
     }
 
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     flavorDimensions += "variant"
     productFlavors {
         register("libre") { dimension = "variant" }
@@ -44,4 +46,8 @@ dependencies {
     implementation(libs.timber)
 
     "proprietaryImplementation"(libs.play.services.cast.framework)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

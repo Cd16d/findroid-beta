@@ -55,6 +55,7 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import org.jellyfin.sdk.model.api.GeneralCommandType
 
 /**
  * Audio track, subtitle track, and volume control bar for expanded Google Cast player.
@@ -195,10 +196,17 @@ fun CastTrackVolumeControls(
 
         Spacer(modifier = Modifier.width(MaterialTheme.spacings.medium))
 
+        val isVolumeEnabled =
+            uiState.isGoogleCast ||
+                (uiState.fileLoaded &&
+                    (uiState.supportedRemoteCommands.isEmpty() ||
+                        GeneralCommandType.SET_VOLUME in uiState.supportedRemoteCommands))
+
         VolumeSlider(
             volume = volume,
             onValueChange = onVolumeChange,
             modifier = Modifier.weight(1.5f),
+            enabled = isVolumeEnabled,
             isMuted = uiState.playerState.isMuted,
             themeColors = themeColors,
         )
@@ -226,6 +234,7 @@ fun VolumeSlider(
     volume: Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     isMuted: Boolean = false,
     themeColors: MiniPlayerThemeColors? = null,
 ) {
@@ -243,8 +252,9 @@ fun VolumeSlider(
         }
     }
 
-    LaunchedEffect(volumeKeyEvents) {
+    LaunchedEffect(volumeKeyEvents, enabled) {
         volumeKeyEvents.collect { event ->
+            if (!enabled) return@collect
             val isUp = event.isUp
             val step = 0.05f
             val currentBase = localVolume
@@ -275,12 +285,16 @@ fun VolumeSlider(
     val currentIcon = painterResource(iconRes)
 
     val sliderAccent = themeColors?.accentColor ?: MaterialTheme.colorScheme.primary
+    val inactiveTrack =
+        themeColors?.subtleContainerColor ?: MaterialTheme.colorScheme.surfaceVariant
     val colors =
         SliderDefaults.colors(
             activeTrackColor = sliderAccent,
-            inactiveTrackColor =
-                themeColors?.subtleContainerColor ?: MaterialTheme.colorScheme.surfaceVariant,
+            inactiveTrackColor = inactiveTrack,
             thumbColor = sliderAccent,
+            disabledActiveTrackColor = sliderAccent.copy(alpha = 0.25f),
+            disabledInactiveTrackColor = inactiveTrack.copy(alpha = 0.45f),
+            disabledThumbColor = sliderAccent.copy(alpha = 0.38f),
         )
 
     val volumeContentDescription = stringResource(CoreR.string.audio)
@@ -297,6 +311,7 @@ fun VolumeSlider(
             localVolume = it.coerceIn(0f, 1f)
             sliderState.value = localVolume
         },
+        enabled = enabled,
         onValueChangeFinished = {
             val clamped = localVolume.coerceIn(0f, 1f)
             onValueChange(clamped)
@@ -310,8 +325,13 @@ fun VolumeSlider(
         track = { sliderState ->
             val iconSize = VolumeSliderDefaults.InsetIconDpSize
             val activeIconColor =
-                themeColors?.playButtonContentColor ?: MaterialTheme.colorScheme.onPrimary
-            val inactiveIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                (themeColors?.playButtonContentColor ?: MaterialTheme.colorScheme.onPrimary).let {
+                    if (enabled) it else it.copy(alpha = 0.38f)
+                }
+            val inactiveIconColor =
+                MaterialTheme.colorScheme.onSurfaceVariant.let {
+                    if (enabled) it else it.copy(alpha = 0.38f)
+                }
 
             SliderDefaults.Track(
                 sliderState = sliderState,
@@ -338,7 +358,7 @@ fun VolumeSlider(
                         )
                     },
                 colors = colors,
-                enabled = true,
+                enabled = enabled,
                 thumbTrackGapSize = VolumeSliderDefaults.ThumbTrackGapSize,
                 drawStopIndicator = null,
             )
@@ -394,6 +414,36 @@ private fun CastTrackVolumeControlsNoChaptersPreview() {
         CastTrackVolumeControls(
             uiState = mockUiStateEpisode().copy(currentChapters = emptyList()),
             volume = 0.5f,
+            onVolumeChange = {},
+            onClickAudio = {},
+            onClickSubtitle = {},
+            onClickChapters = null,
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun CastTrackVolumeControlsIdleJellyfinPreview() {
+    FindroidTheme {
+        CastTrackVolumeControls(
+            uiState =
+                mockUiStateEpisode()
+                    .copy(
+                        connectedDevice =
+                            dev.jdtech.jellyfin.player.cast.models.Device(
+                                id = "jf:s1",
+                                name = "Shield TV",
+                                source =
+                                    dev.jdtech.jellyfin.player.cast.models.DeviceSource
+                                        .JELLYFIN_SESSION,
+                            ),
+                        fileLoaded = false,
+                        currentChapters = emptyList(),
+                        audioTracks = emptyList(),
+                        subtitleTracks = emptyList(),
+                    ),
+            volume = 0.6f,
             onVolumeChange = {},
             onClickAudio = {},
             onClickSubtitle = {},

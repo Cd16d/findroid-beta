@@ -90,8 +90,72 @@ fun CastExpandedPlayerBottomSection(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        CastExpandedPlayerTitleAndTimeline(
+            uiState = uiState,
+            isScrubbing = isScrubbing,
+            scrubPosition = scrubPosition,
+            onScrubStart = onScrubStart,
+            onScrubStop = onScrubStop,
+            themeColors = themeColors,
+            isLandscapePhone = isLandscapePhone,
+        )
+
+        Spacer(modifier = Modifier.height(timelineSpacer))
+
+        CastExpandedPlayerControlsDeck(
+            uiState = uiState,
+            onPlay = onPlay,
+            onPause = onPause,
+            onPlayPreviousItem = onPlayPreviousItem,
+            onPlayNextItem = onPlayNextItem,
+            onSkipSegment = onSkipSegment,
+            onVolumeChange = onVolumeChange,
+            onClickAudio = onClickAudio,
+            onClickSubtitle = onClickSubtitle,
+            onOpenChapters = onOpenChapters,
+            themeColors = themeColors,
+            isLandscapePhone = isLandscapePhone,
+        )
+    }
+}
+
+/** Title block and interactive scrubbing timeline shared in Player mode. */
+@Composable
+fun CastExpandedPlayerTitleAndTimeline(
+    uiState: CastPlayerViewModel.UiState,
+    isScrubbing: Boolean,
+    scrubPosition: Float,
+    onScrubStart: (Float) -> Unit,
+    onScrubStop: () -> Unit,
+    modifier: Modifier = Modifier,
+    themeColors: MiniPlayerThemeColors? = null,
+    isLandscapePhone: Boolean = false,
+) {
+    val playerState = uiState.playerState
+    val segment = uiState.currentSegment
+    val chapters = uiState.currentChapters
+    val currentProgress = if (isScrubbing) scrubPosition else playerState.currentPosition.toFloat()
+    val duration = playerState.duration.toFloat()
+    val isItemLoaded =
+        remember(
+            uiState.fileLoaded,
+            uiState.currentItemTitle.title,
+            playerState.duration,
+            playerState.status,
+        ) {
+            uiState.fileLoaded ||
+                uiState.currentItemTitle.title.isNotBlank() ||
+                playerState.duration > 0L ||
+                playerState.status != CastPlaybackStatus.IDLE
+        }
+    val titleSpacer = if (isLandscapePhone) 10.dp else 24.dp
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         if (isLandscapePhone) {
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
 
         CastPlayerTitles(uiState = uiState, isLandscapePhone = isLandscapePhone)
@@ -108,14 +172,42 @@ fun CastExpandedPlayerBottomSection(
             segments =
                 uiState.segments.ifEmpty { if (segment != null) listOf(segment) else emptyList() },
             isItemLoaded = isItemLoaded,
-            enabled = isItemLoaded && duration > 0f,
+            enabled = isItemLoaded && duration > 0f && playerState.canSeek,
             themeColors = themeColors,
         )
+    }
+}
 
-        Spacer(modifier = Modifier.height(timelineSpacer))
+/**
+ * Unified transport buttons (Previous, Play/Pause, Next/Skip) and track/volume row shared between
+ * Player and Remote views so playback controls stay consistent across modes.
+ */
+@Composable
+fun CastExpandedPlayerControlsDeck(
+    uiState: CastPlayerViewModel.UiState,
+    onPlay: () -> Unit,
+    onPause: () -> Unit,
+    onPlayPreviousItem: () -> Unit,
+    onPlayNextItem: () -> Unit,
+    onSkipSegment: (FindroidSegment) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onClickAudio: () -> Unit,
+    onClickSubtitle: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenChapters: (() -> Unit)? = null,
+    themeColors: MiniPlayerThemeColors? = null,
+    isLandscapePhone: Boolean = false,
+) {
+    val playerState = uiState.playerState
+    val segment = uiState.currentSegment
+    val isPlaying =
+        remember(playerState.status) { playerState.status == CastPlaybackStatus.PLAYING }
+    val playbackSpacer = if (isLandscapePhone) 10.dp else 24.dp
 
-        val isPlaying =
-            remember(playerState.status) { playerState.status == CastPlaybackStatus.PLAYING }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         PlaybackButtons(
             uiState = uiState,
             isPlaying = isPlaying,
@@ -131,7 +223,7 @@ fun CastExpandedPlayerBottomSection(
 
         CastTrackVolumeControls(
             uiState = uiState,
-            volume = volume,
+            volume = playerState.volume,
             onVolumeChange = onVolumeChange,
             onClickAudio = onClickAudio,
             onClickSubtitle = onClickSubtitle,

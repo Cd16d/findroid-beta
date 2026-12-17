@@ -84,6 +84,11 @@ class JellyfinRepositoryImpl(
     @Volatile private var itemCollectionsUnsupportedBaseUrl: String? = null
     private var cachedBoxSetIndexKey: Pair<String?, UUID?>? = null
     private var cachedBoxSetIndex: List<Pair<FindroidBoxSet, Set<UUID>>> = emptyList()
+    @Volatile private var configuredRemoteCommands: List<GeneralCommandType> = emptyList()
+
+    override fun configureRemoteCapabilities(extraCommands: Collection<GeneralCommandType>) {
+        configuredRemoteCommands = extraCommands.distinct()
+    }
 
     override suspend fun getAdditionalParts(itemId: UUID): List<FindroidPart> =
         withContext(Dispatchers.IO) {
@@ -1195,7 +1200,7 @@ class JellyfinRepositoryImpl(
             }
         }
 
-    override suspend fun postCapabilities() {
+    override suspend fun postCapabilities(extraCommands: Collection<GeneralCommandType>) {
         Timber.d("Sending capabilities")
         withContext(Dispatchers.IO) {
             val customName = appPreferences.getValue(appPreferences.customDeviceName)
@@ -1206,25 +1211,29 @@ class JellyfinRepositoryImpl(
                     Timber.w(e, "Could not sync custom device name on capabilities post")
                 }
             }
+            val baseCommands =
+                listOf(
+                    GeneralCommandType.VOLUME_UP,
+                    GeneralCommandType.VOLUME_DOWN,
+                    GeneralCommandType.TOGGLE_MUTE,
+                    GeneralCommandType.SET_AUDIO_STREAM_INDEX,
+                    GeneralCommandType.SET_SUBTITLE_STREAM_INDEX,
+                    GeneralCommandType.MUTE,
+                    GeneralCommandType.UNMUTE,
+                    GeneralCommandType.SET_VOLUME,
+                    GeneralCommandType.DISPLAY_MESSAGE,
+                    GeneralCommandType.PLAY,
+                    GeneralCommandType.PLAY_STATE,
+                    GeneralCommandType.PLAY_NEXT,
+                    GeneralCommandType.PLAY_MEDIA_SOURCE,
+                )
+            val mergedCommands =
+                (baseCommands + configuredRemoteCommands + extraCommands).distinct()
             jellyfinApi.sessionApi.postCapabilities(
                 playableMediaTypes = listOf(MediaType.VIDEO),
-                supportedCommands =
-                    listOf(
-                        GeneralCommandType.VOLUME_UP,
-                        GeneralCommandType.VOLUME_DOWN,
-                        GeneralCommandType.TOGGLE_MUTE,
-                        GeneralCommandType.SET_AUDIO_STREAM_INDEX,
-                        GeneralCommandType.SET_SUBTITLE_STREAM_INDEX,
-                        GeneralCommandType.MUTE,
-                        GeneralCommandType.UNMUTE,
-                        GeneralCommandType.SET_VOLUME,
-                        GeneralCommandType.DISPLAY_MESSAGE,
-                        GeneralCommandType.PLAY,
-                        GeneralCommandType.PLAY_STATE,
-                        GeneralCommandType.PLAY_NEXT,
-                        GeneralCommandType.PLAY_MEDIA_SOURCE,
-                    ),
+                supportedCommands = mergedCommands,
                 supportsMediaControl = true,
+                supportsPersistentIdentifier = true,
             )
         }
     }
@@ -1303,6 +1312,10 @@ class JellyfinRepositoryImpl(
         playMethod: PlayMethod,
         mediaSourceId: String?,
         playSessionId: String?,
+        volumeLevel: Int?,
+        isMuted: Boolean,
+        audioStreamIndex: Int?,
+        subtitleStreamIndex: Int?,
     ) {
         Timber.d("Posting progress of $itemId, position: $positionTicks")
         withContext(Dispatchers.IO) {
@@ -1313,7 +1326,10 @@ class JellyfinRepositoryImpl(
                         itemId = itemId,
                         canSeek = true,
                         isPaused = isPaused,
-                        isMuted = false,
+                        isMuted = isMuted,
+                        volumeLevel = volumeLevel,
+                        audioStreamIndex = audioStreamIndex,
+                        subtitleStreamIndex = subtitleStreamIndex,
                         playMethod = playMethod,
                         repeatMode = RepeatMode.REPEAT_NONE,
                         playbackOrder = PlaybackOrder.DEFAULT,

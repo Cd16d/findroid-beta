@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.PlayMethod
@@ -398,7 +399,7 @@ class JellyfinRepositoryOfflineImpl(
             }
         }
 
-    override suspend fun postCapabilities() {}
+    override suspend fun postCapabilities(extraCommands: Collection<GeneralCommandType>) {}
 
     override suspend fun postPlaybackStart(
         itemId: UUID,
@@ -442,6 +443,10 @@ class JellyfinRepositoryOfflineImpl(
         playMethod: PlayMethod,
         mediaSourceId: String?,
         playSessionId: String?,
+        volumeLevel: Int?,
+        isMuted: Boolean,
+        audioStreamIndex: Int?,
+        subtitleStreamIndex: Int?,
     ) {
         withContext(ioDispatcher) {
             val userId = jellyfinApi.userId ?: return@withContext

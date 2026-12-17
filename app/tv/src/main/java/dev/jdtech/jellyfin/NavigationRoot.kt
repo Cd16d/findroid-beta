@@ -35,7 +35,9 @@ import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
+import dev.jdtech.jellyfin.player.core.presentation.remote.RemoteControlViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.remote.RemoteNavigationEvent
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.presentation.account.TvAccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.components.AppScreensaver
@@ -61,6 +63,7 @@ import dev.jdtech.jellyfin.viewmodels.ScreensaverViewModel
 import java.util.UUID
 import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.GeneralCommandType
 
 @Composable
 fun NavigationRoot(
@@ -182,6 +185,7 @@ fun NavigationRoot(
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val syncPlayViewModel: SyncPlayViewModel = hiltViewModel()
+    val remoteControlViewModel: RemoteControlViewModel = hiltViewModel()
     LaunchedEffect(syncPlayViewModel, setupComplete, lifecycleOwner) {
         if (!setupComplete) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -194,6 +198,47 @@ fun NavigationRoot(
                             navigate(
                                 PlayerRoute(itemId = event.itemId.toString(), itemKind = ""),
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(remoteControlViewModel, setupComplete, lifecycleOwner) {
+        if (!setupComplete) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            remoteControlViewModel.navigationEvents.collect { event ->
+                when (event) {
+                    is RemoteNavigationEvent.LaunchPlayer -> {
+                        lastInteractionTime = System.currentTimeMillis()
+                        isScreensaverVisible = false
+                        if (backStack.lastOrNull() !is PlayerRoute) {
+                            navigate(
+                                PlayerRoute(
+                                    itemId = event.itemId.toString(),
+                                    itemKind = "",
+                                    startPositionMs = event.startPositionMs,
+                                    mediaSourceId = event.mediaSourceId,
+                                    audioStreamIndex = event.audioStreamIndex,
+                                    subtitleStreamIndex = event.subtitleStreamIndex,
+                                ),
+                            )
+                        }
+                    }
+                    is RemoteNavigationEvent.TvNavigation -> {
+                        when (event.command) {
+                            GeneralCommandType.GO_HOME -> {
+                                lastInteractionTime = System.currentTimeMillis()
+                                isScreensaverVisible = false
+                                navigateToMain()
+                            }
+                            GeneralCommandType.GO_TO_SETTINGS -> {
+                                lastInteractionTime = System.currentTimeMillis()
+                                isScreensaverVisible = false
+                                navigateOrReuse(SettingsRoute)
+                            }
+                            else -> Unit
                         }
                     }
                 }
@@ -472,7 +517,11 @@ private fun EntryProviderScope<NavKey>.tvEntries(
         PlayerScreen(
             itemId = UUID.fromString(key.itemId),
             itemKind = key.itemKind,
-            startFromBeginning = false,
+            startFromBeginning = key.startPositionMs == 0L,
+            initialPositionOverrideMs = key.startPositionMs,
+            initialMediaSourceId = key.mediaSourceId,
+            initialAudioStreamIndex = key.audioStreamIndex,
+            initialSubtitleStreamIndex = key.subtitleStreamIndex,
             onNavigateToShow =
                 resumedAction { showId -> navigate(ShowRoute(itemId = showId.toString())) },
             onBack = dropUnlessResumed { onBack() },

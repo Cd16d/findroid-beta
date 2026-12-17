@@ -56,6 +56,14 @@ data class VideoQualityOption(
     val isFixed: Boolean
         get() = type == QualityType.FIXED
 
+    fun toPreferenceKey(): String =
+        when {
+            isOriginal -> "original"
+            isAuto -> "auto"
+            isFixed -> "${resolutionName}_${bitrateBps}"
+            else -> "original"
+        }
+
     companion object {
         val ORIGINAL = VideoQualityOption(null, "Original", type = QualityType.ORIGINAL)
         val AUTO = VideoQualityOption(null, "Auto", type = QualityType.AUTO)
@@ -117,9 +125,21 @@ data class VideoQualityOption(
         fun getAvailableResolutions(
             sourceWidth: Int?,
             sourceHeight: Int?,
+            maxDeviceWidth: Int? = null,
+            maxDeviceHeight: Int? = null,
+            maxDeviceBitrateBps: Int? = null,
         ): List<ResolutionTier> {
-            val width = sourceWidth ?: 1920
-            val height = sourceHeight ?: 1080
+            val rawWidth = sourceWidth ?: 1920
+            val rawHeight = sourceHeight ?: 1080
+            val width =
+                if (maxDeviceWidth != null && maxDeviceWidth > 0) minOf(rawWidth, maxDeviceWidth)
+                else rawWidth
+            val height =
+                if (maxDeviceHeight != null && maxDeviceHeight > 0)
+                    minOf(rawHeight, maxDeviceHeight)
+                else rawHeight
+            val bitrateCap = maxDeviceBitrateBps?.takeIf { it > 0 }
+
             return RESOLUTION_TIERS.mapNotNull { tier ->
                 val isResolutionAllowed =
                     when (tier.name) {
@@ -130,7 +150,50 @@ data class VideoQualityOption(
                         "240p" -> true
                         else -> width >= tier.maxWidth || height >= tier.maxHeight
                     }
-                if (!isResolutionAllowed) null else tier
+                if (!isResolutionAllowed) return@mapNotNull null
+
+                val filteredBitrates =
+                    if (bitrateCap != null) {
+                        tier.bitratesBps.filter { it <= bitrateCap }
+                    } else {
+                        tier.bitratesBps
+                    }
+                if (filteredBitrates.isEmpty()) return@mapNotNull null
+
+                val adjustedDefault =
+                    if (tier.defaultBitrateBps in filteredBitrates) {
+                        tier.defaultBitrateBps
+                    } else {
+                        filteredBitrates.last()
+                    }
+                tier.copy(
+                    bitratesBps = filteredBitrates,
+                    defaultBitrateBps = adjustedDefault,
+                )
+            }
+        }
+
+        fun fromPreferenceKey(key: String?): VideoQualityOption {
+            if (key.isNullOrBlank()) return ORIGINAL
+            return when {
+                key.equals("original", ignoreCase = true) -> ORIGINAL
+                key.equals("auto", ignoreCase = true) -> AUTO
+                key.contains("_") -> {
+                    val parts = key.split("_")
+                    val resName = parts.getOrNull(0) ?: "1080p"
+                    val bps = parts.getOrNull(1)?.toIntOrNull() ?: 15_000_000
+                    createFixedOption(resName, bps)
+                }
+                else -> {
+                    val tier = RESOLUTION_TIERS.firstOrNull {
+                        it.name.equals(key, ignoreCase = true)
+                    }
+                    if (tier != null) {
+                        createFixedOption(tier.name, tier.defaultBitrateBps)
+                    } else {
+                        ORIGINAL
+                    }
+                }
             }
         }
 

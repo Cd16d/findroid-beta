@@ -13,7 +13,7 @@ data class PlaybackInfoData(
     val syncPlay: SyncPlayPlaybackInfo? = null,
     val transcode: TranscodePlaybackInfo? = null,
     val media: MediaContentInfo = MediaContentInfo(),
-    val nerdStats: PlaybackNerdStats = PlaybackNerdStats(),
+    val nerdStats: PlaybackNerdStats? = PlaybackNerdStats(),
 ) : Parcelable
 
 /** Core player backend, stream type, and resolution info for the active playback session. */

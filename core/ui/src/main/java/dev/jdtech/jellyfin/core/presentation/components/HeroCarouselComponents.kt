@@ -150,9 +150,10 @@ fun HeroRatingBadgesRow(
                     communityRating,
                 )
             HeroRatingBadge(
-                iconRes = if (imdbId != null) CoreR.drawable.ic_imdb else CoreR.drawable.ic_star,
+                iconRes =
+                    if (imdbId != null) CoreR.drawable.ic_imdb_badge else CoreR.drawable.ic_star,
                 iconTint = if (imdbId != null) Color.Unspecified else GoldStar,
-                iconSize = if (imdbId != null) 13.dp else 15.dp,
+                iconSize = if (imdbId != null) 18.dp else 15.dp,
                 label = stringResource(CoreR.string.rating_imdb_format, communityRating),
                 contentDescription = imdbDescription,
                 onClick =

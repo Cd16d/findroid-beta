@@ -13,13 +13,16 @@ import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.models.CastPlaybackStatus
 import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.cast.models.Device
+import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.player.core.R
+import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImage
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerMediaType
 import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.domain.models.Trickplay
+import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
 import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils
 import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils.getSegments
 import dev.jdtech.jellyfin.player.core.domain.utils.SegmentUtils.getSkipButtonTextStringId
@@ -44,6 +47,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import org.jellyfin.sdk.model.api.GeneralCommandType
 import timber.log.Timber
 
 /** ViewModel managing state and playback controls for Google Cast media sessions. */
@@ -109,7 +113,40 @@ constructor(
         val audioTracks: List<Track> = emptyList(),
         val subtitleTracks: List<Track> = emptyList(),
         val displayExtraInfo: Boolean = false,
-    )
+        val selectedQuality: VideoQualityOption = VideoQualityOption.ORIGINAL,
+        val isSpeedTesting: Boolean = false,
+        val autoResolvedQualityLabel: String? = null,
+        val sourceVideoWidth: Int? = null,
+        val sourceVideoHeight: Int? = null,
+        val playbackInfoData: PlaybackInfoData? = null,
+    ) {
+        val deviceSource: DeviceSource
+            get() = connectedDevice?.source ?: DeviceSource.GOOGLE_CAST
+
+        val isGoogleCast: Boolean
+            get() = connectedDevice?.source == DeviceSource.GOOGLE_CAST
+
+        val isJellyfinSession: Boolean
+            get() = connectedDevice?.source == DeviceSource.JELLYFIN_SESSION
+
+        val supportsRemoteNavigation: Boolean
+            get() = connectedDevice?.supportsRemoteNavigation == true
+
+        val supportedRemoteCommands: Set<GeneralCommandType>
+            get() = connectedDevice?.supportedCommands ?: emptySet()
+
+        val deviceMaxWidth: Int
+            get() = if (connectedDevice?.supportsH265 == true) 3840 else 1920
+
+        val deviceMaxHeight: Int
+            get() = if (connectedDevice?.supportsH265 == true) 2160 else 1080
+
+        val deviceMaxBitrateBps: Int
+            get() = if (connectedDevice?.supportsH265 == true) 120_000_000 else 12_000_000
+
+        val hasSettingsOptions: Boolean
+            get() = isGoogleCast || fileLoaded
+    }
 
     private val _uiState =
         MutableStateFlow(
@@ -189,6 +226,8 @@ constructor(
                     it.copy(
                         subtitleTracks = item?.subtitleTracks ?: emptyList(),
                         audioTracks = item?.audioTracks ?: emptyList(),
+                        sourceVideoWidth = item?.videoWidth,
+                        sourceVideoHeight = item?.videoHeight,
                     )
                 }
                 if (item != null) {
@@ -198,6 +237,22 @@ constructor(
                 }
                 Timber.d("CurrentItem: $item")
             }
+            .launchIn(viewModelScope)
+
+        playerController.selectedQuality
+            .onEach { quality -> _uiState.update { it.copy(selectedQuality = quality) } }
+            .launchIn(viewModelScope)
+
+        playerController.isSpeedTesting
+            .onEach { testing -> _uiState.update { it.copy(isSpeedTesting = testing) } }
+            .launchIn(viewModelScope)
+
+        playerController.autoResolvedQualityLabel
+            .onEach { label -> _uiState.update { it.copy(autoResolvedQualityLabel = label) } }
+            .launchIn(viewModelScope)
+
+        playerController.playbackInfoData
+            .onEach { info -> _uiState.update { it.copy(playbackInfoData = info) } }
             .launchIn(viewModelScope)
 
         combine(
@@ -419,6 +474,30 @@ constructor(
         playerController.setVolume(volume)
     }
 
+    fun toggleMute() {
+        playerController.toggleMute()
+    }
+
+    fun setVideoQuality(option: VideoQualityOption) {
+        playerController.setVideoQuality(option)
+    }
+
+    fun refreshAutoQuality() {
+        playerController.refreshAutoQuality()
+    }
+
+    fun sendRemoteCommand(command: GeneralCommandType) {
+        playerController.sendRemoteCommand(command)
+    }
+
+    fun stopPlayback() {
+        playerController.stop()
+    }
+
+    fun disconnect() {
+        sessionManager.disconnect()
+    }
+
     fun rewindOrPlayPreviousItem() {
         val playerState = _uiState.value.playerState
         if (!playerState.hasPreviousItem || playerState.currentPosition > 5000) {
@@ -508,6 +587,9 @@ constructor(
                 fileLoaded = false,
                 audioTracks = emptyList(),
                 subtitleTracks = emptyList(),
+                sourceVideoWidth = null,
+                sourceVideoHeight = null,
+                playbackInfoData = null,
             )
         }
     }

@@ -33,7 +33,15 @@ data class LibraryRoute(
 
 @Serializable data class SeasonRoute(val seasonId: String) : NavKey
 
-@Serializable data class PlayerRoute(val itemId: String, val itemKind: String) : NavKey
+@Serializable
+data class PlayerRoute(
+    val itemId: String,
+    val itemKind: String,
+    val startPositionMs: Long? = null,
+    val mediaSourceId: String? = null,
+    val audioStreamIndex: Int? = null,
+    val subtitleStreamIndex: Int? = null,
+) : NavKey
 
 @Serializable data object SettingsRoute : NavKey
 

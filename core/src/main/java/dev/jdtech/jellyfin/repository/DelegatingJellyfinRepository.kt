@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceProfile
+import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.PlayMethod
@@ -315,7 +316,12 @@ class DelegatingJellyfinRepository(
     override suspend fun getTrickplayData(itemId: UUID, width: Int, index: Int): ByteArray? =
         current().getTrickplayData(itemId, width, index)
 
-    override suspend fun postCapabilities() = current().postCapabilities()
+    override fun configureRemoteCapabilities(extraCommands: Collection<GeneralCommandType>) {
+        online.configureRemoteCapabilities(extraCommands)
+    }
+
+    override suspend fun postCapabilities(extraCommands: Collection<GeneralCommandType>) =
+        current().postCapabilities(extraCommands)
 
     override suspend fun postPlaybackStart(
         itemId: UUID,
@@ -348,6 +354,10 @@ class DelegatingJellyfinRepository(
         playMethod: PlayMethod,
         mediaSourceId: String?,
         playSessionId: String?,
+        volumeLevel: Int?,
+        isMuted: Boolean,
+        audioStreamIndex: Int?,
+        subtitleStreamIndex: Int?,
     ) =
         current()
             .postPlaybackProgress(
@@ -357,6 +367,10 @@ class DelegatingJellyfinRepository(
                 playMethod,
                 mediaSourceId,
                 playSessionId,
+                volumeLevel,
+                isMuted,
+                audioStreamIndex,
+                subtitleStreamIndex,
             )
 
     override suspend fun markAsFavorite(itemId: UUID) = current().markAsFavorite(itemId)

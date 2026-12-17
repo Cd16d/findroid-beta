@@ -28,6 +28,7 @@ import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants
@@ -66,6 +67,8 @@ class BaseApplication :
 
     @Inject lateinit var accountSecurityManager: AccountSecurityManager
 
+    @Inject lateinit var jellyfinRemoteReceiver: JellyfinRemoteReceiver
+
     private var startedActivities = 0
 
     override val workManagerConfiguration: Configuration
@@ -97,6 +100,7 @@ class BaseApplication :
         }
 
         serverConnectionManager.startMonitoring()
+        jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = false)
 
         // Pre-warm cache, avatars, DNS/TLS sockets, and background WorkManager outside main thread
         applicationScope.launch {
@@ -144,6 +148,7 @@ class BaseApplication :
     override fun onActivityStarted(activity: Activity) {
         if (startedActivities == 0) {
             accountSecurityManager.onAppForegrounded()
+            jellyfinRemoteReceiver.onAppForegrounded()
         }
         startedActivities++
     }
@@ -152,6 +157,7 @@ class BaseApplication :
         startedActivities = (startedActivities - 1).coerceAtLeast(0)
         if (startedActivities == 0 && !activity.isChangingConfigurations) {
             accountSecurityManager.onAppBackgrounded()
+            jellyfinRemoteReceiver.onAppBackgrounded()
         }
     }
 

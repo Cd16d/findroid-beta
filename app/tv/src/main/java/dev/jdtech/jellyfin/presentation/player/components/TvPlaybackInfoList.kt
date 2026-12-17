@@ -110,7 +110,9 @@ private fun PlaybackInfoListContent(
 
         item { TvMediaContentSectionCard(media = infoData.media) }
 
-        item { TvNerdStatsSectionCard(nerdStats = infoData.nerdStats) }
+        infoData.nerdStats?.let { nerdStats ->
+            item { TvNerdStatsSectionCard(nerdStats = nerdStats) }
+        }
     }
 }
 

@@ -109,6 +109,10 @@ constructor(
         isPaused: Boolean,
         playSessionId: String? = null,
         expectedItemId: UUID? = null,
+        volumeLevel: Int? = null,
+        isMuted: Boolean = false,
+        audioStreamIndex: Int? = null,
+        subtitleStreamIndex: Int? = null,
     ) {
         sessionMutex.withLock {
             val itemId = activeItemId ?: return@withLock
@@ -125,6 +129,10 @@ constructor(
                 playMethod = activePlayMethod,
                 mediaSourceId = activeMediaSourceId,
                 playSessionId = effectivePlaySessionId,
+                volumeLevel = volumeLevel,
+                isMuted = isMuted,
+                audioStreamIndex = audioStreamIndex,
+                subtitleStreamIndex = subtitleStreamIndex,
             )
         }
     }
@@ -286,6 +294,10 @@ constructor(
         playMethod: PlayMethod = PlayMethod.DIRECT_PLAY,
         mediaSourceId: String? = null,
         playSessionId: String? = null,
+        volumeLevel: Int? = null,
+        isMuted: Boolean = false,
+        audioStreamIndex: Int? = null,
+        subtitleStreamIndex: Int? = null,
     ) {
         if (positionMs < 0) {
             Timber.w(
@@ -302,6 +314,10 @@ constructor(
                 playMethod = playMethod,
                 mediaSourceId = mediaSourceId,
                 playSessionId = playSessionId,
+                volumeLevel = volumeLevel,
+                isMuted = isMuted,
+                audioStreamIndex = audioStreamIndex,
+                subtitleStreamIndex = subtitleStreamIndex,
             )
         } catch (e: Exception) {
             Timber.e(e, "Failed to report playback progress for item: $itemId")

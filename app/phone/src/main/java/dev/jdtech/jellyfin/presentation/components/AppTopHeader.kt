@@ -98,6 +98,7 @@ fun UnifiedAppHeader(
     isNavRail: Boolean = false,
     showStandaloneRailLogo: Boolean = isNavRail,
     railWidthDp: Dp = 0.dp,
+    handleEndInsets: Boolean = true,
     centerContent: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable () -> Unit)? = null,
 ) {
@@ -108,7 +109,8 @@ fun UnifiedAppHeader(
 
     val paddingStart = safePadding.start + MaterialTheme.spacings.default
     val paddingTop = safePadding.top + MaterialTheme.spacings.small
-    val paddingEnd = safePadding.end + MaterialTheme.spacings.default
+    val paddingEnd =
+        (if (handleEndInsets) safePadding.end else 0.dp) + MaterialTheme.spacings.default
 
     Column(
         modifier =
