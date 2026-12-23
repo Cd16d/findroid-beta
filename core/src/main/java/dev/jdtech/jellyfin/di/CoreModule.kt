@@ -24,6 +24,7 @@ import dev.jdtech.jellyfin.repository.JellyfinRepositoryOfflineImpl
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
+import dev.jdtech.jellyfin.settings.domain.createAndroidDataStore
 import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.utils.DownloaderImpl
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
@@ -49,13 +50,14 @@ import org.koin.androidx.workmanager.dsl.workerOf
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
+import timber.log.Timber
 
 val coreModule = module {
     single<CoroutineScope>(ApplicationScopeQualifier) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
-    single<DataStore<Preferences>> { AppPreferences.createAndroidDataStore(androidContext()) }
+    single<DataStore<Preferences>> { createAndroidDataStore(androidContext()) }
 
     single {
         val context = androidContext()
@@ -64,10 +66,12 @@ val coreModule = module {
         }
             .getOrDefault(false)
         AppPreferences(
-            dataStore = get(),
-            isTv = isTv,
-            scope = get(ApplicationScopeQualifier),
-        )
+                dataStore = get(),
+                isTv = isTv,
+                scope = get(ApplicationScopeQualifier),
+                onError = { message, throwable -> Timber.w(throwable, message) },
+            )
+            .also { prefs -> runBlocking { prefs.awaitInitialized() } }
     }
 
     single { WorkManager.getInstance(androidApplication()) }

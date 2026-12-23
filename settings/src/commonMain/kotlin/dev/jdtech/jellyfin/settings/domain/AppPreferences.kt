@@ -1,10 +1,7 @@
 package dev.jdtech.jellyfin.settings.domain
 
-import android.content.Context
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.MutablePreferences
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -24,7 +21,7 @@ import dev.jdtech.jellyfin.settings.domain.Constants.PlayerOrientation
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.settings.domain.Constants.Theme
 import dev.jdtech.jellyfin.settings.domain.models.Preference
-import java.io.File
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,19 +34,18 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import okio.Path.Companion.toOkioPath
-import timber.log.Timber
 
 /**
  * Manages application preferences using Multiplatform [DataStore]. Keeps a hot in-memory
  * [Preferences] snapshot so synchronous [getValue] callers remain fast while [observe] and
- * persistence stay fully reactive.
+ * persistence stay fully reactive. Call [awaitInitialized] during application startup before
+ * issuing synchronous reads.
  */
 class AppPreferences(
     private val dataStore: DataStore<Preferences>,
     isTv: Boolean = false,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val onError: (String, Throwable?) -> Unit = { _, _ -> },
 ) {
     @PublishedApi internal val snapshot = MutableStateFlow<Preferences>(emptyPreferences())
     @PublishedApi internal val _changedKeys = MutableSharedFlow<String>(extraBufferCapacity = 64)
@@ -73,17 +69,7 @@ class AppPreferences(
         }
     }
 
-    @PublishedApi
-    internal fun currentSnapshot(): Preferences {
-        if (!initialized) {
-            runBlocking {
-                val loaded = dataStore.data.first()
-                snapshot.value = loaded
-                initialized = true
-            }
-        }
-        return snapshot.value
-    }
+    @PublishedApi internal fun currentSnapshot(): Preferences = snapshot.value
 
     @PublishedApi
     internal fun persistEdit(keyName: String, transform: (MutablePreferences) -> Unit) {
@@ -93,38 +79,13 @@ class AppPreferences(
             try {
                 dataStore.edit { mutable -> transform(mutable) }
             } catch (e: Exception) {
-                Timber.w(e, "Failed to persist preference $keyName")
+                onError("Failed to persist preference $keyName", e)
             }
         }
     }
 
     companion object {
         const val DATASTORE_FILE_NAME = "findroid.preferences_pb"
-
-        @Volatile private var androidDataStoreInstance: DataStore<Preferences>? = null
-
-        fun createAndroidDataStore(context: Context): DataStore<Preferences> {
-            val appContext = context.applicationContext
-            return androidDataStoreInstance
-                ?: synchronized(this) {
-                    androidDataStoreInstance
-                        ?: PreferenceDataStoreFactory.createWithPath(
-                                migrations =
-                                    listOf(
-                                        SharedPreferencesMigration(
-                                            appContext,
-                                            appContext.packageName + "_preferences",
-                                        ),
-                                    ),
-                                produceFile = {
-                                    File(appContext.filesDir, "datastore/$DATASTORE_FILE_NAME")
-                                        .apply { parentFile?.mkdirs() }
-                                        .toOkioPath()
-                                },
-                            )
-                            .also { androidDataStoreInstance = it }
-                }
-        }
 
         /** Lightweight in-memory instance for unit tests and Compose previews. */
         fun inMemory(isTv: Boolean = false): AppPreferences {
@@ -477,9 +438,10 @@ class AppPreferences(
                         as T
                 else -> preference.defaultValue
             }
-        } catch (_: Exception) {
-            Timber.w(
+        } catch (e: Exception) {
+            onError(
                 "Failed to load ${preference.backendName} preference. Resetting to default value...",
+                e,
             )
             preference.defaultValue
         }

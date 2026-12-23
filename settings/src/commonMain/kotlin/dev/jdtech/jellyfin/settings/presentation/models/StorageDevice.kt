@@ -1,6 +1,6 @@
 package dev.jdtech.jellyfin.settings.presentation.models
 
-import dev.jdtech.jellyfin.settings.utils.StorageUtils
+import dev.jdtech.jellyfin.settings.utils.formatDecimalFileSize
 
 data class StorageDevice(
     val index: Int,
@@ -34,17 +34,17 @@ data class StorageDevice(
         get() = if (totalBytes > 0) (availableBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
 
     val totalFormatted: String
-        get() = StorageUtils.formatDecimalFileSize(totalBytes)
+        get() = formatDecimalFileSize(totalBytes)
 
     val usedFormatted: String
-        get() = StorageUtils.formatDecimalFileSize(usedBytes)
+        get() = formatDecimalFileSize(usedBytes)
 
     val freeFormatted: String
-        get() = StorageUtils.formatDecimalFileSize(availableBytes)
+        get() = formatDecimalFileSize(availableBytes)
 
     val downloadedFormatted: String
-        get() = StorageUtils.formatDecimalFileSize(downloadedBytes)
+        get() = formatDecimalFileSize(downloadedBytes)
 
     val otherUsedFormatted: String
-        get() = StorageUtils.formatDecimalFileSize(otherUsedBytes)
+        get() = formatDecimalFileSize(otherUsedBytes)
 }
