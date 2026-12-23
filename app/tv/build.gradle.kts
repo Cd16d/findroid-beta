@@ -5,8 +5,6 @@ plugins {
     alias(libs.plugins.kotlin.compose.compiler)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.hilt)
-    alias(libs.plugins.ksp)
 }
 
 java { toolchain { languageVersion = Versions.JAVA } }
@@ -118,7 +116,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.core)
     implementation(libs.androidx.profileinstaller)
-    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+    implementation(libs.koin.android)
+    implementation(libs.koin.compose)
+    implementation(libs.koin.compose.viewmodel)
+    implementation(libs.koin.core)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
@@ -134,10 +135,7 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.network.cache.control)
     implementation(libs.coil.svg)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
     implementation(libs.jellyfin.core)
-    ksp(libs.kotlin.metadata.jvm)
     implementation(libs.media3.ffmpeg.decoder)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

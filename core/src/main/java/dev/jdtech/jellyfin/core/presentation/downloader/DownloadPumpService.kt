@@ -12,16 +12,15 @@ import android.os.IBinder
 import android.text.format.Formatter
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
-import dagger.hilt.android.AndroidEntryPoint
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.FindroidEpisode
-import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 /**
@@ -30,10 +29,9 @@ import timber.log.Timber
  * transfers until the user reopens the app. This service keeps the process alive while work
  * remains.
  */
-@AndroidEntryPoint
 class DownloadPumpService : Service() {
 
-    @Inject lateinit var downloadQueue: DownloadQueue
+    private val downloadQueue: DownloadQueue by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var observeJob: Job? = null

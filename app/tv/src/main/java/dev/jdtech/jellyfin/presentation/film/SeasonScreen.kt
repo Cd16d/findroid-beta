@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisodes
@@ -29,12 +28,13 @@ import dev.jdtech.jellyfin.presentation.components.EpisodeCard
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import java.util.UUID
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SeasonScreen(
     seasonId: UUID,
     navigateToPlayer: (itemId: UUID) -> Unit,
-    viewModel: SeasonViewModel = hiltViewModel(),
+    viewModel: SeasonViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
 

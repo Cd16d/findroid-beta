@@ -53,7 +53,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -71,6 +70,7 @@ import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.util.UUID
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Full-screen TV unlock challenge supporting both a native in-app 3×4 PIN keypad (plus hardware
@@ -84,7 +84,7 @@ fun TvAccountUnlockOverlay(
     onAccountRemoved: (UUID) -> Unit,
     onDismiss: () -> Unit = {},
     onSwitchProfile: (() -> Unit)? = null,
-    viewModel: TvAccountUnlockViewModel = hiltViewModel(),
+    viewModel: TvAccountUnlockViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showRemoveConfirm by remember { mutableStateOf(false) }

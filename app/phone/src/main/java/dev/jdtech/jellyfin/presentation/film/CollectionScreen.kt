@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyCollections
@@ -33,6 +32,7 @@ import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.presentation.film.components.CollectionGrid
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import java.util.UUID
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun CollectionScreen(
@@ -40,7 +40,7 @@ fun CollectionScreen(
     collectionName: String,
     onItemClick: (item: FindroidItem) -> Unit,
     navigateBack: () -> Unit,
-    viewModel: CollectionViewModel = hiltViewModel(),
+    viewModel: CollectionViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 

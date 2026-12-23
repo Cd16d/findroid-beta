@@ -1,14 +1,11 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
 import dev.jdtech.jellyfin.api.JellyfinApi
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,13 +20,11 @@ import timber.log.Timber
  * Manages SyncPlay shared queue projections and active item metadata resolution (mirroring
  * `jellyfin-web`'s `QueueCore`).
  */
-@Singleton
 class SyncPlayQueueManager
-@Inject
 constructor(
     private val jellyfinApi: JellyfinApi,
     private val repository: JellyfinRepository,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) {
     data class ParsedQueueUpdate(
         val entries: List<SyncPlayQueueEntry>,

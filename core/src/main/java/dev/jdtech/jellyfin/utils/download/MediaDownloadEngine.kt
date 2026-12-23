@@ -3,7 +3,6 @@ package dev.jdtech.jellyfin.utils.download
 import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
-import dev.jdtech.jellyfin.di.DownloadHttpClient
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
 import dev.jdtech.jellyfin.utils.NetworkPriorityManager
 import java.io.File
@@ -13,8 +12,6 @@ import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -172,11 +169,9 @@ private class PausedMidTransfer : Exception()
  * @Volatile and written only by the task's own coroutine. Reads from outside are
  *   eventually-consistent snapshots, acceptable for progress polling.
  */
-@Singleton
 class MediaDownloadEngine
-@Inject
 constructor(
-    @DownloadHttpClient private val client: OkHttpClient,
+    private val client: OkHttpClient,
     private val connectivity: NetworkConnectivity,
     private val priorityManager: NetworkPriorityManager,
 ) {

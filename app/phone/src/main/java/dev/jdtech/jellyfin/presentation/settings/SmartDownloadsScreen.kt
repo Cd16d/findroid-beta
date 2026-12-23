@@ -45,18 +45,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SmartDownloadsScreen(
     navigateBack: () -> Unit,
     onNavigateToPresets: () -> Unit,
-    viewModel: SmartDownloadsViewModel = hiltViewModel(),
+    viewModel: SmartDownloadsViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     SmartDownloadsScreenLayout(

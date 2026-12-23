@@ -7,11 +7,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.data.ServerAddressResolver
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.models.ServerAddress
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
@@ -21,8 +19,6 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -71,17 +67,15 @@ data class ServerConnectionState(
  * Monitors active network transports and server endpoint health, selecting the highest-priority
  * reachable address and transitioning automatically into Offline Mode when no endpoint responds.
  */
-@Singleton
 class ServerConnectionManager
-@Inject
 constructor(
-    @param:ApplicationContext private val context: Context,
+    private val context: Context,
     private val okHttpClient: OkHttpClient,
     private val jellyfinApi: JellyfinApi,
     private val database: ServerDatabaseDao,
     private val appPreferences: AppPreferences,
     private val networkConnectivity: NetworkConnectivity,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) {
     private val _state =
         MutableStateFlow(ServerConnectionState(isOffline = !networkConnectivity.isOnline()))

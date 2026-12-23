@@ -59,7 +59,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelStoreOwner
@@ -154,6 +153,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 private val TOP_LEVEL_ROUTES = setOf(HomeRoute, MediaRoute, SearchRoute, DownloadsRoute)
 private val GLOBAL_TRANSITION_SPEC = fadeIn(tween(300)) togetherWith fadeOut(tween(300))
@@ -268,7 +268,7 @@ fun NavigationRoot(
     }
 
     // The activity-scoped permission ViewModel is shared by the interstitial and the setup screen.
-    val permissionViewModel: PermissionViewModel = hiltViewModel()
+    val permissionViewModel: PermissionViewModel = koinViewModel()
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
 
     if (setupComplete || showPickerMode) {
@@ -412,11 +412,14 @@ private fun MainNavigation(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val viewModelStoreOwner = context as ViewModelStoreOwner
-    val homeViewModel: HomeViewModel = hiltViewModel(viewModelStoreOwner)
-    val searchViewModel: SearchViewModel = hiltViewModel(viewModelStoreOwner)
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
-    val remoteControlViewModel: RemoteControlViewModel = hiltViewModel(viewModelStoreOwner)
-    val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
+    val homeViewModel: HomeViewModel = koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val searchViewModel: SearchViewModel = koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val remoteControlViewModel: RemoteControlViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val castSessionViewModel: CastSessionViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
     val homeState by homeViewModel.state.collectAsStateWithLifecycle()
     val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
     val syncPlayUsername by syncPlayViewModel.currentUsername.collectAsStateWithLifecycle()

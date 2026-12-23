@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import javax.inject.Inject
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -13,7 +12,7 @@ import kotlinx.coroutines.flow.callbackFlow
  * Connectivity check backed by [ConnectivityManager]. Reports online when there is an active
  * network that advertises internet or local/VPN transport capability.
  */
-class NetworkConnectivityImpl @Inject constructor(private val application: Application) :
+class NetworkConnectivityImpl constructor(private val application: Application) :
     NetworkConnectivity {
     override fun isOnline(): Boolean {
         val connectivityManager =

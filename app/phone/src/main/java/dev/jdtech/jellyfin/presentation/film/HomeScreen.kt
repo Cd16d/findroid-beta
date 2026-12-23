@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
@@ -81,6 +80,7 @@ import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.toHeroCardColors
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun HomeScreen(
@@ -90,7 +90,7 @@ fun HomeScreen(
     onItemClick: (item: FindroidItem) -> Unit,
     onSyncPlayClick: () -> Unit = {},
     onOpenProfilePicker: () -> Unit = {},
-    viewModel: HomeViewModel = hiltViewModel(),
+    viewModel: HomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -98,7 +98,7 @@ fun HomeScreen(
         if (LocalInspectionMode.current) {
             null
         } else {
-            (context as? ViewModelStoreOwner)?.let { hiltViewModel(it) }
+            (context as? ViewModelStoreOwner)?.let { koinViewModel(viewModelStoreOwner = it) }
         }
     val appChromeState = LocalAppChromeState.current
     val syncPlayState =
@@ -111,7 +111,7 @@ fun HomeScreen(
         if (LocalInspectionMode.current) {
             null
         } else {
-            hiltViewModel()
+            koinViewModel()
         }
     val castConnectionState =
         castSessionViewModel?.connectionState?.collectAsStateWithLifecycle()?.value

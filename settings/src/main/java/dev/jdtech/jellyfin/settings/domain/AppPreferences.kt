@@ -14,7 +14,6 @@ import dev.jdtech.jellyfin.settings.domain.Constants.PlayerOrientation
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.settings.domain.Constants.Theme
 import dev.jdtech.jellyfin.settings.domain.models.Preference
-import javax.inject.Inject
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -24,9 +23,7 @@ import timber.log.Timber
  * Manages application preferences using [SharedPreferences]. Provides typed preference objects and
  * reactive state observation.
  */
-class AppPreferences
-@Inject
-constructor(
+class AppPreferences(
     val sharedPreferences: SharedPreferences,
     isTv: Boolean = false,
 ) {

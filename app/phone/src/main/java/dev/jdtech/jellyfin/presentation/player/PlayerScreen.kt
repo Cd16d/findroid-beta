@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -138,6 +137,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 private fun VideoSize.toAspectRatio(): Float =
     if (height > 0 && width > 0) {
@@ -245,7 +245,7 @@ fun PlayerScreen(
     onPlayerViewAvailable: (PlayerView) -> Unit = {},
     onPipSourceRectHintChanged: (AndroidRect) -> Unit = {},
     appPreferences: AppPreferences? = null,
-    viewModel: PlayerViewModel = hiltViewModel(),
+    viewModel: PlayerViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val syncPlayState by viewModel.syncPlayState.collectAsState()

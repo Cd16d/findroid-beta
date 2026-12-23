@@ -56,7 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -97,6 +96,7 @@ import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.MediaStreamType
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Home screen component displaying media hero carousel and horizontal content recommendation rows.
@@ -130,7 +130,7 @@ fun HomeScreen(
     autoFocusContent: Boolean = false,
     onInitialFocusRequested: () -> Unit = {},
     onAmbientColorChanged: ((Color) -> Unit)? = null,
-    viewModel: HomeViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
+    viewModel: HomeViewModel? = if (LocalInspectionMode.current) null else koinViewModel(),
 ) {
     if (LocalInspectionMode.current || viewModel == null) {
         HomeScreenLayout(

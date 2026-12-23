@@ -1,39 +1,62 @@
 package dev.jdtech.jellyfin.player.cast.di
 
-import dagger.Binds
-import dagger.Module
-import dagger.hilt.InstallIn
-import dagger.hilt.components.SingletonComponent
+import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
 import dev.jdtech.jellyfin.player.cast.CastPlayerController
-import dev.jdtech.jellyfin.player.cast.CastPlayerControllerImpl
 import dev.jdtech.jellyfin.player.cast.CastSessionManager
-import dev.jdtech.jellyfin.player.cast.CastSessionManagerImpl
 import dev.jdtech.jellyfin.player.cast.GoogleCastPlayerDelegate
 import dev.jdtech.jellyfin.player.cast.GoogleCastSessionDelegate
+import dev.jdtech.jellyfin.player.cast.JellyfinSessionController
 import dev.jdtech.jellyfin.player.cast.UnifiedCastPlayerController
 import dev.jdtech.jellyfin.player.cast.UnifiedCastSessionManager
-import javax.inject.Singleton
+import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
+import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.dsl.module
 
-@Module
-@InstallIn(SingletonComponent::class)
-abstract class CastModule {
-    @Binds
-    @Singleton
-    abstract fun bindGoogleCastSessionDelegate(
-        impl: CastSessionManagerImpl,
-    ): GoogleCastSessionDelegate
+val castModule = module {
+    includes(googleCastPlatformModule())
 
-    @Binds
-    @Singleton
-    abstract fun bindGoogleCastPlayerDelegate(
-        impl: CastPlayerControllerImpl,
-    ): GoogleCastPlayerDelegate
+    single {
+        JellyfinSessionController(
+            context = androidContext(),
+            jellyfinApi = get(),
+            playlistManager = get(),
+            serverConnectionManager = get(),
+            remoteReceiver = get(),
+            appPreferences = get(),
+        )
+    }
 
-    @Binds
-    @Singleton
-    abstract fun bindCastSessionManager(impl: UnifiedCastSessionManager): CastSessionManager
+    single<CastSessionManager> {
+        UnifiedCastSessionManager(
+            googleCastDelegate = get<GoogleCastSessionDelegate>(),
+            jellyfinSessionController = get(),
+            jellyfinApi = get(),
+            serverConnectionManager = get(),
+            appScope = get(ApplicationScopeQualifier),
+        )
+    }
 
-    @Binds
-    @Singleton
-    abstract fun bindCastPlayerController(impl: UnifiedCastPlayerController): CastPlayerController
+    single<CastPlayerController> {
+        UnifiedCastPlayerController(
+            sessionManager = get(),
+            jellyfinSessionController = get(),
+            googleCastDelegate = get<GoogleCastPlayerDelegate>(),
+            appScope = get(ApplicationScopeQualifier),
+        )
+    }
+
+    viewModelOf(::CastSessionViewModel)
+    viewModel {
+        CastPlayerViewModel(
+            context = androidContext(),
+            sessionManager = get(),
+            playerController = get(),
+            repository = get(),
+            appPreferences = get(),
+            savedStateHandle = get(),
+        )
+    }
 }

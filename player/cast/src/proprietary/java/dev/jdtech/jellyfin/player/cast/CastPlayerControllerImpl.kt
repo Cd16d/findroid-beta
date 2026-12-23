@@ -15,7 +15,6 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.player.cast.devices.Chromecast
 import dev.jdtech.jellyfin.player.cast.devices.ChromecastH265
@@ -36,8 +35,6 @@ import dev.jdtech.jellyfin.player.core.domain.utils.StreamUtils
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.getTranslatablePartName
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,11 +65,9 @@ import org.jellyfin.sdk.model.serializer.toUUID
 import org.json.JSONObject
 import timber.log.Timber
 
-@Singleton
 class CastPlayerControllerImpl
-@Inject
 constructor(
-    @param:ApplicationContext private val context: Context,
+    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val sessionManager: GoogleCastSessionDelegate,
     private val playbackManager: PlaybackManager,

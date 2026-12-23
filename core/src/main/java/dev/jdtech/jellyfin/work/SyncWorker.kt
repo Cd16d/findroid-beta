@@ -1,29 +1,25 @@
 package dev.jdtech.jellyfin.work
 
 import android.content.Context
-import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.model.api.UpdateUserItemDataDto
 import timber.log.Timber
 
-@HiltWorker
-class SyncWorker
-@AssistedInject
-constructor(
-    @Assisted private val context: Context,
-    @Assisted private val workerParams: WorkerParameters,
+class SyncWorker(
+    private val context: Context,
+    private val workerParams: WorkerParameters,
     val database: ServerDatabaseDao,
     val appPreferences: AppPreferences,
     private val okHttpClient: OkHttpClient,
     private val userAvatarStore: UserAvatarStore,
+    private val appBuildInfo: AppBuildInfo,
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -34,6 +30,7 @@ constructor(
                 connectTimeout = appPreferences.getValue(appPreferences.connectTimeout),
                 socketTimeout = appPreferences.getValue(appPreferences.socketTimeout),
                 okHttpClient = okHttpClient,
+                versionName = appBuildInfo.versionName,
             )
 
         val servers = database.getServers()

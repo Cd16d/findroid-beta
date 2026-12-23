@@ -2,17 +2,13 @@ package dev.jdtech.jellyfin.player.core.remote
 
 import android.content.Context
 import android.media.AudioManager
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -80,16 +76,13 @@ interface RemotePlaybackTarget {
  * Coordinates the shared [JellyfinApi.webSocket] lifecycle, advertises remote-control capabilities
  * (Phone and TV), and dispatches incoming Jellyfin remote-control commands.
  */
-@Singleton
-class JellyfinRemoteReceiver
-@Inject
-constructor(
-    @param:ApplicationContext private val context: Context,
+class JellyfinRemoteReceiver(
+    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val repository: JellyfinRepository,
     private val serverConnectionManager: ServerConnectionManager,
-    private val syncPlayManager: dagger.Lazy<SyncPlayManager>,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val syncPlayManager: Lazy<SyncPlayManager>,
+    private val appScope: CoroutineScope,
 ) {
     private val _navigationEvents =
         MutableSharedFlow<RemoteNavigationEvent>(
@@ -208,7 +201,7 @@ constructor(
                 !isForeground &&
                     !isRemoteControlSessionActive &&
                     activePlaybackTarget == null &&
-                    !syncPlayManager.get().state.value.isActive
+                    !syncPlayManager.value.state.value.isActive
             ) {
                 jellyfinApi.webSocket.stop()
             }

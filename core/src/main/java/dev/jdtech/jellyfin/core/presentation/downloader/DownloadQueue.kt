@@ -12,11 +12,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.core.Constants
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -33,9 +31,6 @@ import dev.jdtech.jellyfin.work.SyncWorker
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Provider
-import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -59,16 +54,13 @@ import timber.log.Timber
  * max-concurrent-downloads setting (sequential by default), and drives Downloader.downloadItem() as
  * slots open up. Single source of truth for download state across the app.
  */
-@Singleton
-class DownloadQueue
-@Inject
-constructor(
+class DownloadQueue(
     private val downloader: Downloader,
     private val appPreferences: AppPreferences,
-    private val repositoryProvider: Provider<JellyfinRepository>,
+    private val repositoryProvider: () -> JellyfinRepository,
     private val database: ServerDatabaseDao,
-    @ApplicationContext private val context: Context,
-    @ApplicationScope externalScope: CoroutineScope,
+    private val context: Context,
+    externalScope: CoroutineScope,
 ) {
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
@@ -76,7 +68,7 @@ constructor(
     constructor(
         downloader: Downloader,
         appPreferences: AppPreferences,
-        repositoryProvider: Provider<JellyfinRepository>,
+        repositoryProvider: () -> JellyfinRepository,
         database: ServerDatabaseDao,
         context: Context,
         externalScope: CoroutineScope,
@@ -93,7 +85,7 @@ constructor(
     }
 
     private val repository: JellyfinRepository
-        get() = repositoryProvider.get()
+        get() = repositoryProvider()
 
     sealed interface EntryState {
         data object Pending : EntryState

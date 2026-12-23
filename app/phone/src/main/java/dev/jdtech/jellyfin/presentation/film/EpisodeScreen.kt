@@ -36,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
@@ -72,6 +71,7 @@ import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import dev.jdtech.jellyfin.utils.format
 import java.util.UUID
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun EpisodeScreen(
@@ -81,8 +81,8 @@ fun EpisodeScreen(
     navigateToPerson: (personId: UUID) -> Unit,
     navigateToSeason: (seasonId: UUID) -> Unit,
     navigateToDownloadPresets: () -> Unit = {},
-    viewModel: EpisodeViewModel = hiltViewModel(),
-    downloaderViewModel: DownloaderViewModel = hiltViewModel(),
+    viewModel: EpisodeViewModel = koinViewModel(),
+    downloaderViewModel: DownloaderViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
     val isOfflineMode = LocalOfflineMode.current
@@ -90,9 +90,10 @@ fun EpisodeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val downloaderState by downloaderViewModel.state.collectAsStateWithLifecycle()
 
-    val castSessionViewModel: CastSessionViewModel = hiltViewModel()
+    val castSessionViewModel: CastSessionViewModel = koinViewModel()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel =
+        koinViewModel(viewModelStoreOwner = context as ViewModelStoreOwner)
 
     LaunchedEffect(true) { viewModel.loadEpisode(episodeId = episodeId) }
 

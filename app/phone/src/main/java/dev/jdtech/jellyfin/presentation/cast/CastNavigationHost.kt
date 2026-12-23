@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
@@ -58,6 +57,7 @@ import dev.jdtech.jellyfin.presentation.cast.components.CastPlayerContainer
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Scope exposed by [CastNavigationHost] so the inner navigation scaffold can embed the Cast FAB,
@@ -158,9 +158,11 @@ fun CastNavigationHost(
 ) {
     val context = LocalContext.current
     val viewModelStoreOwner = context as ViewModelStoreOwner
-    val mainViewModel: MainViewModel = hiltViewModel(viewModelStoreOwner)
-    val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
+    val mainViewModel: MainViewModel = koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val castSessionViewModel: CastSessionViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
 
     var showCastSheet by remember { mutableStateOf(false) }
     var showCastExpandedPlayer by remember { mutableStateOf(false) }

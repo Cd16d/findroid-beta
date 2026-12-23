@@ -2,11 +2,8 @@ package dev.jdtech.jellyfin.work
 
 import android.content.Context
 import android.graphics.BitmapFactory
-import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 import dev.jdtech.jellyfin.cache.UserAvatarBitmapCache
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
@@ -19,12 +16,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
 
-@HiltWorker
 class ImagesDownloaderWorker
-@AssistedInject
 constructor(
-    @Assisted private val appContext: Context,
-    @Assisted private val params: WorkerParameters,
+    private val appContext: Context,
+    private val params: WorkerParameters,
     private val repository: JellyfinRepository,
     private val client: OkHttpClient,
 ) : CoroutineWorker(appContext, params) {

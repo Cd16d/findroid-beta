@@ -2,14 +2,11 @@ package dev.jdtech.jellyfin.player.cast
 
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.models.Device
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-@Singleton
-class CastSessionManagerImpl @Inject constructor() : GoogleCastSessionDelegate {
+class CastSessionManagerImpl constructor() : GoogleCastSessionDelegate {
     override val isSupported = false
     override val isCastReady: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
     override val isCastAvailable: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()

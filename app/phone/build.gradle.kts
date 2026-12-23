@@ -6,8 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.compose.compiler)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.hilt)
     alias(libs.plugins.aboutlibraries)
     alias(libs.plugins.aboutlibraries.android)
 }
@@ -52,8 +50,6 @@ android {
 
         versionCode = Versions.APP_CODE
         versionName = Versions.APP_NAME + (System.getenv("GITHUB_RUN_NUMBER")?.let { "-$it" } ?: "")
-
-        testInstrumentationRunner = "dev.jdtech.jellyfin.HiltTestRunner"
     }
 
     buildTypes {
@@ -148,11 +144,14 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
-    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+    implementation(libs.koin.android)
+    implementation(libs.koin.androidx.workmanager)
+    implementation(libs.koin.compose)
+    implementation(libs.koin.compose.viewmodel)
+    implementation(libs.koin.core)
 
     implementation(libs.androidx.core)
     implementation(libs.androidx.core.splashscreen)
-    implementation(libs.androidx.hilt.work)
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.session)
@@ -165,10 +164,7 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.network.cache.control)
     implementation(libs.coil.svg)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
     implementation(libs.jellyfin.core)
-    ksp(libs.kotlin.metadata.jvm)
     compileOnly(libs.libmpv)
     implementation(libs.material)
     implementation(libs.media3.ffmpeg.decoder)

@@ -48,7 +48,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelStoreOwner
@@ -86,6 +85,7 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
 import java.util.UUID
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Main TV screen component displaying navigation header tabs and section content.
@@ -104,7 +104,7 @@ fun MainScreen(
     navigateToMovie: (itemId: UUID) -> Unit,
     navigateToShow: (itemId: UUID) -> Unit,
     navigateToPlayer: (itemId: UUID, itemKind: BaseItemKind) -> Unit,
-    mainViewModel: MainViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
+    mainViewModel: MainViewModel? = if (LocalInspectionMode.current) null else koinViewModel(),
 ) {
     if (LocalInspectionMode.current || mainViewModel == null) {
         MainScreenLayout(
@@ -120,7 +120,8 @@ fun MainScreen(
 
     val delegatedUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel =
+        koinViewModel(viewModelStoreOwner = context as ViewModelStoreOwner)
     val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
     val syncPlayUsername by syncPlayViewModel.currentUsername.collectAsStateWithLifecycle()
 

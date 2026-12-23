@@ -3,10 +3,8 @@ package dev.jdtech.jellyfin.player.core.syncplay
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.player.core.R
 import dev.jdtech.jellyfin.repository.JellyfinRepository
@@ -15,8 +13,6 @@ import dev.jdtech.jellyfin.utils.NetworkConnectivity
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeoutException
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -78,11 +74,9 @@ import timber.log.Timber
  * `Manager`. Inbound WebSocket events are serialized through an actor [Channel] and outbound
  * playback commands are strictly server-authoritative.
  */
-@Singleton
 class SyncPlayManager
-@Inject
 constructor(
-    @param:ApplicationContext private val context: Context,
+    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val repository: JellyfinRepository,
     private val serverConnectionManager: ServerConnectionManager,
@@ -90,7 +84,7 @@ constructor(
     private val timeSync: SyncPlayTimeSync,
     private val queueManager: SyncPlayQueueManager,
     private val appPreferences: AppPreferences,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) {
     private sealed interface InboundEvent {
         data class GroupUpdateEvent(val update: GroupUpdate) : InboundEvent

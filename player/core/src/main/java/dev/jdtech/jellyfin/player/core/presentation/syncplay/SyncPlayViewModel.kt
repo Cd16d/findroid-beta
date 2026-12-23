@@ -2,14 +2,11 @@ package dev.jdtech.jellyfin.player.core.presentation.syncplay
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.player.core.syncplay.SYNCPLAY_TICKS_PER_MS
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,12 +19,10 @@ import kotlinx.coroutines.launch
  * Activity-shared ViewModel exposing [SyncPlayManager] state, group discovery, room lifecycle
  * actions, and auto-launch events across Phone and TV UI screens.
  */
-@HiltViewModel
 class SyncPlayViewModel
-@Inject
 constructor(
     private val syncPlayManager: SyncPlayManager,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) : ViewModel() {
     val state: StateFlow<SyncPlayState> = syncPlayManager.state
     val navigationEvents: SharedFlow<SyncPlayNavigationEvent> = syncPlayManager.navigationEvents

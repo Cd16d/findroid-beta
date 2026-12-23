@@ -2,7 +2,6 @@ package dev.jdtech.jellyfin.player.cast
 
 import android.content.Context
 import android.os.SystemClock
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
 import dev.jdtech.jellyfin.network.ServerConnectionManager
@@ -19,8 +18,6 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.DeviceUtils
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -55,11 +52,9 @@ import timber.log.Timber
  * Discovers active remote-controllable Jellyfin sessions and orchestrates remote playback and
  * navigation commands via Jellyfin's REST + WebSocket Sessions API.
  */
-@Singleton
 class JellyfinSessionController
-@Inject
 constructor(
-    @param:ApplicationContext private val context: Context,
+    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val playlistManager: PlaylistManager,
     private val serverConnectionManager: ServerConnectionManager,

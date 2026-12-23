@@ -2,12 +2,9 @@ package dev.jdtech.jellyfin.player.core.syncplay
 
 import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
-import dev.jdtech.jellyfin.di.ApplicationScope
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
@@ -47,12 +44,10 @@ fun Long.toSdkDateTime(): DateTime =
  * anchored to monotonic [SystemClock.elapsedRealtime] so system wall-clock jumps never disrupt
  * playback sync (mirroring `jellyfin-web`'s `TimeSyncServer` + `TimeSyncManager`).
  */
-@Singleton
 class SyncPlayTimeSync
-@Inject
 constructor(
     private val jellyfinApi: JellyfinApi,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) {
     private data class TimeSample(
         val offsetMs: Double,

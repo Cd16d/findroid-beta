@@ -3,16 +3,13 @@ package dev.jdtech.jellyfin.utils
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.delay
 
 /**
  * Tracks active UI network requests (Jellyfin REST API calls and Coil image downloads) so that
  * background media downloads can dynamically yield bandwidth, socket time, and CPU priority.
  */
-@Singleton
-class NetworkPriorityManager @Inject constructor() {
+class NetworkPriorityManager constructor() {
 
     private val activeUiRequests = AtomicInteger(0)
     private val lastUiActivityTimestamp = AtomicLong(0L)

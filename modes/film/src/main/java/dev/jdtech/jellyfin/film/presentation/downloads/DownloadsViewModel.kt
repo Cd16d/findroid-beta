@@ -5,12 +5,9 @@ import android.os.Environment
 import android.os.StatFs
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.downloader.DownloadQueue
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMovie
@@ -28,7 +25,6 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.utils.StorageUtils
 import dev.jdtech.jellyfin.utils.Downloader
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,17 +39,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-@HiltViewModel
 class DownloadsViewModel
-@Inject
 constructor(
     private val repository: JellyfinRepository,
     private val database: ServerDatabaseDao,
     private val downloader: Downloader,
     private val downloadQueue: DownloadQueue,
     private val appPreferences: AppPreferences,
-    @ApplicationContext private val context: Context,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val context: Context,
+    private val appScope: CoroutineScope,
     private val serverConnectionManager: ServerConnectionManager? = null,
 ) : ViewModel() {
 

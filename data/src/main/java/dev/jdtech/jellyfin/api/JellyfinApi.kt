@@ -2,7 +2,6 @@ package dev.jdtech.jellyfin.api
 
 import android.content.Context
 import android.os.SystemClock
-import dev.jdtech.jellyfin.data.BuildConfig
 import dev.jdtech.jellyfin.settings.domain.Constants
 import java.io.IOException
 import java.time.OffsetDateTime
@@ -108,6 +107,7 @@ class JellyfinApi(
     connectTimeout: Long = Constants.NETWORK_DEFAULT_CONNECT_TIMEOUT,
     socketTimeout: Long = Constants.NETWORK_DEFAULT_SOCKET_TIMEOUT,
     okHttpClient: OkHttpClient? = null,
+    versionName: String = "",
 ) {
     private val sharedOkHttpClient: OkHttpClient = okHttpClient ?: OkHttpClient()
 
@@ -133,7 +133,7 @@ class JellyfinApi(
                     androidContext.applicationInfo
                         .loadLabel(androidContext.packageManager)
                         .toString(),
-                version = BuildConfig.VERSION_NAME,
+                version = versionName,
             )
         context = androidContext
         apiClientFactory = OkHttpFactory(sharedOkHttpClient)
@@ -322,6 +322,7 @@ class JellyfinApi(
             connectTimeout: Long = Constants.NETWORK_DEFAULT_CONNECT_TIMEOUT,
             socketTimeout: Long = Constants.NETWORK_DEFAULT_SOCKET_TIMEOUT,
             okHttpClient: OkHttpClient? = null,
+            versionName: String = "",
         ): JellyfinApi {
             synchronized(this) {
                 var instance = INSTANCE
@@ -333,6 +334,7 @@ class JellyfinApi(
                             connectTimeout = connectTimeout,
                             socketTimeout = socketTimeout,
                             okHttpClient = okHttpClient,
+                            versionName = versionName,
                         )
                     INSTANCE = instance
                 }

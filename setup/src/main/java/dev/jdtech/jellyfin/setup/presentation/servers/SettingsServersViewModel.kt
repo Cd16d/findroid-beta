@@ -2,7 +2,6 @@ package dev.jdtech.jellyfin.setup.presentation.servers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.Server
 import dev.jdtech.jellyfin.models.ServerAddress
@@ -10,7 +9,6 @@ import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,9 +47,7 @@ sealed interface SettingsServersEvent {
     data object OpenProfilePicker : SettingsServersEvent
 }
 
-@HiltViewModel
 class SettingsServersViewModel
-@Inject
 constructor(
     private val database: ServerDatabaseDao,
     private val setupRepository: SetupRepository,

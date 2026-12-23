@@ -15,7 +15,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyCollections
 import dev.jdtech.jellyfin.film.presentation.media.MediaAction
@@ -27,6 +26,7 @@ import dev.jdtech.jellyfin.presentation.components.ItemCard
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import java.util.UUID
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun MediaScreen(
@@ -34,7 +34,7 @@ fun MediaScreen(
     isLoading: (Boolean) -> Unit,
     contentFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
-    viewModel: MediaViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
+    viewModel: MediaViewModel? = if (LocalInspectionMode.current) null else koinViewModel(),
 ) {
     if (LocalInspectionMode.current || viewModel == null) {
         LibrariesScreenLayout(

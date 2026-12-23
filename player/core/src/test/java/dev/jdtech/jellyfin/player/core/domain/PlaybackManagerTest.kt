@@ -20,7 +20,7 @@ class PlaybackManagerTest {
     private val playbackManager =
         PlaybackManager(
             repository = repository,
-            downloadQueue = dagger.Lazy { downloadQueue },
+            downloadQueue = lazyOf(downloadQueue),
         )
 
     @Test

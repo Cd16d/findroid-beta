@@ -73,7 +73,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServerAddress
@@ -94,6 +93,7 @@ import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.util.UUID
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.koin.compose.viewmodel.koinViewModel
 
 private sealed interface NetworkEndpointDialogMode {
     data object EditLocal : NetworkEndpointDialogMode
@@ -107,7 +107,7 @@ private sealed interface NetworkEndpointDialogMode {
 fun SettingsServerNetworkScreen(
     serverId: String,
     navigateBack: () -> Unit,
-    viewModel: SettingsServerNetworkViewModel = hiltViewModel(),
+    viewModel: SettingsServerNetworkViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }

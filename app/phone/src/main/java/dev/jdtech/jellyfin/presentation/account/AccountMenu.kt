@@ -65,7 +65,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
@@ -92,6 +91,7 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun AccountMenuWrapper(
@@ -105,7 +105,7 @@ fun AccountMenuWrapper(
     onSwitchUser: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSyncPlay: () -> Unit = {},
-    viewModel: AccountViewModel = hiltViewModel(),
+    viewModel: AccountViewModel = koinViewModel(),
     content: @Composable () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -121,7 +121,7 @@ fun AccountMenuWrapper(
         if (LocalInspectionMode.current) {
             null
         } else {
-            (context as? ViewModelStoreOwner)?.let { hiltViewModel(it) }
+            (context as? ViewModelStoreOwner)?.let { koinViewModel(viewModelStoreOwner = it) }
         }
     val syncPlayState =
         syncPlayViewModel?.state?.collectAsStateWithLifecycle()?.value ?: SyncPlayState()

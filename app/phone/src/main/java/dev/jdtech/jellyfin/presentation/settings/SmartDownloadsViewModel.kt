@@ -4,12 +4,9 @@ import android.content.Context
 import android.os.StatFs
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.utils.StorageUtils
 import java.io.File
-import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,12 +28,10 @@ data class SmartDownloadsState(
     val freeFraction: Float = 0f,
 )
 
-@HiltViewModel
 class SmartDownloadsViewModel
-@Inject
 constructor(
     private val appPreferences: AppPreferences,
-    @ApplicationContext private val context: Context,
+    private val context: Context,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SmartDownloadsState())
     val state = _state.asStateFlow()

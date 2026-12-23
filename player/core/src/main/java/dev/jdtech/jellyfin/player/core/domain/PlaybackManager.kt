@@ -4,8 +4,6 @@ import androidx.media3.common.C
 import dev.jdtech.jellyfin.core.presentation.downloader.DownloadQueue
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jellyfin.sdk.model.api.PlayMethod
@@ -15,12 +13,9 @@ import timber.log.Timber
  * Centralized manager for reporting playback events to the Jellyfin server. Ensures consistent data
  * formatting and error handling across different player implementations.
  */
-@Singleton
-class PlaybackManager
-@Inject
-constructor(
+class PlaybackManager(
     private val repository: JellyfinRepository,
-    private val downloadQueue: dagger.Lazy<DownloadQueue>,
+    private val downloadQueue: Lazy<DownloadQueue>,
 ) {
     private val sessionMutex = Mutex()
     @Volatile private var activeItemId: UUID? = null
@@ -370,19 +365,19 @@ constructor(
 
         if (playedPercentage >= 90) {
             try {
-                downloadQueue.get().checkAutoDeleteWatched(itemId)
+                downloadQueue.value.checkAutoDeleteWatched(itemId)
             } catch (e: Exception) {
                 Timber.e(e, "Failed to trigger auto delete for watched item: $itemId")
             }
             try {
-                downloadQueue.get().checkSmartDownloadOnWatched(itemId)
+                downloadQueue.value.checkSmartDownloadOnWatched(itemId)
             } catch (e: Exception) {
                 Timber.e(e, "Failed to trigger smart download for watched item: $itemId")
             }
         }
 
         try {
-            downloadQueue.get().scheduleUserDataSync()
+            downloadQueue.value.scheduleUserDataSync()
         } catch (e: Exception) {
             Timber.e(e, "Failed to schedule user data sync for item: $itemId")
         }

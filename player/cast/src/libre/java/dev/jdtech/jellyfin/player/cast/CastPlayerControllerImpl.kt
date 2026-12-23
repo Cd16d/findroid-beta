@@ -5,15 +5,12 @@ import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.jellyfin.sdk.model.UUID
 
-@Singleton
-class CastPlayerControllerImpl @Inject constructor() : GoogleCastPlayerDelegate {
+class CastPlayerControllerImpl constructor() : GoogleCastPlayerDelegate {
     private val _currentItem = MutableStateFlow<CastMediaItem?>(null)
     override val currentItem: StateFlow<CastMediaItem?> = _currentItem.asStateFlow()
 

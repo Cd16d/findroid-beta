@@ -32,19 +32,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.sp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.R as SettingsR
 import dev.jdtech.jellyfin.settings.presentation.settings.SettingsFileEditAction
 import dev.jdtech.jellyfin.settings.presentation.settings.SettingsFileEditViewModel
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SettingsFileEditScreen(
     filePath: String,
     navigateBack: () -> Unit,
-    viewModel: SettingsFileEditViewModel = hiltViewModel(),
+    viewModel: SettingsFileEditViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 

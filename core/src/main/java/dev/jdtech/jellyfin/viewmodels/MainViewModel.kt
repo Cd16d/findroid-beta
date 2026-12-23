@@ -2,7 +2,6 @@ package dev.jdtech.jellyfin.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.Server
 import dev.jdtech.jellyfin.models.User
@@ -11,7 +10,6 @@ import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,9 +27,7 @@ import kotlinx.coroutines.launch
  * Main ViewModel managing app-wide initialization state, server/user setup status, dynamic color
  * preferences, volume key event broadcasting, and Google Cast overlay state.
  */
-@HiltViewModel
 class MainViewModel
-@Inject
 constructor(
     private val appPreferences: AppPreferences,
     private val database: ServerDatabaseDao,

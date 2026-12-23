@@ -60,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -87,6 +86,7 @@ import dev.jdtech.jellyfin.presentation.film.components.PlaceholderScreen
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import java.util.UUID
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun ShowDownloadsScreen(
@@ -94,7 +94,7 @@ fun ShowDownloadsScreen(
     showTitle: String,
     onEpisodeClick: (episode: FindroidEpisode) -> Unit,
     navigateBack: () -> Unit,
-    viewModel: ShowDownloadsViewModel = hiltViewModel(),
+    viewModel: ShowDownloadsViewModel = koinViewModel(),
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.state.collectAsStateWithLifecycle()

@@ -3,8 +3,6 @@ package dev.jdtech.jellyfin.film.presentation.home
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.cache.CachedHomeView
 import dev.jdtech.jellyfin.cache.HomeCacheSnapshot
 import dev.jdtech.jellyfin.cache.HomeCacheStore
@@ -37,7 +35,6 @@ import dev.jdtech.jellyfin.utils.prefetchCarouselImages
 import dev.jdtech.jellyfin.utils.toView
 import java.io.IOException
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,11 +58,9 @@ import timber.log.Timber
  * sessions, and background tag-validated user avatar synchronization.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-@HiltViewModel
 class HomeViewModel
-@Inject
 constructor(
-    @ApplicationContext private val context: Context,
+    private val context: Context,
     val repository: JellyfinRepository,
     val appPreferences: AppPreferences,
     val database: ServerDatabaseDao,

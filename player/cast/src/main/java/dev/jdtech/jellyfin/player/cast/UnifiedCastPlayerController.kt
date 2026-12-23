@@ -1,14 +1,11 @@
 package dev.jdtech.jellyfin.player.cast
 
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.player.cast.models.CastMediaItem
 import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,14 +22,12 @@ import org.jellyfin.sdk.model.api.GeneralCommandType
  * [JellyfinSessionController] or [GoogleCastPlayerDelegate] based on the active device.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-@Singleton
 class UnifiedCastPlayerController
-@Inject
 constructor(
     private val sessionManager: CastSessionManager,
     private val jellyfinSessionController: JellyfinSessionController,
     private val googleCastDelegate: GoogleCastPlayerDelegate,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) : CastPlayerController {
 
     private val isJellyfinActive: Boolean

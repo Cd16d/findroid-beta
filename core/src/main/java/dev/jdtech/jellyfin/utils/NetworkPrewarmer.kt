@@ -3,8 +3,6 @@ package dev.jdtech.jellyfin.utils
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.util.concurrent.TimeUnit
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -16,9 +14,7 @@ import timber.log.Timber
  * Pre-warms DNS resolution and OkHttp TCP/TLS connection pool sockets for the active Jellyfin
  * server during application startup so initial REST and image requests avoid handshake latency.
  */
-@Singleton
 class NetworkPrewarmer
-@Inject
 constructor(
     private val okHttpClient: OkHttpClient,
     private val database: ServerDatabaseDao,

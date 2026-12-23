@@ -46,7 +46,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -68,13 +67,14 @@ import dev.jdtech.jellyfin.setup.presentation.users.ProfilePickerViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.util.UUID
 import kotlin.math.ceil
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun ProfilePickerScreen(
     onProfileSelected: (UUID) -> Unit,
     onManageClick: () -> Unit,
     onNavigateToLogin: () -> Unit,
-    viewModel: ProfilePickerViewModel = hiltViewModel(),
+    viewModel: ProfilePickerViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current

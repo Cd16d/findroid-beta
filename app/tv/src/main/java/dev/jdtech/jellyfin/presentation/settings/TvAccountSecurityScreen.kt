@@ -33,15 +33,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
@@ -61,11 +58,11 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 data class TvAccountSecurityState(
     val user: User? = null,
@@ -73,11 +70,9 @@ data class TvAccountSecurityState(
     val isLoading: Boolean = true,
 )
 
-@HiltViewModel
 class TvAccountSecurityViewModel
-@Inject
 constructor(
-    @ApplicationContext private val context: Context,
+    private val context: Context,
     private val database: ServerDatabaseDao,
     private val appPreferences: AppPreferences,
     private val setupRepository: SetupRepository,
@@ -162,7 +157,7 @@ private enum class TvSetupMode {
 @Composable
 fun TvAccountSecurityScreen(
     onAccountRemoved: () -> Unit,
-    viewModel: TvAccountSecurityViewModel = hiltViewModel(),
+    viewModel: TvAccountSecurityViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pendingVerification by remember { mutableStateOf<TvPendingVerification?>(null) }

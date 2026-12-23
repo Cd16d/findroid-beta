@@ -29,7 +29,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -51,6 +50,7 @@ import dev.jdtech.jellyfin.setup.presentation.users.UsersViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.util.UUID
 import kotlin.math.ceil
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun UsersScreen(
@@ -59,7 +59,7 @@ fun UsersScreen(
     onAddClick: () -> Unit,
     onPublicUserClick: (String) -> Unit,
     isStartupPicker: Boolean = false,
-    viewModel: UsersViewModel = hiltViewModel(),
+    viewModel: UsersViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current

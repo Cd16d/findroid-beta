@@ -7,10 +7,8 @@ import android.provider.Settings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
-import dev.jdtech.jellyfin.settings.BuildConfig
 import dev.jdtech.jellyfin.settings.R
+import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants
 import dev.jdtech.jellyfin.settings.domain.models.PermissionDefinitions
@@ -30,7 +28,6 @@ import dev.jdtech.jellyfin.settings.presentation.models.PreferenceStorageInfo
 import dev.jdtech.jellyfin.settings.presentation.models.PreferenceSwitch
 import dev.jdtech.jellyfin.settings.presentation.models.StorageDevice
 import dev.jdtech.jellyfin.settings.utils.StorageUtils
-import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -50,13 +47,11 @@ import timber.log.Timber
  * @param context Application context.
  * @param savedStateHandle Saved state handle for instance state preservation.
  */
-@HiltViewModel
-class SettingsViewModel
-@Inject
-constructor(
+class SettingsViewModel(
     private val appPreferences: AppPreferences,
-    @ApplicationContext private val context: Context,
+    private val context: Context,
     private val savedStateHandle: SavedStateHandle,
+    private val appBuildInfo: AppBuildInfo,
 ) : ViewModel() {
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
@@ -830,7 +825,7 @@ constructor(
                                                 ),
                                             ),
                                     ),
-                                    if (BuildConfig.FLAVOR == "proprietary")
+                                    if (appBuildInfo.isProprietary)
                                         PreferenceGroup(
                                             nameStringResource =
                                                 R.string.settings_category_chromecast,

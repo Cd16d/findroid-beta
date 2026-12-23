@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.window.core.layout.WindowSizeClass
@@ -72,6 +71,7 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jellyfin.sdk.model.api.GeneralCommandType
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Main Composable for the expanded Google Cast player sheet/panel.
@@ -81,7 +81,7 @@ import org.jellyfin.sdk.model.api.GeneralCommandType
  * @param modifier Modifier applied to the outer layout. Defaults to [Modifier].
  * @param onDismissStarted Callback when bottom sheet dismiss animation starts.
  * @param onDismissCanceled Callback when bottom sheet dismiss animation is canceled.
- * @param viewModel ViewModel backing the Cast player state. Defaults to hiltViewModel().
+ * @param viewModel ViewModel backing the Cast player state. Defaults to koinViewModel().
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,7 +91,7 @@ fun CastExpandedPlayer(
     modifier: Modifier = Modifier,
     onDismissStarted: () -> Unit = {},
     onDismissCanceled: () -> Unit = {},
-    viewModel: CastPlayerViewModel = hiltViewModel(),
+    viewModel: CastPlayerViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val windowAdaptiveInfo = currentWindowAdaptiveInfo()

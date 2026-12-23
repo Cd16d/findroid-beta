@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose.compiler)
-    alias(libs.plugins.ksp)
 }
 
 java { toolchain { languageVersion = Versions.JAVA } }

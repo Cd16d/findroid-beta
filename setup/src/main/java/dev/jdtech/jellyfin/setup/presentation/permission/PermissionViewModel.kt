@@ -5,24 +5,19 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.presentation.enums.DeviceType
 import dev.jdtech.jellyfin.utils.isPermissionGranted
-import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 
-@HiltViewModel
 class PermissionViewModel
-@Inject
 constructor(
     private val appPreferences: AppPreferences,
-    @ApplicationContext private val context: Context,
+    private val context: Context,
     private val requests: List<PermissionRequest>,
 ) : ViewModel() {
     private val _state = MutableStateFlow(PermissionState())

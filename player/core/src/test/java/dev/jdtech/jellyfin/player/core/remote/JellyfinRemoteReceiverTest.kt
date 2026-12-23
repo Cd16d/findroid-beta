@@ -98,7 +98,7 @@ class JellyfinRemoteReceiverTest {
             jellyfinApi = jellyfinApi,
             repository = repository,
             serverConnectionManager = serverConnectionManager,
-            syncPlayManager = dagger.Lazy { syncPlayManager },
+            syncPlayManager = lazyOf(syncPlayManager),
             appScope = scope.backgroundScope,
         )
 

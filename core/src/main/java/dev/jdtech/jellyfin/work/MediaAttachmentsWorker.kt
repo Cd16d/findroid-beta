@@ -3,12 +3,9 @@ package dev.jdtech.jellyfin.work
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.StatFs
-import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -42,12 +39,10 @@ import timber.log.Timber
  * Runs with NetworkType.CONNECTED constraints and automatically retries with exponential backoff,
  * preventing corrupted 0-byte images and blurry placeholder fallbacks.
  */
-@HiltWorker
 class MediaAttachmentsWorker
-@AssistedInject
 constructor(
-    @Assisted private val appContext: Context,
-    @Assisted private val params: WorkerParameters,
+    private val appContext: Context,
+    private val params: WorkerParameters,
     private val repository: JellyfinRepository,
     private val database: ServerDatabaseDao,
     private val client: OkHttpClient,

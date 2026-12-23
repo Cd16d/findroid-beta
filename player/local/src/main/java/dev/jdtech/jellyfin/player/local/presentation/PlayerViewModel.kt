@@ -32,9 +32,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.api.JellyfinApi
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidItemPerson
@@ -103,7 +101,6 @@ import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
-import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
@@ -158,9 +155,7 @@ sealed interface PlayerInfoDestination {
 
 @kotlin.OptIn(ExperimentalCoroutinesApi::class)
 @OptIn(UnstableApi::class)
-@HiltViewModel
 class PlayerViewModel
-@Inject
 constructor(
     private val application: Application,
     private val playlistManager: PlaylistManager,
@@ -173,7 +168,7 @@ constructor(
     private val syncPlayTimeSync: SyncPlayTimeSync,
     private val networkConnectivity: NetworkConnectivity,
     private val jellyfinRemoteReceiver: JellyfinRemoteReceiver,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) : ViewModel(), Player.Listener {
     val player: Player
     val mediaSessionPlayer: Player

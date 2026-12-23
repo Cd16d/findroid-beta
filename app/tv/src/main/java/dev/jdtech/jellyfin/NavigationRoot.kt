@@ -18,7 +18,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +63,7 @@ import java.util.UUID
 import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.GeneralCommandType
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun NavigationRoot(
@@ -126,7 +126,7 @@ fun NavigationRoot(
     val currentRoute = backStack.lastOrNull()
     val isPlayerScreen = currentRoute is PlayerRoute
 
-    val screensaverViewModel: ScreensaverViewModel = hiltViewModel()
+    val screensaverViewModel: ScreensaverViewModel = koinViewModel()
     val screensaverSlides by screensaverViewModel.slides.collectAsStateWithLifecycle()
     val isScreensaverEnabled by
         screensaverViewModel.isScreensaverEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -179,13 +179,13 @@ fun NavigationRoot(
         }
     }
 
-    val permissionViewModel: PermissionViewModel = hiltViewModel()
+    val permissionViewModel: PermissionViewModel = koinViewModel()
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
     val permissionApplicable = permissionState.currentRequest != null
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel()
-    val remoteControlViewModel: RemoteControlViewModel = hiltViewModel()
+    val syncPlayViewModel: SyncPlayViewModel = koinViewModel()
+    val remoteControlViewModel: RemoteControlViewModel = koinViewModel()
     LaunchedEffect(syncPlayViewModel, setupComplete, lifecycleOwner) {
         if (!setupComplete) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {

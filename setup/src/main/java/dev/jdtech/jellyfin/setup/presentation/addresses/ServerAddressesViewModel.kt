@@ -3,12 +3,10 @@ package dev.jdtech.jellyfin.setup.presentation.addresses
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.ServerAddress
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,9 +14,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import timber.log.Timber
 
-@HiltViewModel
 class ServerAddressesViewModel
-@Inject
 constructor(
     val application: Application,
     private val database: ServerDatabaseDao,

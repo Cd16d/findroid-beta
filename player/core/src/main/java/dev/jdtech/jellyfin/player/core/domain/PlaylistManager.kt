@@ -25,7 +25,6 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.isPartName
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -38,7 +37,7 @@ import timber.log.Timber
  * Manages playback playlists and queue navigation. Converts Jellyfin domain models into
  * player-ready [PlayerItem] instances and handles sequence navigation.
  */
-class PlaylistManager @Inject internal constructor(private val repository: JellyfinRepository) {
+class PlaylistManager internal constructor(private val repository: JellyfinRepository) {
     private var items: MutableList<FindroidItem> = mutableListOf()
     private val playerItems: MutableList<PlayerItem> = mutableListOf()
     private var seriesId: UUID? = null

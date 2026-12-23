@@ -73,7 +73,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.SteppedSliderTrack
@@ -97,6 +96,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 private enum class PendingPinVerification {
     CHANGE_PIN,
@@ -108,7 +108,7 @@ private enum class PendingPinVerification {
 fun AccountManagementScreen(
     userId: UUID,
     navigateBack: () -> Unit,
-    viewModel: AccountManagementViewModel = hiltViewModel(),
+    viewModel: AccountManagementViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current

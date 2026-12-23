@@ -1,17 +1,13 @@
 package dev.jdtech.jellyfin.player.cast.presentation
 
 import androidx.lifecycle.ViewModel
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.player.cast.CastPlayerController
 import dev.jdtech.jellyfin.player.cast.CastSessionManager
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
-import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 import org.jellyfin.sdk.model.UUID
 
-@HiltViewModel
 class CastSessionViewModel
-@Inject
 constructor(
     val sessionManager: CastSessionManager,
     private val playerController: CastPlayerController,

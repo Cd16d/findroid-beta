@@ -83,7 +83,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -159,6 +158,7 @@ import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.koin.compose.viewmodel.koinViewModel
 import timber.log.Timber
 
 // Base horizontal padding for the Season Episodes row aligned with player controls (24.dp)
@@ -189,8 +189,8 @@ fun PlayerScreen(
     onNavigateToShow: ((UUID) -> Unit)? = null,
     onBack: () -> Unit = {},
 ) {
-    val viewModel = hiltViewModel<PlayerViewModel>()
-    val remoteControlViewModel = hiltViewModel<RemoteControlViewModel>()
+    val viewModel = koinViewModel<PlayerViewModel>()
+    val remoteControlViewModel = koinViewModel<RemoteControlViewModel>()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val syncPlayState by viewModel.syncPlayState.collectAsStateWithLifecycle()
 

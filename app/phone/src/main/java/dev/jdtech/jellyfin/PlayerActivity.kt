@@ -18,7 +18,6 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import androidx.activity.compose.setContent
-import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +46,6 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
-import dagger.hilt.android.AndroidEntryPoint
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
@@ -59,22 +57,22 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
 
 var isControlsLocked: Boolean = false
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@AndroidEntryPoint
 class PlayerActivity : AppCompatActivity() {
 
-    @Inject lateinit var appPreferences: AppPreferences
+    private val appPreferences: AppPreferences by inject()
 
-    @Inject lateinit var jellyfinRemoteReceiver: JellyfinRemoteReceiver
+    private val jellyfinRemoteReceiver: JellyfinRemoteReceiver by inject()
 
-    val viewModel: PlayerViewModel by viewModels()
+    val viewModel: PlayerViewModel by viewModel()
 
     private var mediaSession: MediaSession? = null
     private var wasPip: Boolean = false

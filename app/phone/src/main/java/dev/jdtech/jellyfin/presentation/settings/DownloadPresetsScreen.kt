@@ -68,7 +68,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
@@ -82,12 +81,13 @@ import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun DownloadPresetsScreen(
     navigateBack: () -> Unit,
     handleStartInsets: Boolean = true,
-    viewModel: DownloadPresetsViewModel = hiltViewModel(),
+    viewModel: DownloadPresetsViewModel = koinViewModel(),
 ) {
     val presets by viewModel.presets.collectAsStateWithLifecycle()
 

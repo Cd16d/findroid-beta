@@ -1,21 +1,16 @@
 package dev.jdtech.jellyfin.work
 
 import android.content.Context
-import androidx.hilt.work.HiltWorker
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.io.File
 
 /** Clean up any files from before the mpv config and cache directories were changed. */
-@HiltWorker
 class MpvCleanupWorker
-@AssistedInject
 constructor(
-    @Assisted private val context: Context,
-    @Assisted private val workerParameters: WorkerParameters,
+    private val context: Context,
+    private val workerParameters: WorkerParameters,
     val appPreferences: AppPreferences,
 ) : Worker(context, workerParameters) {
     override fun doWork(): Result {

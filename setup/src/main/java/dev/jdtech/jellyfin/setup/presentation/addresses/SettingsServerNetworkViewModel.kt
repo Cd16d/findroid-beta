@@ -2,7 +2,6 @@ package dev.jdtech.jellyfin.setup.presentation.addresses
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.ServerAddress
@@ -12,7 +11,6 @@ import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.R as SetupR
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -68,9 +66,7 @@ sealed interface SettingsServerNetworkAction {
     data class ProbeSingle(val addressId: UUID) : SettingsServerNetworkAction
 }
 
-@HiltViewModel
 class SettingsServerNetworkViewModel
-@Inject
 constructor(
     private val database: ServerDatabaseDao,
     private val jellyfinApi: JellyfinApi,

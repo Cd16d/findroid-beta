@@ -3,8 +3,6 @@ package dev.jdtech.jellyfin.presentation.account.security
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.account.UserAccountRepository
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
@@ -15,7 +13,6 @@ import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.security.UnlockVerifyResult
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import java.util.UUID
-import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -48,11 +45,9 @@ sealed interface AccountUnlockEvent {
     data class AccountRemoved(val userId: UUID) : AccountUnlockEvent
 }
 
-@HiltViewModel
 class AccountUnlockViewModel
-@Inject
 constructor(
-    @ApplicationContext private val context: Context,
+    private val context: Context,
     private val database: ServerDatabaseDao,
     private val accountSecurityManager: AccountSecurityManager,
     private val userAccountRepository: UserAccountRepository,
