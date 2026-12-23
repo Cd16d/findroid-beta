@@ -188,6 +188,13 @@ fun Uri?.toCarouselBackdropUri(context: Context, quality: Int = 80): Uri? {
  * Pre-populates Coil's disk cache (with memory cache disabled) for the buffered next-session
  * carousel [items] using the exact same optimized URIs rendered by the carousel UI.
  */
+/** Android [CarouselImagePrefetcher] backed by Coil's disk cache. */
+class AndroidCarouselImagePrefetcher(private val context: Context) : CarouselImagePrefetcher {
+    override suspend fun prefetch(items: List<FindroidItem>, includeLogos: Boolean) {
+        prefetchCarouselImages(context = context, items = items, includeLogos = includeLogos)
+    }
+}
+
 suspend fun prefetchCarouselImages(
     context: Context,
     items: List<FindroidItem>,

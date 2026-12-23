@@ -94,12 +94,30 @@ fun UserAvatar(
             else -> true
         }
 
-    val cachedBitmap =
+    val localFile =
         remember(imageUrl) {
-            if (imageUrl is File && imageUrl.exists() && imageUrl.length() > 0L) {
-                UserAvatarBitmapCache.get(imageUrl.absolutePath)
-                    ?: BitmapFactory.decodeFile(imageUrl.absolutePath)?.also {
-                        UserAvatarBitmapCache.put(imageUrl.absolutePath, it)
+            when (imageUrl) {
+                is File -> imageUrl
+                is String ->
+                    if (
+                        imageUrl.isNotBlank() &&
+                            !imageUrl.startsWith("http://", ignoreCase = true) &&
+                            !imageUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        File(imageUrl)
+                    } else {
+                        null
+                    }
+                else -> null
+            }
+        }
+
+    val cachedBitmap =
+        remember(localFile) {
+            if (localFile != null && localFile.exists() && localFile.length() > 0L) {
+                UserAvatarBitmapCache.get(localFile.absolutePath)
+                    ?: BitmapFactory.decodeFile(localFile.absolutePath)?.also {
+                        UserAvatarBitmapCache.put(localFile.absolutePath, it)
                     }
             } else {
                 null
@@ -157,10 +175,10 @@ fun UserAvatar(
                 if (hasValidImage && !isImageError) {
                     val context = LocalContext.current
                     val model =
-                        remember(imageUrl, context) {
-                            if (imageUrl is File) {
+                        remember(imageUrl, localFile, context) {
+                            if (localFile != null) {
                                 ImageRequest.Builder(context)
-                                    .data(imageUrl)
+                                    .data(localFile)
                                     .crossfade(false)
                                     .build()
                             } else {

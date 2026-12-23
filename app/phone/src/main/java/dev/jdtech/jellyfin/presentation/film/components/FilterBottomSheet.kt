@@ -54,6 +54,8 @@ import dev.jdtech.jellyfin.film.presentation.search.VideoQuality
 import dev.jdtech.jellyfin.models.FindroidItemFilter
 import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidSeriesStatus
+import dev.jdtech.jellyfin.models.UiText
+import dev.jdtech.jellyfin.models.asString
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
@@ -580,7 +582,11 @@ private val CategoryUiConfigs: Map<FilterCategory, CategoryUiConfig> =
                     state.availableFeatures.map { feature ->
                         FilterOptionItem(
                             id = feature.name,
-                            title = stringResource(feature.labelRes),
+                            title =
+                                UiText.StringKey(feature.labelKey)
+                                    .asString(
+                                        androidx.compose.ui.platform.LocalContext.current.resources,
+                                    ),
                             isSelected = state.selectedFeatures.contains(feature),
                         )
                     }

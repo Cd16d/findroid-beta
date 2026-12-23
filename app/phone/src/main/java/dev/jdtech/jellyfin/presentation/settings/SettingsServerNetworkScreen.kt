@@ -79,6 +79,7 @@ import dev.jdtech.jellyfin.core.presentation.dummy.dummyServerAddress
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.EmeraldGreen
 import dev.jdtech.jellyfin.models.ServerAddress
+import dev.jdtech.jellyfin.models.asString
 import dev.jdtech.jellyfin.network.EndpointCheckStatus
 import dev.jdtech.jellyfin.presentation.settings.components.SettingsActionPill
 import dev.jdtech.jellyfin.presentation.settings.components.SettingsPillAction
