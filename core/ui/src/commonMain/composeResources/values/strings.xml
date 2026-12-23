@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unknown_error">Unknown error</string>
+    <string name="download_preset_original">Original</string>
+    <string name="download_preset_1080p_high">1080p High Quality</string>
+    <string name="download_preset_1080p_balanced">1080p Balanced</string>
+    <string name="download_preset_720p_mobile">720p Data Saver</string>
+    <string name="download_preset_480p_data_saver">480p Maximum Saver</string>
+    <string name="download_preset_source_size">Source size</string>
+    <string name="download_preset_source_bitrate">Source bitrate</string>
+    <string name="download_preset_original_audio">Original audio</string>
+    <string name="movies_label">Movies</string>
+    <string name="shows_label">TV Shows</string>
+    <string name="episodes_label">Episodes</string>
+    <string name="season_range_single">Season %1$d</string>
+    <string name="season_range_pair">Seasons %1$d &amp; %2$d</string>
+    <string name="season_range_multiple">Seasons %1$s</string>
+    <string name="specials">Specials</string>
+    <string name="title_download">Downloads</string>
+    <string name="continue_watching">Continue Watching</string>
+    <string name="next_up">Next Up</string>
+    <string name="feature_has_subtitles">Has Subtitles</string>
+    <string name="feature_has_trailer">Has Trailer</string>
+    <string name="feature_has_special_features">Has Special Features</string>
+    <string name="feature_has_theme_song">Has Theme Song</string>
+    <string name="feature_has_theme_video">Has Theme Video</string>
+    <string name="add_server_error_empty_address">Empty server address</string>
+    <string name="add_server_error_no_id">Server has no id, something seems to be wrong with the server</string>
+    <string name="add_server_error_not_found">Server not found</string>
+    <string name="add_server_error_not_jellyfin">Not a Jellyfin server: %1$s</string>
+    <string name="add_server_error_outdated">Server version outdated: %1$s. Please update your server</string>
+    <string name="add_server_error_slow">Server is too slow to respond: %1$s</string>
+    <string name="add_server_error_version">Unsupported server version: %1$s. Please update your server</string>
+    <string name="cannot_delete_last_address">At least one server address must remain configured.</string>
+    <string name="login_error_wrong_username_password">Wrong username or password</string>
+</resources>

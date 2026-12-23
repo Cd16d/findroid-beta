@@ -1,45 +1,83 @@
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose.compiler)
 }
 
-java { toolchain { languageVersion = Versions.JAVA } }
-
-android {
-    namespace = "dev.jdtech.jellyfin.core.ui"
-    compileSdk = Versions.COMPILE_SDK
-    compileSdkMinor = Versions.COMPILE_SDK_MINOR
-    buildToolsVersion = Versions.BUILD_TOOLS
-
-    defaultConfig {
-        minSdk = Versions.MIN_SDK
-        missingDimensionStrategy("variant", "proprietary", "libre")
-    }
-
-    buildTypes {
-        named("release") { isMinifyEnabled = false }
-        register("beta") { initWith(getByName("release")) }
-    }
-
-    buildFeatures { compose = true }
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "dev.jdtech.jellyfin.core.ui.resources"
 }
 
-dependencies {
-    implementation(projects.core)
-    implementation(projects.data)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.core)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel)
-    implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    debugImplementation(libs.androidx.compose.ui.tooling)
-    implementation(libs.coil.compose)
-    implementation(libs.blurhash)
-    implementation(libs.jellyfin.core)
-    implementation(libs.timber)
+kotlin {
+    jvmToolchain(17)
 
-    testImplementation(libs.junit)
+    androidLibrary {
+        namespace = "dev.jdtech.jellyfin.core.ui"
+        compileSdk {
+            version = release(Versions.COMPILE_SDK) { minorApiLevel = Versions.COMPILE_SDK_MINOR }
+        }
+        minSdk = Versions.MIN_SDK
+        androidResources { enable = true }
+        withHostTest {
+            isReturnDefaultValues = true
+            isIncludeAndroidResources = true
+        }
+    }
+
+    jvm("desktop")
+
+    sourceSets {
+        commonMain.dependencies {
+            api(projects.core)
+            api(projects.data)
+            api(libs.compose.runtime)
+            api(libs.compose.foundation)
+            api(libs.compose.material3)
+            api(libs.compose.ui)
+            api(libs.compose.components.resources)
+            api(libs.compose.components.ui.tooling.preview)
+            api(libs.coil.compose)
+            implementation(libs.kotlinx.coroutines.core)
+        }
+
+        val jvmCommonMain by creating {
+            dependsOn(commonMain.get())
+            dependencies {
+                api(libs.jellyfin.core)
+            }
+        }
+
+        androidMain {
+            dependsOn(jvmCommonMain)
+            dependencies {
+                implementation(libs.androidx.appcompat)
+                implementation(libs.androidx.core)
+                implementation(libs.androidx.lifecycle.runtime.compose)
+                implementation(libs.androidx.lifecycle.viewmodel)
+                implementation(libs.androidx.compose.ui.tooling.preview)
+                implementation(libs.blurhash)
+                implementation(libs.timber)
+            }
+        }
+
+        val desktopMain by getting {
+            dependsOn(jvmCommonMain)
+        }
+
+        val jvmCommonTest by creating {
+            dependsOn(commonTest.get())
+            dependencies {
+                implementation(libs.junit)
+            }
+        }
+
+        named("androidHostTest") {
+            dependsOn(jvmCommonTest)
+        }
+        named("desktopTest") {
+            dependsOn(jvmCommonTest)
+        }
+    }
 }
