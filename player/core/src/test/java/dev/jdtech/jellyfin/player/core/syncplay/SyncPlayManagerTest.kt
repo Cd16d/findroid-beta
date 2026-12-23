@@ -1,7 +1,6 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocket
@@ -186,11 +185,8 @@ class SyncPlayManagerTest {
         testScope: kotlinx.coroutines.test.TestScope,
         autoOpenPlayer: Boolean = false,
     ): SyncPlayManager {
-        val sharedPrefs = mockk<SharedPreferences>(relaxed = true)
-        every {
-            sharedPrefs.getBoolean("pref_syncplay_auto_open_player", any())
-        } returns autoOpenPlayer
-        val prefs = AppPreferences(sharedPrefs, isTv = autoOpenPlayer)
+        val prefs = AppPreferences.inMemory(isTv = autoOpenPlayer)
+        prefs.setValue(prefs.syncPlayAutoOpenPlayer, autoOpenPlayer)
         return SyncPlayManager(
                 context = mockk<Context>(relaxed = true),
                 jellyfinApi = jellyfinApi,

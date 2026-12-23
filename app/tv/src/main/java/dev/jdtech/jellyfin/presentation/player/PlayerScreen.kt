@@ -158,6 +158,7 @@ import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import timber.log.Timber
 
@@ -250,7 +251,7 @@ fun PlayerScreen(
         }
     }
 
-    val prefs = remember(context) { AppPreferences(context) }
+    val prefs = koinInject<AppPreferences>()
     val isAmbientModeEnabled by
         remember(prefs) { prefs.observe(prefs.playerAmbientMode) }
             .collectAsStateWithLifecycle(initialValue = prefs.getValue(prefs.playerAmbientMode))

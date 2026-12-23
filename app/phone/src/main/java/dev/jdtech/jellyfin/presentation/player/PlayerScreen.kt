@@ -137,6 +137,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 private fun VideoSize.toAspectRatio(): Float =
@@ -250,7 +251,7 @@ fun PlayerScreen(
     val uiState by viewModel.uiState.collectAsState()
     val syncPlayState by viewModel.syncPlayState.collectAsState()
     val context = LocalContext.current
-    val prefs = appPreferences ?: remember(context) { AppPreferences(context) }
+    val prefs = appPreferences ?: koinInject()
     val defaultResizeModePref by
         remember(prefs) { prefs.observe(prefs.playerDefaultResizeMode) }
             .collectAsState(initial = prefs.getValue(prefs.playerDefaultResizeMode))

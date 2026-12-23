@@ -1,7 +1,6 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
@@ -205,19 +204,15 @@ constructor(
             appPreferences.syncPlayExtraTimeOffsetMs.backendName,
         )
 
-    // Keep a strong reference because SharedPreferences holds listeners in a WeakHashMap.
-    private val preferenceChangeListener =
-        SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-            if (changedKey != null && changedKey in timingPreferenceKeys) {
-                refreshTimingConfig()
-            }
-        }
-
     init {
         refreshTimingConfig()
-        appPreferences.sharedPreferences.registerOnSharedPreferenceChangeListener(
-            preferenceChangeListener,
-        )
+        appScope.launch {
+            appPreferences.changedKeys.collect { changedKey ->
+                if (changedKey in timingPreferenceKeys) {
+                    refreshTimingConfig()
+                }
+            }
+        }
         jellyfinApi.addBeforeSessionSwitchHook { onBeforeUserOrServerSwitch() }
 
         appScope.launch {

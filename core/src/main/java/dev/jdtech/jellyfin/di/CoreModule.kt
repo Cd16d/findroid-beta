@@ -1,8 +1,8 @@
 package dev.jdtech.jellyfin.di
 
-import android.content.Context
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.work.WorkManager
@@ -55,10 +55,7 @@ val coreModule = module {
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
-    single<SharedPreferences> {
-        val context = androidContext()
-        context.getSharedPreferences(context.packageName + "_preferences", Context.MODE_PRIVATE)
-    }
+    single<DataStore<Preferences>> { AppPreferences.createAndroidDataStore(androidContext()) }
 
     single {
         val context = androidContext()
@@ -66,7 +63,11 @@ val coreModule = module {
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
         }
             .getOrDefault(false)
-        AppPreferences(get(), isTv = isTv)
+        AppPreferences(
+            dataStore = get(),
+            isTv = isTv,
+            scope = get(ApplicationScopeQualifier),
+        )
     }
 
     single { WorkManager.getInstance(androidApplication()) }

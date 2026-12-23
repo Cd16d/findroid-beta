@@ -1,9 +1,19 @@
 package dev.jdtech.jellyfin.settings.domain
 
 import android.content.Context
-import android.content.SharedPreferences
-import android.content.pm.PackageManager
-import androidx.core.content.edit
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.SharedPreferencesMigration
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dev.jdtech.jellyfin.settings.domain.Constants.MediaSegmentType
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerBackend
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMediaSegmentsAutoSkip
@@ -14,33 +24,126 @@ import dev.jdtech.jellyfin.settings.domain.Constants.PlayerOrientation
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.settings.domain.Constants.Theme
 import dev.jdtech.jellyfin.settings.domain.models.Preference
-import kotlinx.coroutines.channels.awaitClose
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okio.Path.Companion.toOkioPath
 import timber.log.Timber
 
 /**
- * Manages application preferences using [SharedPreferences]. Provides typed preference objects and
- * reactive state observation.
+ * Manages application preferences using Multiplatform [DataStore]. Keeps a hot in-memory
+ * [Preferences] snapshot so synchronous [getValue] callers remain fast while [observe] and
+ * persistence stay fully reactive.
  */
 class AppPreferences(
-    val sharedPreferences: SharedPreferences,
+    private val dataStore: DataStore<Preferences>,
     isTv: Boolean = false,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    constructor(
-        context: Context,
-    ) : this(
-        sharedPreferences =
-            context.getSharedPreferences(
-                context.packageName + "_preferences",
-                Context.MODE_PRIVATE,
-            ),
-        isTv =
-            runCatching {
-                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    @PublishedApi internal val snapshot = MutableStateFlow<Preferences>(emptyPreferences())
+    @PublishedApi internal val _changedKeys = MutableSharedFlow<String>(extraBufferCapacity = 64)
+    val changedKeys: SharedFlow<String> = _changedKeys.asSharedFlow()
+
+    @Volatile private var initialized = false
+
+    init {
+        scope.launch {
+            dataStore.data.collect { prefs ->
+                snapshot.value = prefs
+                initialized = true
+            }
+        }
+    }
+
+    suspend fun awaitInitialized() {
+        if (!initialized) {
+            snapshot.value = dataStore.data.first()
+            initialized = true
+        }
+    }
+
+    @PublishedApi
+    internal fun currentSnapshot(): Preferences {
+        if (!initialized) {
+            runBlocking {
+                val loaded = dataStore.data.first()
+                snapshot.value = loaded
+                initialized = true
+            }
+        }
+        return snapshot.value
+    }
+
+    @PublishedApi
+    internal fun persistEdit(keyName: String, transform: (MutablePreferences) -> Unit) {
+        snapshot.value = snapshot.value.toMutablePreferences().apply(transform)
+        _changedKeys.tryEmit(keyName)
+        scope.launch {
+            try {
+                dataStore.edit { mutable -> transform(mutable) }
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to persist preference $keyName")
+            }
+        }
+    }
+
+    companion object {
+        const val DATASTORE_FILE_NAME = "findroid.preferences_pb"
+
+        @Volatile private var androidDataStoreInstance: DataStore<Preferences>? = null
+
+        fun createAndroidDataStore(context: Context): DataStore<Preferences> {
+            val appContext = context.applicationContext
+            return androidDataStoreInstance
+                ?: synchronized(this) {
+                    androidDataStoreInstance
+                        ?: PreferenceDataStoreFactory.createWithPath(
+                                migrations =
+                                    listOf(
+                                        SharedPreferencesMigration(
+                                            appContext,
+                                            appContext.packageName + "_preferences",
+                                        ),
+                                    ),
+                                produceFile = {
+                                    File(appContext.filesDir, "datastore/$DATASTORE_FILE_NAME")
+                                        .apply { parentFile?.mkdirs() }
+                                        .toOkioPath()
+                                },
+                            )
+                            .also { androidDataStoreInstance = it }
                 }
-                .getOrDefault(false),
-    )
+        }
+
+        /** Lightweight in-memory instance for unit tests and Compose previews. */
+        fun inMemory(isTv: Boolean = false): AppPreferences {
+            val store =
+                object : DataStore<Preferences> {
+                    private val state = MutableStateFlow<Preferences>(emptyPreferences())
+                    override val data: Flow<Preferences> = state
+
+                    override suspend fun updateData(
+                        transform: suspend (t: Preferences) -> Preferences,
+                    ): Preferences {
+                        val updated = transform(state.value)
+                        state.value = updated
+                        return updated
+                    }
+                }
+            return AppPreferences(dataStore = store, isTv = isTv).also { it.initialized = true }
+        }
+    }
 
     // Server
     val currentServer = Preference<String?>("pref_current_server", null)
@@ -347,62 +450,66 @@ class AppPreferences(
     fun getPlayerMediaSegmentsAutoSkipMode(): PlayerMediaSegmentsAutoSkip =
         PlayerMediaSegmentsAutoSkip.fromValue(getValue(playerMediaSegmentsAutoSkipMode))
 
-    inline fun <reified T> getValue(preference: Preference<T>): T {
+    @PublishedApi
+    internal fun <T> readFromPreferences(prefs: Preferences, preference: Preference<T>): T {
         return try {
             @Suppress("UNCHECKED_CAST")
             when (preference.defaultValue) {
                 is Boolean ->
-                    sharedPreferences.getBoolean(preference.backendName, preference.defaultValue)
+                    (prefs[booleanPreferencesKey(preference.backendName)]
+                        ?: preference.defaultValue)
                         as T
                 is Int ->
-                    sharedPreferences.getInt(preference.backendName, preference.defaultValue) as T
+                    (prefs[intPreferencesKey(preference.backendName)] ?: preference.defaultValue)
+                        as T
                 is Long ->
-                    sharedPreferences.getLong(preference.backendName, preference.defaultValue) as T
+                    (prefs[longPreferencesKey(preference.backendName)] ?: preference.defaultValue)
+                        as T
                 is Float ->
-                    sharedPreferences.getFloat(preference.backendName, preference.defaultValue) as T
+                    (prefs[floatPreferencesKey(preference.backendName)] ?: preference.defaultValue)
+                        as T
                 is String? ->
-                    sharedPreferences.getString(preference.backendName, preference.defaultValue)
+                    (prefs[stringPreferencesKey(preference.backendName)] ?: preference.defaultValue)
                         as T
                 is Set<*> ->
-                    sharedPreferences.getStringSet(
-                        preference.backendName,
-                        preference.defaultValue as Set<String>,
-                    ) as T
+                    (prefs[stringSetPreferencesKey(preference.backendName)]
+                        ?: preference.defaultValue as Set<String>)
+                        as T
                 else -> preference.defaultValue
             }
         } catch (_: Exception) {
             Timber.w(
                 "Failed to load ${preference.backendName} preference. Resetting to default value...",
             )
-            setValue(preference, preference.defaultValue)
             preference.defaultValue
         }
     }
 
-    /** Emits the current value of [preference] and then emits a new value every time it changes. */
-    inline fun <reified T> observe(preference: Preference<T>): Flow<T> = callbackFlow {
-        trySend(getValue(preference))
-
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-            if (changedKey == preference.backendName) {
-                trySend(getValue(preference))
-            }
-        }
-        sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
-        awaitClose { sharedPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    inline fun <reified T> getValue(preference: Preference<T>): T {
+        return readFromPreferences(currentSnapshot(), preference)
     }
 
+    /** Emits the current value of [preference] and then emits a new value every time it changes. */
+    inline fun <reified T> observe(preference: Preference<T>): Flow<T> =
+        snapshot.map { prefs -> readFromPreferences(prefs, preference) }.distinctUntilChanged()
+
     inline fun <reified T> setValue(preference: Preference<T>, value: T) {
-        sharedPreferences.edit {
+        persistEdit(preference.backendName) { prefs ->
             @Suppress("UNCHECKED_CAST")
             when (preference.defaultValue) {
-                is Boolean -> putBoolean(preference.backendName, value as Boolean)
-                is Int -> putInt(preference.backendName, value as Int)
-                is Long -> putLong(preference.backendName, value as Long)
-                is Float -> putFloat(preference.backendName, value as Float)
-                is String? -> putString(preference.backendName, value as String?)
-                is Set<*> -> putStringSet(preference.backendName, value as Set<String>)
-                else -> throw Exception()
+                is Boolean ->
+                    prefs[booleanPreferencesKey(preference.backendName)] = value as Boolean
+                is Int -> prefs[intPreferencesKey(preference.backendName)] = value as Int
+                is Long -> prefs[longPreferencesKey(preference.backendName)] = value as Long
+                is Float -> prefs[floatPreferencesKey(preference.backendName)] = value as Float
+                is String? -> {
+                    val key = stringPreferencesKey(preference.backendName)
+                    val strVal = value as String?
+                    if (strVal == null) prefs.remove(key) else prefs[key] = strVal
+                }
+                is Set<*> ->
+                    prefs[stringSetPreferencesKey(preference.backendName)] = value as Set<String>
+                else -> throw IllegalArgumentException("Unsupported preference type")
             }
         }
     }
