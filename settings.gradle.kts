@@ -4,6 +4,7 @@ rootProject.name = "findroid"
 
 include(":app:phone")
 include(":app:tv")
+include(":app:desktop")
 include(":core")
 include(":core:ui")
 include(":data")

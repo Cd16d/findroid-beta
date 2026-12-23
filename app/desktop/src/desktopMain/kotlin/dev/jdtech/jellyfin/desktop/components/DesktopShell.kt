@@ -1,0 +1,647 @@
+package dev.jdtech.jellyfin.desktop.components
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowScope
+import androidx.compose.ui.zIndex
+import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
+import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
+import dev.jdtech.jellyfin.desktop.DesktopRoute
+import dev.jdtech.jellyfin.desktop.resources.Res
+import dev.jdtech.jellyfin.desktop.resources.account_menu_open
+import dev.jdtech.jellyfin.desktop.resources.app_name
+import dev.jdtech.jellyfin.desktop.resources.ic_arrow_left
+import dev.jdtech.jellyfin.desktop.resources.ic_arrow_right
+import dev.jdtech.jellyfin.desktop.resources.ic_cast
+import dev.jdtech.jellyfin.desktop.resources.ic_chevron_left
+import dev.jdtech.jellyfin.desktop.resources.ic_chevron_right
+import dev.jdtech.jellyfin.desktop.resources.ic_download
+import dev.jdtech.jellyfin.desktop.resources.ic_heart
+import dev.jdtech.jellyfin.desktop.resources.ic_home
+import dev.jdtech.jellyfin.desktop.resources.ic_library
+import dev.jdtech.jellyfin.desktop.resources.ic_minus
+import dev.jdtech.jellyfin.desktop.resources.ic_monitor
+import dev.jdtech.jellyfin.desktop.resources.ic_rotate
+import dev.jdtech.jellyfin.desktop.resources.ic_search
+import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
+import dev.jdtech.jellyfin.desktop.resources.ic_x
+import dev.jdtech.jellyfin.desktop.resources.nav_back
+import dev.jdtech.jellyfin.desktop.resources.nav_downloads
+import dev.jdtech.jellyfin.desktop.resources.nav_favorites
+import dev.jdtech.jellyfin.desktop.resources.nav_forward
+import dev.jdtech.jellyfin.desktop.resources.nav_home
+import dev.jdtech.jellyfin.desktop.resources.nav_library
+import dev.jdtech.jellyfin.desktop.resources.nav_refresh
+import dev.jdtech.jellyfin.desktop.resources.nav_syncplay
+import dev.jdtech.jellyfin.desktop.resources.remote_devices
+import dev.jdtech.jellyfin.desktop.resources.search_history_hint
+import dev.jdtech.jellyfin.desktop.resources.search_placeholder
+import dev.jdtech.jellyfin.desktop.resources.search_remove_history
+import dev.jdtech.jellyfin.desktop.resources.search_shortcut_hint
+import dev.jdtech.jellyfin.desktop.resources.sidebar_collapse
+import dev.jdtech.jellyfin.desktop.resources.sidebar_expand
+import dev.jdtech.jellyfin.desktop.resources.window_close
+import dev.jdtech.jellyfin.desktop.resources.window_maximize
+import dev.jdtech.jellyfin.desktop.resources.window_minimize
+import dev.jdtech.jellyfin.desktop.resources.window_restore
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.ui.tooling.preview.Preview
+
+private enum class SidebarItem(
+    val route: DesktopRoute,
+    val labelRes: StringResource,
+    val iconRes: DrawableResource,
+) {
+    HOME(DesktopRoute.Home, Res.string.nav_home, Res.drawable.ic_home),
+    LIBRARIES(DesktopRoute.Libraries, Res.string.nav_library, Res.drawable.ic_library),
+    FAVORITES(DesktopRoute.Favorites, Res.string.nav_favorites, Res.drawable.ic_heart),
+    DOWNLOADS(DesktopRoute.Downloads, Res.string.nav_downloads, Res.drawable.ic_download),
+    SYNCPLAY(DesktopRoute.SyncPlay, Res.string.nav_syncplay, Res.drawable.ic_syncplay),
+}
+
+/**
+ * Outer desktop window frame implementing the inspected mockup layout and all user constraints:
+ * - Integrated borderless header row with draggable area, nav arrows, centered `Ctrl+K` search pill
+ *   with history popover, remote device button, and matching window controls (`—`, `□`, `×`).
+ * - Collapsible left navigation rail with bottom-left profile avatar.
+ * - Rounded inset content card reaching the bottom edge (NO persistent bottom player bar).
+ */
+@Composable
+fun DesktopShell(
+    windowScope: WindowScope?,
+    currentRoute: DesktopRoute,
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    isMaximized: Boolean,
+    isSidebarExpanded: Boolean,
+    isRemoteConnected: Boolean,
+    userName: String,
+    userImageUrl: Any?,
+    searchQuery: String,
+    searchHistory: List<String>,
+    isSearchPopoverOpen: Boolean,
+    searchFocusRequester: FocusRequester,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onRefresh: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchPopoverOpenChange: (Boolean) -> Unit,
+    onSubmitSearch: (String) -> Unit,
+    onRemoveSearchHistory: (String) -> Unit,
+    onOpenRemoteDevices: () -> Unit,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onCloseWindow: () -> Unit,
+    onToggleSidebar: () -> Unit,
+    onNavigate: (DesktopRoute) -> Unit,
+    onAvatarClick: () -> Unit,
+    sidePanel: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val railWidth by animateDpAsState(targetValue = if (isSidebarExpanded) 220.dp else 72.dp)
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Integrated draggable header row
+            val headerContent: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    // Left navigation arrows + refresh
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            enabled = canGoBack,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_arrow_left),
+                                contentDescription = stringResource(Res.string.nav_back),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onForward,
+                            enabled = canGoForward,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_arrow_right),
+                                contentDescription = stringResource(Res.string.nav_forward),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_rotate),
+                                contentDescription = stringResource(Res.string.nav_refresh),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    // Centered search pill spacer (actual interactive pill floats in zIndex
+                    // overlay)
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    // Right remote device button + integrated window controls on same row
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = onOpenRemoteDevices,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_cast),
+                                contentDescription = stringResource(Res.string.remote_devices),
+                                tint =
+                                    if (isRemoteConnected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(onClick = onMinimize, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_minus),
+                                contentDescription = stringResource(Res.string.window_minimize),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        IconButton(onClick = onToggleMaximize, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_monitor),
+                                contentDescription =
+                                    stringResource(
+                                        if (isMaximized) Res.string.window_restore
+                                        else Res.string.window_maximize,
+                                    ),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        IconButton(onClick = onCloseWindow, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_x),
+                                contentDescription = stringResource(Res.string.window_close),
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (windowScope != null) {
+                windowScope.WindowDraggableArea(modifier = Modifier.fillMaxWidth()) {
+                    headerContent()
+                }
+            } else {
+                headerContent()
+            }
+
+            // Main body: collapsible sidebar + rounded inset content card (+ optional remote
+            // sidepanel)
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // Collapsible sidebar rail with bottom-left profile avatar
+                Column(
+                    modifier =
+                        Modifier.width(railWidth)
+                            .fillMaxHeight()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(
+                            onClick = onToggleSidebar,
+                            modifier = Modifier.size(40.dp).padding(start = 2.dp),
+                        ) {
+                            Icon(
+                                painter =
+                                    painterResource(
+                                        if (isSidebarExpanded) Res.drawable.ic_chevron_left
+                                        else Res.drawable.ic_chevron_right,
+                                    ),
+                                contentDescription =
+                                    stringResource(
+                                        if (isSidebarExpanded) Res.string.sidebar_collapse
+                                        else Res.string.sidebar_expand,
+                                    ),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        SidebarItem.entries.forEach { item ->
+                            val isSelected =
+                                when (item) {
+                                    SidebarItem.HOME -> currentRoute is DesktopRoute.Home
+                                    SidebarItem.LIBRARIES ->
+                                        currentRoute is DesktopRoute.Libraries ||
+                                            currentRoute is DesktopRoute.Library ||
+                                            currentRoute is DesktopRoute.Collection
+                                    SidebarItem.FAVORITES -> currentRoute is DesktopRoute.Favorites
+                                    SidebarItem.DOWNLOADS -> currentRoute is DesktopRoute.Downloads
+                                    SidebarItem.SYNCPLAY -> currentRoute is DesktopRoute.SyncPlay
+                                }
+                            Surface(
+                                onClick = { onNavigate(item.route) },
+                                shape = CircleShape,
+                                color =
+                                    if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                                    else Color.Transparent,
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                            ) {
+                                Row(
+                                    modifier =
+                                        Modifier.fillMaxSize()
+                                            .padding(
+                                                horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
+                                            ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement =
+                                        if (isSidebarExpanded) Arrangement.Start
+                                        else Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(item.iconRes),
+                                        contentDescription = stringResource(item.labelRes),
+                                        tint =
+                                            if (isSelected)
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    if (isSidebarExpanded) {
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = stringResource(item.labelRes),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight =
+                                                if (isSelected) FontWeight.SemiBold
+                                                else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom-left profile avatar anchored inside sidebar rail
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(bottom = 10.dp, start = 4.dp, end = 4.dp)
+                                .clickable(onClick = onAvatarClick),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement =
+                            if (isSidebarExpanded) Arrangement.Start else Arrangement.Center,
+                    ) {
+                        UserAvatar(
+                            name = userName,
+                            imageUrl = userImageUrl,
+                            size = 36.dp,
+                            contentDescription = stringResource(Res.string.account_menu_open),
+                            onClick = onAvatarClick,
+                        )
+                        if (isSidebarExpanded && userName.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = userName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // Rounded inset main content card reaching the bottom edge (no bottom player bar)
+                Surface(
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier =
+                        Modifier.weight(1f)
+                            .fillMaxHeight()
+                            .padding(end = if (sidePanel != null) 8.dp else 12.dp),
+                ) {
+                    content()
+                }
+
+                // Optional expandable remote-only sidepanel (400.dp)
+                if (sidePanel != null) {
+                    sidePanel()
+                }
+            }
+        }
+
+        // Centered search pill + elevated history popover overlay
+        CenteredSearchPill(
+            query = searchQuery,
+            history = searchHistory,
+            isPopoverOpen = isSearchPopoverOpen,
+            focusRequester = searchFocusRequester,
+            onQueryChange = onSearchQueryChange,
+            onPopoverOpenChange = onSearchPopoverOpenChange,
+            onSubmit = onSubmitSearch,
+            onRemoveHistory = onRemoveSearchHistory,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 7.dp).zIndex(50f),
+        )
+    }
+}
+
+@Composable
+private fun CenteredSearchPill(
+    query: String,
+    history: List<String>,
+    isPopoverOpen: Boolean,
+    focusRequester: FocusRequester,
+    onQueryChange: (String) -> Unit,
+    onPopoverOpenChange: (Boolean) -> Unit,
+    onSubmit: (String) -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var selectedHistoryIndex by remember(history.size, isPopoverOpen) { mutableIntStateOf(-1) }
+    val matchingHistory =
+        remember(query, history) {
+            if (query.isBlank()) history
+            else history.filter { it.contains(query, ignoreCase = true) }
+        }
+
+    Column(modifier = modifier.widthIn(min = 280.dp, max = 420.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            tonalElevation = if (isPopoverOpen) 4.dp else 0.dp,
+            modifier = Modifier.fillMaxWidth().height(38.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_search),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(Res.string.search_placeholder),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = {
+                            onQueryChange(it)
+                            onPopoverOpenChange(true)
+                        },
+                        singleLine = true,
+                        textStyle =
+                            MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .focusable()
+                                .onFocusChanged { fs ->
+                                    if (fs.isFocused) onPopoverOpenChange(true)
+                                }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown)
+                                        return@onPreviewKeyEvent false
+                                    when (event.key) {
+                                        Key.DirectionDown -> {
+                                            if (matchingHistory.isNotEmpty()) {
+                                                selectedHistoryIndex =
+                                                    (selectedHistoryIndex + 1).coerceAtMost(
+                                                        matchingHistory.lastIndex,
+                                                    )
+                                                onPopoverOpenChange(true)
+                                                true
+                                            } else false
+                                        }
+                                        Key.DirectionUp -> {
+                                            if (matchingHistory.isNotEmpty()) {
+                                                selectedHistoryIndex =
+                                                    (selectedHistoryIndex - 1).coerceAtLeast(-1)
+                                                true
+                                            } else false
+                                        }
+                                        Key.Enter,
+                                        Key.NumPadEnter -> {
+                                            val chosen =
+                                                matchingHistory.getOrNull(selectedHistoryIndex)
+                                                    ?: query
+                                            onSubmit(chosen)
+                                            true
+                                        }
+                                        Key.Delete -> {
+                                            val target =
+                                                matchingHistory.getOrNull(selectedHistoryIndex)
+                                            if (target != null && isPopoverOpen) {
+                                                onRemoveHistory(target)
+                                                true
+                                            } else false
+                                        }
+                                        Key.Escape -> {
+                                            onPopoverOpenChange(false)
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                },
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.size(22.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_x),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(Res.string.search_shortcut_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (isPopoverOpen && matchingHistory.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 10.dp,
+                tonalElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    Text(
+                        text = stringResource(Res.string.search_history_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    )
+                    matchingHistory.forEachIndexed { idx, entry ->
+                        val highlighted = idx == selectedHistoryIndex
+                        Row(
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .background(
+                                        if (highlighted)
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        else Color.Transparent,
+                                    )
+                                    .clickable { onSubmit(entry) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = entry,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { onRemoveHistory(entry) },
+                                modifier = Modifier.size(24.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_x),
+                                    contentDescription =
+                                        stringResource(Res.string.search_remove_history),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopShellPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        DesktopShell(
+            windowScope = null,
+            currentRoute = DesktopRoute.Home,
+            canGoBack = true,
+            canGoForward = false,
+            isMaximized = false,
+            isSidebarExpanded = true,
+            isRemoteConnected = false,
+            userName = "David",
+            userImageUrl = null,
+            searchQuery = "",
+            searchHistory = listOf("Inception", "Severance"),
+            isSearchPopoverOpen = false,
+            searchFocusRequester = remember { FocusRequester() },
+            onBack = {},
+            onForward = {},
+            onRefresh = {},
+            onSearchQueryChange = {},
+            onSearchPopoverOpenChange = {},
+            onSubmitSearch = {},
+            onRemoveSearchHistory = {},
+            onOpenRemoteDevices = {},
+            onMinimize = {},
+            onToggleMaximize = {},
+            onCloseWindow = {},
+            onToggleSidebar = {},
+            onNavigate = {},
+            onAvatarClick = {},
+        ) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+                Text(
+                    stringResource(Res.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+        }
+    }
+}

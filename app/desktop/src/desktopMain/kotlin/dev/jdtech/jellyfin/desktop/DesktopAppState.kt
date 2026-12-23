@@ -1,0 +1,150 @@
+package dev.jdtech.jellyfin.desktop
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import dev.jdtech.jellyfin.models.CollectionType
+import dev.jdtech.jellyfin.models.FindroidEpisode
+import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
+import kotlin.uuid.Uuid
+
+/** All navigation destinations inside `:app:desktop`. */
+sealed interface DesktopRoute {
+    data object Home : DesktopRoute
+
+    data object Libraries : DesktopRoute
+
+    data class Library(
+        val parentId: Uuid,
+        val name: String,
+        val collectionType: CollectionType = CollectionType.Movies,
+    ) : DesktopRoute
+
+    data class Collection(val parentId: Uuid, val name: String) : DesktopRoute
+
+    data object Favorites : DesktopRoute
+
+    data object Downloads : DesktopRoute
+
+    data object SyncPlay : DesktopRoute
+
+    data class Search(val query: String) : DesktopRoute
+
+    data class Movie(val itemId: Uuid) : DesktopRoute
+
+    data class Show(val itemId: Uuid) : DesktopRoute
+
+    data class Season(val seriesId: Uuid, val seasonId: Uuid, val title: String = "") : DesktopRoute
+
+    data class Episode(val itemId: Uuid) : DesktopRoute
+
+    data class Person(val personId: Uuid) : DesktopRoute
+
+    data class Player(val request: MediaPlaybackRequest) : DesktopRoute
+
+    // Setup routes
+    data object SetupServers : DesktopRoute
+
+    data object SetupAddServer : DesktopRoute
+
+    data class SetupServerAddresses(val serverId: String) : DesktopRoute
+
+    data object SetupUsers : DesktopRoute
+
+    data object SetupLogin : DesktopRoute
+}
+
+/** Browser-style navigation + shell overlay state for `:app:desktop`. */
+@Stable
+class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
+    private val backStack = mutableStateListOf(initialRoute)
+    private val forwardStack = mutableStateListOf<DesktopRoute>()
+
+    val currentRoute: DesktopRoute
+        get() = backStack.lastOrNull() ?: DesktopRoute.Home
+
+    val canGoBack: Boolean
+        get() = backStack.size > 1
+
+    val canGoForward: Boolean
+        get() = forwardStack.isNotEmpty()
+
+    var isSidebarExpanded by mutableStateOf(true)
+    var isAccountMenuOpen by mutableStateOf(false)
+    var isSettingsOpen by mutableStateOf(false)
+    var isRemotePickerOpen by mutableStateOf(false)
+    var isSearchPopoverOpen by mutableStateOf(false)
+    var searchQuery by mutableStateOf("")
+    val searchHistory = mutableStateListOf<String>()
+    var refreshTrigger by mutableStateOf(0)
+
+    fun navigate(route: DesktopRoute, clearHistory: Boolean = false) {
+        if (clearHistory) {
+            backStack.clear()
+            forwardStack.clear()
+            backStack.add(route)
+            return
+        }
+        if (currentRoute == route) return
+        backStack.add(route)
+        forwardStack.clear()
+    }
+
+    fun goBack() {
+        if (backStack.size > 1) {
+            forwardStack.add(backStack.removeAt(backStack.lastIndex))
+        }
+    }
+
+    fun goForward() {
+        if (forwardStack.isNotEmpty()) {
+            backStack.add(forwardStack.removeAt(forwardStack.lastIndex))
+        }
+    }
+
+    fun refresh() {
+        refreshTrigger++
+    }
+
+    fun submitSearch(raw: String) {
+        val trimmed = raw.trim()
+        searchQuery = trimmed
+        isSearchPopoverOpen = false
+        if (trimmed.isNotEmpty()) {
+            searchHistory.remove(trimmed)
+            searchHistory.add(0, trimmed)
+            while (searchHistory.size > 12) {
+                searchHistory.removeAt(searchHistory.lastIndex)
+            }
+            navigate(DesktopRoute.Search(trimmed))
+        }
+    }
+
+    fun removeHistoryEntry(entry: String) {
+        searchHistory.remove(entry)
+    }
+
+    fun navigateToItem(item: FindroidItem) {
+        when (item) {
+            is FindroidMovie -> navigate(DesktopRoute.Movie(item.id))
+            is FindroidShow -> navigate(DesktopRoute.Show(item.id))
+            is FindroidSeason -> navigate(DesktopRoute.Season(item.seriesId, item.id, item.name))
+            is FindroidEpisode -> navigate(DesktopRoute.Episode(item.id))
+            else -> navigate(DesktopRoute.Movie(item.id))
+        }
+    }
+}
+
+@Composable
+fun rememberDesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home): DesktopAppState =
+    remember {
+        DesktopAppState(initialRoute)
+    }
