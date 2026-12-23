@@ -51,3 +51,51 @@ jobs:
             app/phone/build/outputs/apk/**/*.apk
             app/tv/build/outputs/apk/**/*.apk
           if-no-files-found: ignore
+
+  desktop-linux:
+    name: Desktop (Linux)
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Install libmpv and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv2 dpkg-dev fakeroot
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: 17
+          distribution: temurin
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: Build Linux desktop package
+        run: ./gradlew :app:desktop:compileKotlinDesktop :app:desktop:packageDeb --console=plain --warning-mode=none -q
+      - name: Upload Linux desktop deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-linux-deb
+          path: app/desktop/build/compose/binaries/main/deb/*.deb
+          if-no-files-found: ignore
+
+  desktop-windows:
+    name: Desktop (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: 17
+          distribution: temurin
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: Build Windows desktop package
+        run: .\gradlew.bat :app:desktop:prepareLibmpv :app:desktop:compileKotlinDesktop :app:desktop:packageMsi --console=plain --warning-mode=none -q
+      - name: Upload Windows desktop msi
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-msi
+          path: app/desktop/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: ignore
