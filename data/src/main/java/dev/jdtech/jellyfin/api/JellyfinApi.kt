@@ -3,6 +3,7 @@ package dev.jdtech.jellyfin.api
 import android.content.Context
 import android.os.SystemClock
 import dev.jdtech.jellyfin.settings.domain.Constants
+import io.ktor.client.HttpClient
 import java.io.IOException
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -147,6 +148,7 @@ class JellyfinApi(
                     socketTimeout = socketTimeout.toDuration(DurationUnit.MILLISECONDS),
                 ),
         )
+    val httpClient: HttpClient = KtorHttpClientFactory.create(sharedOkHttpClient)
     val webSocket: JellyfinWebSocket =
         JellyfinWebSocket(
             api = api,

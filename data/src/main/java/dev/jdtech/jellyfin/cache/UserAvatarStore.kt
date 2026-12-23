@@ -4,8 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import dev.jdtech.jellyfin.api.KtorHttpClientFactory
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -15,7 +22,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import timber.log.Timber
 
 /** Process-wide LRU cache of decoded user avatar bitmaps keyed by absolute local file path. */
@@ -45,9 +51,10 @@ private data class UserSummaryPayload(
  */
 class UserAvatarStore(
     private val context: Context,
-    private val okHttpClient: OkHttpClient,
+    okHttpClient: OkHttpClient,
     private val database: ServerDatabaseDao,
     private val appPreferences: AppPreferences,
+    private val httpClient: HttpClient = KtorHttpClientFactory.create(okHttpClient),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -117,23 +124,24 @@ class UserAvatarStore(
             val imageUrl =
                 "$cleanBaseUrl/Users/$userId/Images/Primary?tag=$serverTag&maxWidth=$px&maxHeight=$px&quality=90"
 
-            val requestBuilder = Request.Builder().url(imageUrl)
-            if (!accessToken.isNullOrBlank()) {
-                requestBuilder.header("X-Emby-Token", accessToken)
-            }
-
             try {
                 dir.mkdirs()
                 val tmpFile = File(dir, "$fileName.tmp")
-                okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Timber.w("Avatar download failed (%d) for user %s", response.code, userId)
-                        return@withContext null
+                val response =
+                    httpClient.get(imageUrl) {
+                        if (!accessToken.isNullOrBlank()) {
+                            header("X-Emby-Token", accessToken)
+                        }
                     }
-                    response.body.byteStream().use { input ->
-                        tmpFile.outputStream().use { output -> input.copyTo(output) }
-                    }
+                if (!response.status.isSuccess()) {
+                    Timber.w(
+                        "Avatar download failed (%d) for user %s",
+                        response.status.value,
+                        userId,
+                    )
+                    return@withContext null
                 }
+                tmpFile.writeBytes(response.bodyAsBytes())
                 if (tmpFile.exists() && tmpFile.length() > 0L) {
                     if (targetFile.exists()) targetFile.delete()
                     if (!tmpFile.renameTo(targetFile)) {
@@ -185,19 +193,14 @@ class UserAvatarStore(
                         hasFreshTag = true
                     } else if (!user.accessToken.isNullOrBlank()) {
                         val userUrl = "$cleanBaseUrl/Users/${user.id}"
-                        val req =
-                            Request.Builder()
-                                .url(userUrl)
-                                .header("X-Emby-Token", user.accessToken)
-                                .build()
-                        okHttpClient.newCall(req).execute().use { response ->
-                            if (response.isSuccessful) {
-                                val bodyStr = response.body.string()
-                                val payload = json.decodeFromString<UserSummaryPayload>(bodyStr)
-                                resolvedName = payload.name ?: user.name
-                                resolvedTag = payload.primaryImageTag
-                                hasFreshTag = true
-                            }
+                        val response =
+                            httpClient.get(userUrl) { header("X-Emby-Token", user.accessToken) }
+                        if (response.status.isSuccess()) {
+                            val bodyStr = response.bodyAsText()
+                            val payload = json.decodeFromString<UserSummaryPayload>(bodyStr)
+                            resolvedName = payload.name ?: user.name
+                            resolvedTag = payload.primaryImageTag
+                            hasFreshTag = true
                         }
                     }
 
