@@ -1,48 +1,83 @@
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.kotlin.compose.compiler)
     alias(libs.plugins.kotlin.parcelize)
 }
 
-java { toolchain { languageVersion = Versions.JAVA } }
+kotlin {
+    jvmToolchain(17)
 
-android {
-    namespace = "dev.jdtech.jellyfin.player.core"
-    compileSdk = Versions.COMPILE_SDK
-    compileSdkMinor = Versions.COMPILE_SDK_MINOR
-    buildToolsVersion = Versions.BUILD_TOOLS
-
-    defaultConfig {
+    androidLibrary {
+        namespace = "dev.jdtech.jellyfin.player.core"
+        compileSdk {
+            version = release(Versions.COMPILE_SDK) { minorApiLevel = Versions.COMPILE_SDK_MINOR }
+        }
         minSdk = Versions.MIN_SDK
-        missingDimensionStrategy("variant", "proprietary", "libre")
+        androidResources { enable = true }
+        withHostTest {
+            isReturnDefaultValues = true
+            isIncludeAndroidResources = true
+        }
     }
 
-    buildTypes {
-        named("release") { isMinifyEnabled = false }
-        register("beta") { initWith(getByName("release")) }
+    jvm("desktop")
+
+    sourceSets {
+        commonMain.dependencies {
+            api(projects.core)
+            api(projects.data)
+            api(projects.settings)
+            api(libs.androidx.lifecycle.viewmodel.kmp)
+            api(libs.koin.core)
+            api(libs.koin.compose.viewmodel)
+            implementation(libs.kotlinx.coroutines.core)
+        }
+
+        val jvmCommonMain by creating {
+            dependsOn(commonMain.get())
+            dependencies {
+                api(libs.jellyfin.core)
+                implementation(libs.okhttp)
+            }
+        }
+
+        androidMain {
+            dependsOn(jvmCommonMain)
+            dependencies {
+                implementation(projects.core.ui)
+                implementation(libs.androidx.media3.exoplayer)
+                implementation(libs.androidx.compose.ui)
+                implementation(libs.androidx.compose.foundation)
+                implementation(libs.androidx.compose.material3)
+                implementation(libs.androidx.lifecycle.viewmodel)
+                implementation(libs.koin.android)
+                implementation(libs.timber)
+            }
+        }
+
+        val desktopMain by getting {
+            dependsOn(jvmCommonMain)
+            dependencies {
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.slf4j.api)
+            }
+        }
+
+        val jvmCommonTest by creating {
+            dependsOn(commonTest.get())
+            dependencies {
+                implementation(libs.junit)
+                implementation(libs.mockk)
+                implementation(libs.kotlinx.coroutines.test)
+            }
+        }
+
+        named("androidHostTest") {
+            dependsOn(jvmCommonTest)
+        }
+        named("desktopTest") {
+            dependsOn(jvmCommonTest)
+        }
     }
-
-    buildFeatures { compose = true }
-
-    testOptions { unitTests.isReturnDefaultValues = true }
-}
-
-dependencies {
-    implementation(projects.core)
-    implementation(projects.core.ui)
-    implementation(projects.data)
-    implementation(projects.settings)
-    implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.timber)
-    implementation(libs.koin.android)
-    implementation(libs.koin.core)
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.lifecycle.viewmodel)
-    implementation(libs.jellyfin.core)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.mockk)
-    testImplementation(libs.kotlinx.coroutines.test)
 }

@@ -65,5 +65,13 @@ kotlin {
                 implementation(libs.slf4j.api)
             }
         }
+
+        named("desktopTest") {
+            dependencies {
+                implementation(libs.junit)
+                implementation(libs.mockk)
+                implementation(libs.kotlinx.coroutines.test)
+            }
+        }
     }
 }

@@ -174,7 +174,17 @@ val desktopCoreModule = module {
         )
     }
 
-    single<Downloader> { JvmDownloader() }
+    single<Downloader> {
+        JvmDownloader(
+            database = get(),
+            jellyfinRepository = get(),
+            jellyfinApi = get(),
+            appPreferences = get(),
+            paths = get(),
+            userAvatarStore = get(),
+            scope = get(ApplicationScopeQualifier),
+        )
+    }
 
     viewModelOf(::MainViewModel)
 }

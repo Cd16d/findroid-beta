@@ -1,16 +1,77 @@
 package dev.jdtech.jellyfin.utils
 
+import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.UiText
+import dev.jdtech.jellyfin.models.UiTextKey
+import dev.jdtech.jellyfin.models.UserDownloadDto
+import dev.jdtech.jellyfin.models.toFindroidEpisodeDto
+import dev.jdtech.jellyfin.models.toFindroidMovieDto
+import dev.jdtech.jellyfin.models.toFindroidSeasonDto
+import dev.jdtech.jellyfin.models.toFindroidSegmentsDto
+import dev.jdtech.jellyfin.models.toFindroidShowDto
+import dev.jdtech.jellyfin.models.toFindroidSourceDto
+import dev.jdtech.jellyfin.models.toFindroidUserDataDto
+import dev.jdtech.jellyfin.platform.Logger
+import dev.jdtech.jellyfin.platform.PlatformPaths
+import dev.jdtech.jellyfin.repository.JellyfinRepository
+import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.contentLength
+import io.ktor.http.isSuccess
+import io.ktor.utils.io.readAvailable
+import java.io.File
+import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Clock
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
- * Initial desktop JVM [Downloader] stub wired in Step 3.3. Full Ktor streaming download queue and
- * Room 3 persistence are completed in Phase 3 alongside `:player:desktop`.
+ * Pure JVM coroutine + Ktor streaming [Downloader] for desktop (Windows/Linux) with Room 3
+ * persistence and local file storage under [PlatformPaths.downloadsDir]. Zero `WorkManager` deps.
  */
-class JvmDownloader : Downloader {
+class JvmDownloader(
+    private val database: ServerDatabaseDao,
+    private val jellyfinRepository: JellyfinRepository,
+    private val jellyfinApi: JellyfinApi,
+    private val appPreferences: AppPreferences,
+    private val paths: PlatformPaths,
+    private val userAvatarStore: UserAvatarStore,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : Downloader {
+    private data class ActiveTask(
+        val downloadId: Long,
+        val item: FindroidItem,
+        val sourceId: String,
+        val url: String,
+        val partFile: File,
+        val finalFile: File,
+        @Volatile var status: DownloadStatus = DownloadStatus.PENDING,
+        @Volatile var bytesDownloaded: Long = 0L,
+        @Volatile var totalBytes: Long = 0L,
+        @Volatile var job: Job? = null,
+    )
+
+    private val idCounter = AtomicLong(System.currentTimeMillis())
+    private val tasks = ConcurrentHashMap<Long, ActiveTask>()
+
     override suspend fun downloadItem(
         item: FindroidItem,
         sourceId: String?,
@@ -18,26 +79,169 @@ class JvmDownloader : Downloader {
         presetId: String?,
         downloadExternalAudio: Boolean,
         audioStreamIndex: Int?,
-    ): Pair<Long, UiText?> = -1L to null
+    ): Pair<Long, UiText?> {
+        return try {
+            val sources = jellyfinRepository.getMediaSources(item.id, includePath = true)
+            val source =
+                if (sourceId != null) {
+                    sources.firstOrNull { it.id == sourceId } ?: sources.firstOrNull()
+                } else {
+                    sources.firstOrNull()
+                } ?: return -1L to UiText.StringKey(UiTextKey.UNKNOWN_ERROR)
 
-    override suspend fun cancelDownload(item: FindroidItem, downloadId: Long) = Unit
+            val streamUrl =
+                jellyfinRepository.getStreamUrl(item.id, source.id).takeIf { it.isNotBlank() }
+                    ?: return -1L to UiText.StringKey(UiTextKey.UNKNOWN_ERROR)
 
-    override suspend fun pauseDownload(downloadId: Long) = Unit
+            val downloadId = idCounter.incrementAndGet()
+            val serverId = appPreferences.getValue(appPreferences.currentServer)
+            val userId = jellyfinRepository.getUserId()
 
-    override suspend fun resumeDownload(downloadId: Long) = Unit
+            val dir = File(paths.downloadsDir.toString()).apply { mkdirs() }
+            val ext = sanitizeExtension(source.path, source.name)
+            val finalFile = File(dir, "${item.id}_${source.id}.$ext")
+            val partFile = File(dir, "${item.id}_${source.id}.$ext.download")
 
-    override suspend fun deleteItem(item: FindroidItem, source: FindroidSource, userId: Uuid?) =
-        Unit
+            persistMetadata(
+                item = item,
+                source = source,
+                serverId = serverId,
+                userId = userId,
+                downloadId = downloadId,
+                path = partFile.absolutePath,
+            )
 
-    override suspend fun getProgress(downloadId: Long?): Downloader.Progress =
-        Downloader.Progress(DownloadStatus.NONE, 0, 0L, 0L)
+            val existingBytes = if (partFile.exists()) partFile.length() else 0L
+            val task =
+                ActiveTask(
+                    downloadId = downloadId,
+                    item = item,
+                    sourceId = source.id,
+                    url = streamUrl,
+                    partFile = partFile,
+                    finalFile = finalFile,
+                    status = DownloadStatus.PENDING,
+                    bytesDownloaded = existingBytes,
+                    totalBytes = source.size,
+                )
+            tasks[downloadId] = task
+            startStreaming(task)
+            downloadId to null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Failed to start desktop download for ${item.name}", e)
+            -1L to UiText.DynamicString(e.message ?: "Download failed")
+        }
+    }
 
-    override suspend fun getProgress(downloadIds: List<Long>): Map<Long, Downloader.Progress> =
-        emptyMap()
+    override suspend fun cancelDownload(item: FindroidItem, downloadId: Long) {
+        val task = tasks.remove(downloadId)
+        task?.job?.cancel()
+        task?.partFile?.delete()
+        val source = database.getSourceByDownloadId(downloadId)
+        if (source != null) {
+            runCatching { File(source.path).delete() }
+            database.deleteMediaStreamsBySourceId(source.id)
+            database.deleteSource(source.id)
+        }
+        val userId = runCatching { jellyfinRepository.getUserId() }.getOrNull()
+        if (userId != null) {
+            database.deleteUserDownload(userId, item.id)
+        }
+    }
 
-    override suspend fun getActiveDownloads(): List<Pair<FindroidItem, Long>> = emptyList()
+    override suspend fun pauseDownload(downloadId: Long) {
+        val task = tasks[downloadId] ?: return
+        task.status = DownloadStatus.PAUSED
+        task.job?.cancel()
+        task.job = null
+    }
 
-    override suspend fun finalizeDownload(downloadId: Long): Boolean = false
+    override suspend fun resumeDownload(downloadId: Long) {
+        val task = tasks[downloadId] ?: return
+        if (task.status == DownloadStatus.RUNNING || task.status == DownloadStatus.SUCCESSFUL) {
+            return
+        }
+        task.status = DownloadStatus.PENDING
+        startStreaming(task)
+    }
+
+    override suspend fun deleteItem(item: FindroidItem, source: FindroidSource, userId: Uuid?) {
+        val targetUserId = userId ?: runCatching { jellyfinRepository.getUserId() }.getOrNull()
+        if (targetUserId != null) {
+            database.deleteUserDownload(targetUserId, item.id)
+        }
+        val remainingRefs = database.countUserDownloads(item.id)
+        if (remainingRefs > 0) return
+
+        val dbSources = database.getSources(item.id)
+        for (dto in dbSources) {
+            dto.downloadId?.let { id ->
+                tasks.remove(id)?.job?.cancel()
+            }
+            if (dto.path.isNotBlank()) {
+                runCatching { File(dto.path).delete() }
+            }
+            database.deleteMediaStreamsBySourceId(dto.id)
+            database.deleteSource(dto.id)
+        }
+        when (item) {
+            is FindroidMovie -> database.deleteMovie(item.id)
+            is FindroidEpisode -> database.deleteEpisode(item.id)
+            else -> Unit
+        }
+    }
+
+    override suspend fun getProgress(downloadId: Long?): Downloader.Progress {
+        if (downloadId == null) {
+            return Downloader.Progress(DownloadStatus.NONE, 0, 0L, 0L)
+        }
+        tasks[downloadId]?.let {
+            return it.toProgress()
+        }
+        val source = database.getSourceByDownloadId(downloadId)
+        if (source != null) {
+            val file = File(source.path)
+            if (!source.path.endsWith(".download") && file.exists()) {
+                val len = file.length()
+                return Downloader.Progress(DownloadStatus.SUCCESSFUL, 100, len, len)
+            }
+            if (file.exists()) {
+                return Downloader.Progress(DownloadStatus.PAUSED, 0, file.length(), 0L)
+            }
+        }
+        return Downloader.Progress(DownloadStatus.NONE, 0, 0L, 0L)
+    }
+
+    override suspend fun getProgress(downloadIds: List<Long>): Map<Long, Downloader.Progress> {
+        val map = LinkedHashMap<Long, Downloader.Progress>(downloadIds.size)
+        for (id in downloadIds) {
+            map[id] = getProgress(id)
+        }
+        return map
+    }
+
+    override suspend fun getActiveDownloads(): List<Pair<FindroidItem, Long>> {
+        return tasks.values
+            .filter {
+                it.status == DownloadStatus.PENDING ||
+                    it.status == DownloadStatus.RUNNING ||
+                    it.status == DownloadStatus.PAUSED
+            }
+            .map { it.item to it.downloadId }
+    }
+
+    override suspend fun finalizeDownload(downloadId: Long): Boolean {
+        val task = tasks[downloadId] ?: return false
+        if (!task.partFile.exists()) return false
+        if (task.finalFile.exists()) task.finalFile.delete()
+        val renamed = task.partFile.renameTo(task.finalFile)
+        if (!renamed) return false
+        database.setSourcePath(task.sourceId, task.finalFile.absolutePath)
+        task.status = DownloadStatus.SUCCESSFUL
+        return true
+    }
 
     override suspend fun moveItemStorage(
         item: FindroidItem,
@@ -45,5 +249,154 @@ class JvmDownloader : Downloader {
         onProgress: ((bytesTransferred: Long, totalBytes: Long) -> Unit)?,
     ): Result<Unit> = Result.success(Unit)
 
-    override fun downloadUserImage(userId: Uuid, imageTag: String?) = Unit
+    override fun downloadUserImage(userId: Uuid, imageTag: String?) {
+        val baseUrl = jellyfinApi.api.baseUrl?.takeIf { it.isNotBlank() } ?: return
+        val token = jellyfinApi.api.accessToken
+        scope.launch(ioDispatcher) {
+            userAvatarStore.ensureUserAvatarPath(
+                userId = userId,
+                baseUrl = baseUrl,
+                serverTag = imageTag,
+                accessToken = token,
+            )
+        }
+    }
+
+    private fun startStreaming(task: ActiveTask) {
+        task.job?.cancel()
+        task.job =
+            scope.launch(ioDispatcher) {
+                try {
+                    task.status = DownloadStatus.RUNNING
+                    val resumeFrom = if (task.partFile.exists()) task.partFile.length() else 0L
+                    task.bytesDownloaded = resumeFrom
+
+                    jellyfinApi.httpClient
+                        .prepareGet(task.url) {
+                            if (resumeFrom > 0L) {
+                                header("Range", "bytes=$resumeFrom-")
+                            }
+                        }
+                        .execute { response ->
+                            if (!response.status.isSuccess()) {
+                                task.status = DownloadStatus.FAILED
+                                Logger.w(
+                                    TAG,
+                                    "Download HTTP ${response.status.value} for ${task.item.name}",
+                                )
+                                return@execute
+                            }
+                            val isPartial = response.status.value == 206
+                            val contentLen = response.contentLength() ?: -1L
+                            if (contentLen > 0L) {
+                                task.totalBytes =
+                                    if (isPartial) resumeFrom + contentLen else contentLen
+                            }
+                            val channel = response.bodyAsChannel()
+                            val startOffset = if (isPartial) resumeFrom else 0L
+                            if (!isPartial && resumeFrom > 0L) {
+                                task.bytesDownloaded = 0L
+                            }
+                            RandomAccessFile(task.partFile, "rw").use { raf ->
+                                raf.seek(startOffset)
+                                val buffer = ByteArray(DEFAULT_BUFFER_BYTES)
+                                while (true) {
+                                    val read = channel.readAvailable(buffer, 0, buffer.size)
+                                    if (read < 0) break
+                                    if (read == 0) continue
+                                    raf.write(buffer, 0, read)
+                                    task.bytesDownloaded += read
+                                }
+                            }
+                        }
+
+                    if (task.status == DownloadStatus.RUNNING) {
+                        val ok = finalizeDownload(task.downloadId)
+                        if (!ok) {
+                            task.status = DownloadStatus.FAILED
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    if (task.status != DownloadStatus.PAUSED) {
+                        task.status = DownloadStatus.NONE
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    task.status = DownloadStatus.FAILED
+                    Logger.e(TAG, "Streaming download failed for ${task.item.name}", e)
+                }
+            }
+    }
+
+    private suspend fun persistMetadata(
+        item: FindroidItem,
+        source: FindroidSource,
+        serverId: String?,
+        userId: Uuid,
+        downloadId: Long,
+        path: String,
+    ) {
+        when (item) {
+            is FindroidMovie -> database.insertMovie(item.toFindroidMovieDto(serverId = serverId))
+            is FindroidEpisode -> {
+                runCatching { jellyfinRepository.getShow(item.seriesId) }
+                    .getOrNull()
+                    ?.let { show ->
+                        database.insertShow(show.toFindroidShowDto(serverId = serverId))
+                    }
+                runCatching { jellyfinRepository.getSeason(item.seasonId) }
+                    .getOrNull()
+                    ?.let { season -> database.insertSeason(season.toFindroidSeasonDto()) }
+                database.insertEpisode(item.toFindroidEpisodeDto(serverId = serverId))
+            }
+            else -> Unit
+        }
+        database.insertSource(
+            source.toFindroidSourceDto(itemId = item.id, path = path).copy(downloadId = downloadId),
+        )
+        database.insertUserData(item.toFindroidUserDataDto(userId = userId))
+        database.insertUserDownload(
+            UserDownloadDto(
+                userId = userId,
+                itemId = item.id,
+                downloadedAt = Clock.System.now().toEpochMilliseconds(),
+            ),
+        )
+        runCatching { jellyfinRepository.getSegments(item.id) }
+            .getOrDefault(emptyList())
+            .forEach { seg -> database.insertSegment(seg.toFindroidSegmentsDto(item.id)) }
+    }
+
+    private fun ActiveTask.toProgress(): Downloader.Progress {
+        val total = totalBytes.coerceAtLeast(0L)
+        val done = bytesDownloaded.coerceAtLeast(0L)
+        val pct =
+            when {
+                status == DownloadStatus.SUCCESSFUL -> 100
+                total > 0L -> ((done * 100L) / total).toInt().coerceIn(0, 100)
+                else -> 0
+            }
+        return Downloader.Progress(
+            status = status,
+            progress = pct,
+            bytesDownloaded = done,
+            totalBytes = total,
+        )
+    }
+
+    private fun sanitizeExtension(path: String, fallbackName: String): String {
+        val candidate =
+            path
+                .substringBefore('?')
+                .substringAfterLast('.', missingDelimiterValue = "")
+                .ifBlank { fallbackName.substringAfterLast('.', missingDelimiterValue = "") }
+                .lowercase()
+                .filter { it.isLetterOrDigit() }
+        return if (candidate.length in 2..5) candidate else "mkv"
+    }
+
+    private companion object {
+        const val TAG = "JvmDownloader"
+        const val DEFAULT_BUFFER_BYTES = 64 * 1024
+    }
 }
