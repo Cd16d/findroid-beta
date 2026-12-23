@@ -5,31 +5,31 @@ import dev.jdtech.jellyfin.models.FindroidBoxSet
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemField
+import dev.jdtech.jellyfin.models.FindroidItemFilter
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidPart
 import dev.jdtech.jellyfin.models.FindroidPerson
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
+import dev.jdtech.jellyfin.models.FindroidPublicSystemInfo
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegment
+import dev.jdtech.jellyfin.models.FindroidSeriesStatus
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
+import dev.jdtech.jellyfin.models.FindroidTranscodingInfo
+import dev.jdtech.jellyfin.models.FindroidUserConfiguration
+import dev.jdtech.jellyfin.models.FindroidUserView
+import dev.jdtech.jellyfin.models.FindroidVideoType
+import dev.jdtech.jellyfin.models.PlaybackDeviceProfile
 import dev.jdtech.jellyfin.models.Server
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
 import dev.jdtech.jellyfin.network.ServerConnectionManager
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
-import org.jellyfin.sdk.model.api.BaseItemDto
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.DeviceProfile
-import org.jellyfin.sdk.model.api.GeneralCommandType
-import org.jellyfin.sdk.model.api.ItemFields
-import org.jellyfin.sdk.model.api.ItemFilter
-import org.jellyfin.sdk.model.api.PlayMethod
-import org.jellyfin.sdk.model.api.PublicSystemInfo
-import org.jellyfin.sdk.model.api.SeriesStatus
-import org.jellyfin.sdk.model.api.TranscodingInfo
-import org.jellyfin.sdk.model.api.UserConfiguration
-import org.jellyfin.sdk.model.api.VideoType
 
 /**
  * Delegates [JellyfinRepository] calls dynamically between [online] and [offline] implementations
@@ -44,38 +44,39 @@ class DelegatingJellyfinRepository(
     private fun current(): JellyfinRepository =
         if (connectionManager.state.value.isOffline) offline else online
 
-    override suspend fun getAdditionalParts(itemId: UUID): List<FindroidPart> =
+    override suspend fun getAdditionalParts(itemId: Uuid): List<FindroidPart> =
         current().getAdditionalParts(itemId)
 
-    override suspend fun getPublicSystemInfo(): PublicSystemInfo = current().getPublicSystemInfo()
+    override suspend fun getPublicSystemInfo(): FindroidPublicSystemInfo =
+        current().getPublicSystemInfo()
 
     override suspend fun authorizeQuickConnect(code: String): Boolean =
         current().authorizeQuickConnect(code)
 
-    override suspend fun getUserViews(): List<BaseItemDto> = current().getUserViews()
+    override suspend fun getUserViews(): List<FindroidUserView> = current().getUserViews()
 
-    override suspend fun getEpisode(itemId: UUID): FindroidEpisode = current().getEpisode(itemId)
+    override suspend fun getEpisode(itemId: Uuid): FindroidEpisode = current().getEpisode(itemId)
 
-    override suspend fun getMovie(itemId: UUID): FindroidMovie = current().getMovie(itemId)
+    override suspend fun getMovie(itemId: Uuid): FindroidMovie = current().getMovie(itemId)
 
-    override suspend fun getShow(itemId: UUID): FindroidShow = current().getShow(itemId)
+    override suspend fun getShow(itemId: Uuid): FindroidShow = current().getShow(itemId)
 
-    override suspend fun getSeason(itemId: UUID): FindroidSeason = current().getSeason(itemId)
+    override suspend fun getSeason(itemId: Uuid): FindroidSeason = current().getSeason(itemId)
 
     override suspend fun getLibraries(): List<FindroidCollection> = current().getLibraries()
 
-    override suspend fun getItemCollections(itemId: UUID): List<FindroidBoxSet> =
+    override suspend fun getItemCollections(itemId: Uuid): List<FindroidBoxSet> =
         current().getItemCollections(itemId)
 
-    override suspend fun getItem(itemId: UUID): FindroidItem? = current().getItem(itemId)
+    override suspend fun getItem(itemId: Uuid): FindroidItem? = current().getItem(itemId)
 
     override suspend fun getItems(
-        parentId: UUID?,
-        includeTypes: List<BaseItemKind>?,
+        parentId: Uuid?,
+        includeTypes: List<FindroidItemKind>?,
         recursive: Boolean,
         sortBy: SortBy,
         sortOrder: SortOrder,
-        filters: List<ItemFilter>?,
+        filters: List<FindroidItemFilter>?,
         startIndex: Int?,
         limit: Int?,
     ): List<FindroidItem> =
@@ -92,12 +93,12 @@ class DelegatingJellyfinRepository(
             )
 
     override suspend fun getItemsPaging(
-        parentId: UUID?,
-        includeTypes: List<BaseItemKind>?,
+        parentId: Uuid?,
+        includeTypes: List<FindroidItemKind>?,
         recursive: Boolean,
         sortBy: SortBy,
         sortOrder: SortOrder,
-        filters: List<ItemFilter>?,
+        filters: List<FindroidItemFilter>?,
     ): Flow<PagingData<FindroidItem>> =
         current()
             .getItemsPaging(
@@ -109,11 +110,11 @@ class DelegatingJellyfinRepository(
                 filters = filters,
             )
 
-    override suspend fun getPerson(personId: UUID): FindroidPerson = current().getPerson(personId)
+    override suspend fun getPerson(personId: Uuid): FindroidPerson = current().getPerson(personId)
 
     override suspend fun getPersonItems(
-        personIds: List<UUID>,
-        includeTypes: List<BaseItemKind>?,
+        personIds: List<Uuid>,
+        includeTypes: List<FindroidItemKind>?,
         recursive: Boolean,
     ): List<FindroidItem> = current().getPersonItems(personIds, includeTypes, recursive)
 
@@ -124,45 +125,48 @@ class DelegatingJellyfinRepository(
 
     override suspend fun getSearchSuggestions(): List<String> = current().getSearchSuggestions()
 
-    override suspend fun getAvailableContentTypes(): List<BaseItemKind> =
+    override suspend fun getAvailableContentTypes(): List<FindroidItemKind> =
         current().getAvailableContentTypes()
 
     override suspend fun getAvailableVideoQualities(): List<String> =
         current().getAvailableVideoQualities()
 
-    override suspend fun getAvailableItemFilters(): List<ItemFilter> =
+    override suspend fun getAvailableItemFilters(): List<FindroidItemFilter> =
         current().getAvailableItemFilters()
 
-    override suspend fun getAvailableSeriesStatuses(): List<SeriesStatus> =
+    override suspend fun getAvailableSeriesStatuses(): List<FindroidSeriesStatus> =
         current().getAvailableSeriesStatuses()
 
     override suspend fun getAvailableFeatures(): List<String> = current().getAvailableFeatures()
 
-    override suspend fun getGenres(includeItemTypes: List<BaseItemKind>?): List<String> =
+    override suspend fun getGenres(includeItemTypes: List<FindroidItemKind>?): List<String> =
         current().getGenres(includeItemTypes)
 
-    override suspend fun getTags(includeItemTypes: List<BaseItemKind>?): List<String> =
+    override suspend fun getTags(includeItemTypes: List<FindroidItemKind>?): List<String> =
         current().getTags(includeItemTypes)
 
-    override suspend fun getStudios(includeItemTypes: List<BaseItemKind>?): List<String> =
+    override suspend fun getStudios(includeItemTypes: List<FindroidItemKind>?): List<String> =
         current().getStudios(includeItemTypes)
 
-    override suspend fun getOfficialRatings(includeItemTypes: List<BaseItemKind>?): List<String> =
-        current().getOfficialRatings(includeItemTypes)
+    override suspend fun getOfficialRatings(
+        includeItemTypes: List<FindroidItemKind>?,
+    ): List<String> = current().getOfficialRatings(includeItemTypes)
 
-    override suspend fun getYears(includeItemTypes: List<BaseItemKind>?): List<Int> =
+    override suspend fun getYears(includeItemTypes: List<FindroidItemKind>?): List<Int> =
         current().getYears(includeItemTypes)
 
-    override suspend fun getAudioLanguages(includeItemTypes: List<BaseItemKind>?): List<String> =
-        current().getAudioLanguages(includeItemTypes)
+    override suspend fun getAudioLanguages(
+        includeItemTypes: List<FindroidItemKind>?,
+    ): List<String> = current().getAudioLanguages(includeItemTypes)
 
-    override suspend fun getSubtitleLanguages(includeItemTypes: List<BaseItemKind>?): List<String> =
-        current().getSubtitleLanguages(includeItemTypes)
+    override suspend fun getSubtitleLanguages(
+        includeItemTypes: List<FindroidItemKind>?,
+    ): List<String> = current().getSubtitleLanguages(includeItemTypes)
 
     override suspend fun getSearchItemsFiltered(
         query: String,
-        includeItemTypes: List<BaseItemKind>?,
-        seriesStatuses: List<SeriesStatus>?,
+        includeItemTypes: List<FindroidItemKind>?,
+        seriesStatuses: List<FindroidSeriesStatus>?,
         genres: List<String>?,
         tags: List<String>?,
         officialRatings: List<String>?,
@@ -170,12 +174,12 @@ class DelegatingJellyfinRepository(
         studios: List<String>?,
         audioLanguages: List<String>?,
         subtitleLanguages: List<String>?,
-        filters: List<ItemFilter>?,
+        filters: List<FindroidItemFilter>?,
         is3D: Boolean?,
         hasSubtitles: Boolean?,
         is4K: Boolean?,
         isHD: Boolean?,
-        videoTypes: List<VideoType>?,
+        videoTypes: List<FindroidVideoType>?,
         hasTrailer: Boolean?,
         hasSpecialFeatures: Boolean?,
         hasThemeSong: Boolean?,
@@ -213,8 +217,8 @@ class DelegatingJellyfinRepository(
 
     override fun getSearchItemsFilteredPaging(
         query: String,
-        includeItemTypes: List<BaseItemKind>?,
-        seriesStatuses: List<SeriesStatus>?,
+        includeItemTypes: List<FindroidItemKind>?,
+        seriesStatuses: List<FindroidSeriesStatus>?,
         genres: List<String>?,
         tags: List<String>?,
         officialRatings: List<String>?,
@@ -222,12 +226,12 @@ class DelegatingJellyfinRepository(
         studios: List<String>?,
         audioLanguages: List<String>?,
         subtitleLanguages: List<String>?,
-        filters: List<ItemFilter>?,
+        filters: List<FindroidItemFilter>?,
         is3D: Boolean?,
         hasSubtitles: Boolean?,
         is4K: Boolean?,
         isHD: Boolean?,
-        videoTypes: List<VideoType>?,
+        videoTypes: List<FindroidVideoType>?,
         hasTrailer: Boolean?,
         hasSpecialFeatures: Boolean?,
         hasThemeSong: Boolean?,
@@ -266,33 +270,33 @@ class DelegatingJellyfinRepository(
 
     override suspend fun getResumeItems(): List<FindroidItem> = current().getResumeItems()
 
-    override suspend fun getLatestMedia(parentId: UUID): List<FindroidItem> =
+    override suspend fun getLatestMedia(parentId: Uuid): List<FindroidItem> =
         current().getLatestMedia(parentId)
 
-    override suspend fun getSeasons(seriesId: UUID, offline: Boolean): List<FindroidSeason> =
+    override suspend fun getSeasons(seriesId: Uuid, offline: Boolean): List<FindroidSeason> =
         current().getSeasons(seriesId, offline)
 
-    override suspend fun getNextUp(seriesId: UUID?): List<FindroidEpisode> =
+    override suspend fun getNextUp(seriesId: Uuid?): List<FindroidEpisode> =
         current().getNextUp(seriesId)
 
     override suspend fun getEpisodes(
-        seriesId: UUID,
-        seasonId: UUID,
-        fields: List<ItemFields>?,
-        startItemId: UUID?,
+        seriesId: Uuid,
+        seasonId: Uuid,
+        fields: List<FindroidItemField>?,
+        startItemId: Uuid?,
         limit: Int?,
         offline: Boolean,
     ): List<FindroidEpisode> =
         current().getEpisodes(seriesId, seasonId, fields, startItemId, limit, offline)
 
     override suspend fun getMediaSources(
-        itemId: UUID,
+        itemId: Uuid,
         includePath: Boolean,
         maxStreamingBitrate: Int?,
         audioStreamIndex: Int?,
         subtitleStreamIndex: Int?,
         mediaSourceId: String?,
-        deviceProfile: DeviceProfile?,
+        deviceProfile: PlaybackDeviceProfile?,
         enableDirectPlay: Boolean,
     ): List<FindroidSource> =
         current()
@@ -307,32 +311,32 @@ class DelegatingJellyfinRepository(
                 enableDirectPlay = enableDirectPlay,
             )
 
-    override suspend fun getStreamUrl(itemId: UUID, mediaSourceId: String): String =
+    override suspend fun getStreamUrl(itemId: Uuid, mediaSourceId: String): String =
         current().getStreamUrl(itemId, mediaSourceId)
 
-    override suspend fun getSegments(itemId: UUID): List<FindroidSegment> =
+    override suspend fun getSegments(itemId: Uuid): List<FindroidSegment> =
         current().getSegments(itemId)
 
-    override suspend fun getTrickplayData(itemId: UUID, width: Int, index: Int): ByteArray? =
+    override suspend fun getTrickplayData(itemId: Uuid, width: Int, index: Int): ByteArray? =
         current().getTrickplayData(itemId, width, index)
 
-    override fun configureRemoteCapabilities(extraCommands: Collection<GeneralCommandType>) {
+    override fun configureRemoteCapabilities(extraCommands: Collection<FindroidRemoteCommand>) {
         online.configureRemoteCapabilities(extraCommands)
     }
 
-    override suspend fun postCapabilities(extraCommands: Collection<GeneralCommandType>) =
+    override suspend fun postCapabilities(extraCommands: Collection<FindroidRemoteCommand>) =
         current().postCapabilities(extraCommands)
 
     override suspend fun postPlaybackStart(
-        itemId: UUID,
+        itemId: Uuid,
         positionTicks: Long?,
-        playMethod: PlayMethod,
+        playMethod: FindroidPlayMethod,
         mediaSourceId: String?,
         playSessionId: String?,
     ) = current().postPlaybackStart(itemId, positionTicks, playMethod, mediaSourceId, playSessionId)
 
     override suspend fun postPlaybackStop(
-        itemId: UUID,
+        itemId: Uuid,
         positionTicks: Long,
         playedPercentage: Int,
         mediaSourceId: String?,
@@ -348,10 +352,10 @@ class DelegatingJellyfinRepository(
             )
 
     override suspend fun postPlaybackProgress(
-        itemId: UUID,
+        itemId: Uuid,
         positionTicks: Long,
         isPaused: Boolean,
-        playMethod: PlayMethod,
+        playMethod: FindroidPlayMethod,
         mediaSourceId: String?,
         playSessionId: String?,
         volumeLevel: Int?,
@@ -373,13 +377,13 @@ class DelegatingJellyfinRepository(
                 subtitleStreamIndex,
             )
 
-    override suspend fun markAsFavorite(itemId: UUID) = current().markAsFavorite(itemId)
+    override suspend fun markAsFavorite(itemId: Uuid) = current().markAsFavorite(itemId)
 
-    override suspend fun unmarkAsFavorite(itemId: UUID) = current().unmarkAsFavorite(itemId)
+    override suspend fun unmarkAsFavorite(itemId: Uuid) = current().unmarkAsFavorite(itemId)
 
-    override suspend fun markAsPlayed(itemId: UUID) = current().markAsPlayed(itemId)
+    override suspend fun markAsPlayed(itemId: Uuid) = current().markAsPlayed(itemId)
 
-    override suspend fun markAsUnplayed(itemId: UUID) = current().markAsUnplayed(itemId)
+    override suspend fun markAsUnplayed(itemId: Uuid) = current().markAsUnplayed(itemId)
 
     override fun getBaseUrl(): String = current().getBaseUrl()
 
@@ -387,21 +391,22 @@ class DelegatingJellyfinRepository(
 
     override suspend fun updateDeviceName(name: String) = current().updateDeviceName(name)
 
-    override suspend fun getUserConfiguration(): UserConfiguration? =
+    override suspend fun getUserConfiguration(): FindroidUserConfiguration? =
         current().getUserConfiguration()
 
     override suspend fun getDownloads(): List<FindroidItem> = current().getDownloads()
 
-    override fun getUserId(): UUID = current().getUserId()
+    override fun getUserId(): Uuid = current().getUserId()
 
     override suspend fun getCurrentServer(): Server? = current().getCurrentServer()
 
-    override suspend fun refreshUser(userId: UUID): String? = current().refreshUser(userId)
+    override suspend fun refreshUser(userId: Uuid): String? = current().refreshUser(userId)
 
-    override suspend fun setCurrentUser(userId: UUID) = current().setCurrentUser(userId)
+    override suspend fun setCurrentUser(userId: Uuid) = current().setCurrentUser(userId)
 
     override suspend fun canTranscode(): Boolean = current().canTranscode()
 
-    override suspend fun getActiveTranscodingInfo(playSessionId: String?): TranscodingInfo? =
-        current().getActiveTranscodingInfo(playSessionId)
+    override suspend fun getActiveTranscodingInfo(
+        playSessionId: String?,
+    ): FindroidTranscodingInfo? = current().getActiveTranscodingInfo(playSessionId)
 }

@@ -55,14 +55,14 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.GridCellsAdaptiveWithMinColumns
 import dev.jdtech.jellyfin.presentation.utils.plus
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun LibraryScreen(
-    libraryId: UUID,
+    libraryId: Uuid,
     libraryName: String,
     libraryType: CollectionType,
     onItemClick: (item: FindroidItem) -> Unit,

@@ -3,14 +3,14 @@ package dev.jdtech.jellyfin.film.domain
 import dev.jdtech.jellyfin.models.AudioChannel
 import dev.jdtech.jellyfin.models.AudioCodec
 import dev.jdtech.jellyfin.models.DisplayProfile
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidSource
+import dev.jdtech.jellyfin.models.FindroidVideoRangeType
 import dev.jdtech.jellyfin.models.Resolution
 import dev.jdtech.jellyfin.models.VideoCodec
 import dev.jdtech.jellyfin.models.VideoMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jellyfin.sdk.model.api.MediaStreamType
-import org.jellyfin.sdk.model.api.VideoRangeType
 
 object VideoMetadataParser {
     suspend fun parse(source: FindroidSource): VideoMetadata {
@@ -27,7 +27,7 @@ object VideoMetadataParser {
         withContext(Dispatchers.Default) {
             source.mediaStreams.forEach { stream ->
                 when (stream.type) {
-                    MediaStreamType.AUDIO -> {
+                    FindroidMediaStreamType.AUDIO -> {
                         stream.displayTitle?.let { audioTracks.add(it) }
 
                         /**
@@ -66,7 +66,7 @@ object VideoMetadataParser {
                         )
                     }
 
-                    MediaStreamType.VIDEO -> {
+                    FindroidMediaStreamType.VIDEO -> {
                         with(stream) {
                             displayTitle?.let { videoTracks.add(it) }
 
@@ -75,17 +75,18 @@ object VideoMetadataParser {
                              * [org.jellyfin.sdk.model.api.MediaStream.videoRangeType]
                              */
                             when (videoRangeType) {
-                                VideoRangeType.SDR -> DisplayProfile.SDR
-                                VideoRangeType.HDR10 -> DisplayProfile.HDR10
-                                VideoRangeType.HDR10_PLUS -> DisplayProfile.HDR10_PLUS
-                                VideoRangeType.HLG -> DisplayProfile.HLG
-                                VideoRangeType.DOVI,
-                                VideoRangeType.DOVI_WITH_EL,
-                                VideoRangeType.DOVI_WITH_ELHDR10_PLUS,
-                                VideoRangeType.DOVI_WITH_HLG,
-                                VideoRangeType.DOVI_WITH_SDR,
-                                VideoRangeType.DOVI_WITH_HDR10,
-                                VideoRangeType.DOVI_WITH_HDR10_PLUS -> DisplayProfile.DOLBY_VISION
+                                FindroidVideoRangeType.SDR -> DisplayProfile.SDR
+                                FindroidVideoRangeType.HDR10 -> DisplayProfile.HDR10
+                                FindroidVideoRangeType.HDR10_PLUS -> DisplayProfile.HDR10_PLUS
+                                FindroidVideoRangeType.HLG -> DisplayProfile.HLG
+                                FindroidVideoRangeType.DOVI,
+                                FindroidVideoRangeType.DOVI_WITH_EL,
+                                FindroidVideoRangeType.DOVI_WITH_ELHDR10_PLUS,
+                                FindroidVideoRangeType.DOVI_WITH_HLG,
+                                FindroidVideoRangeType.DOVI_WITH_SDR,
+                                FindroidVideoRangeType.DOVI_WITH_HDR10,
+                                FindroidVideoRangeType.DOVI_WITH_HDR10_PLUS ->
+                                    DisplayProfile.DOLBY_VISION
                                 else -> null
                             }?.let { displayProfiles.add(it) }
 
@@ -120,7 +121,7 @@ object VideoMetadataParser {
                         }
                     }
 
-                    MediaStreamType.SUBTITLE -> {
+                    FindroidMediaStreamType.SUBTITLE -> {
                         stream.displayTitle?.let { subtitleTracks.add(it) }
                     }
 

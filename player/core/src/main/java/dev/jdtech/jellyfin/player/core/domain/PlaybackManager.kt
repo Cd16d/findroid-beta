@@ -2,11 +2,11 @@ package dev.jdtech.jellyfin.player.core.domain
 
 import androidx.media3.common.C
 import dev.jdtech.jellyfin.core.presentation.downloader.DownloadQueue
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
 import dev.jdtech.jellyfin.repository.JellyfinRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.jellyfin.sdk.model.api.PlayMethod
 import timber.log.Timber
 
 /**
@@ -18,22 +18,22 @@ class PlaybackManager(
     private val downloadQueue: Lazy<DownloadQueue>,
 ) {
     private val sessionMutex = Mutex()
-    @Volatile private var activeItemId: UUID? = null
+    @Volatile private var activeItemId: Uuid? = null
     @Volatile private var activeMediaSourceId: String? = null
     @Volatile private var activePlaySessionId: String? = null
-    @Volatile private var activePlayMethod: PlayMethod = PlayMethod.DIRECT_PLAY
+    @Volatile private var activePlayMethod: FindroidPlayMethod = FindroidPlayMethod.DIRECT_PLAY
     @Volatile private var isSessionActive: Boolean = false
 
     val isReporting: Boolean
         get() = isSessionActive
 
-    val currentItemId: UUID?
+    val currentItemId: Uuid?
         get() = activeItemId
 
     val currentPlaySessionId: String?
         get() = activePlaySessionId
 
-    val currentPlayMethod: PlayMethod
+    val currentPlayMethod: FindroidPlayMethod
         get() = activePlayMethod
 
     /**
@@ -42,9 +42,9 @@ class PlaybackManager(
      * available).
      */
     suspend fun startSession(
-        itemId: UUID,
+        itemId: Uuid,
         positionMs: Long? = null,
-        playMethod: PlayMethod = PlayMethod.DIRECT_PLAY,
+        playMethod: FindroidPlayMethod = FindroidPlayMethod.DIRECT_PLAY,
         mediaSourceId: String? = null,
         playSessionId: String? = null,
         previousDurationMs: Long? = null,
@@ -103,7 +103,7 @@ class PlaybackManager(
         positionMs: Long,
         isPaused: Boolean,
         playSessionId: String? = null,
-        expectedItemId: UUID? = null,
+        expectedItemId: Uuid? = null,
         volumeLevel: Int? = null,
         isMuted: Boolean = false,
         audioStreamIndex: Int? = null,
@@ -136,7 +136,7 @@ class PlaybackManager(
     suspend fun stopSession(
         positionMs: Long,
         durationMs: Long,
-        expectedItemId: UUID? = null,
+        expectedItemId: Uuid? = null,
     ): Boolean {
         return sessionMutex.withLock {
             val itemId = activeItemId ?: return@withLock false
@@ -160,15 +160,15 @@ class PlaybackManager(
         }
     }
 
-    fun updateActivePlayMethod(playMethod: PlayMethod) {
+    fun updateActivePlayMethod(playMethod: FindroidPlayMethod) {
         activePlayMethod = playMethod
     }
 
     fun updateActiveSessionParameters(
         playSessionId: String?,
         mediaSourceId: String? = null,
-        playMethod: PlayMethod = PlayMethod.DIRECT_PLAY,
-        itemId: UUID? = null,
+        playMethod: FindroidPlayMethod = FindroidPlayMethod.DIRECT_PLAY,
+        itemId: Uuid? = null,
     ) {
         if (itemId != null && activeItemId != itemId) return
         activePlaySessionId = playSessionId
@@ -181,7 +181,7 @@ class PlaybackManager(
      * without triggering watched status or auto-delete side effects.
      */
     suspend fun stopStreamSession(
-        itemId: UUID,
+        itemId: Uuid,
         positionMs: Long,
         mediaSourceId: String? = null,
         playSessionId: String? = null,
@@ -206,11 +206,11 @@ class PlaybackManager(
      * transcode job, then starts the new session with the updated parameters.
      */
     suspend fun switchStreamSession(
-        itemId: UUID,
+        itemId: Uuid,
         positionMs: Long,
         newPlaySessionId: String?,
         newMediaSourceId: String?,
-        newPlayMethod: PlayMethod,
+        newPlayMethod: FindroidPlayMethod,
         oldPlaySessionId: String? = activePlaySessionId,
         oldMediaSourceId: String? = activeMediaSourceId,
     ) {
@@ -250,9 +250,9 @@ class PlaybackManager(
      * @param playSessionId The ID of the play session (defaults to null).
      */
     suspend fun reportStart(
-        itemId: UUID,
+        itemId: Uuid,
         positionMs: Long? = null,
-        playMethod: PlayMethod = PlayMethod.DIRECT_PLAY,
+        playMethod: FindroidPlayMethod = FindroidPlayMethod.DIRECT_PLAY,
         mediaSourceId: String? = null,
         playSessionId: String? = null,
     ) {
@@ -283,10 +283,10 @@ class PlaybackManager(
      * @param playSessionId The ID of the play session (defaults to null).
      */
     suspend fun reportProgress(
-        itemId: UUID,
+        itemId: Uuid,
         positionMs: Long,
         isPaused: Boolean = false,
-        playMethod: PlayMethod = PlayMethod.DIRECT_PLAY,
+        playMethod: FindroidPlayMethod = FindroidPlayMethod.DIRECT_PLAY,
         mediaSourceId: String? = null,
         playSessionId: String? = null,
         volumeLevel: Int? = null,
@@ -330,7 +330,7 @@ class PlaybackManager(
      * @param playSessionId The ID of the play session (defaults to null).
      */
     suspend fun reportStop(
-        itemId: UUID,
+        itemId: Uuid,
         positionMs: Long,
         durationMs: Long,
         mediaSourceId: String? = null,

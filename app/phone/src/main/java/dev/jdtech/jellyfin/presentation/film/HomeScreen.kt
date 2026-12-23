@@ -58,6 +58,7 @@ import dev.jdtech.jellyfin.film.presentation.home.HomeViewModel
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
@@ -79,7 +80,6 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.toHeroCardColors
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
@@ -131,9 +131,9 @@ fun HomeScreen(
                     val item = action.item
                     val itemKind =
                         when (item) {
-                            is FindroidShow -> BaseItemKind.SERIES.serialName
-                            is FindroidEpisode -> BaseItemKind.EPISODE.serialName
-                            else -> BaseItemKind.MOVIE.serialName
+                            is FindroidShow -> FindroidItemKind.SERIES.serialName
+                            is FindroidEpisode -> FindroidItemKind.EPISODE.serialName
+                            else -> FindroidItemKind.MOVIE.serialName
                         }
                     if (castConnectionState == CastConnectionState.CONNECTED) {
                         castSessionViewModel?.playItem(item.id, itemKind, false)

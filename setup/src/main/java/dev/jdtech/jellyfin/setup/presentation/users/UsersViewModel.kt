@@ -4,12 +4,13 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.getLocalAvatarFile
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.getProfileImageModel
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,14 +108,14 @@ constructor(
      *
      * @param userId The id of the user
      */
-    private fun deleteUser(userId: UUID) {
+    private fun deleteUser(userId: Uuid) {
         viewModelScope.launch {
             repository.deleteUser(userId)
             loadUsers(lastIncludePublicUsers)
         }
     }
 
-    private fun loginAsUser(userId: UUID) {
+    private fun loginAsUser(userId: Uuid) {
         viewModelScope.launch {
             val user = database.getUser(userId)
             if (user != null && user.isLocked) {
@@ -131,7 +132,7 @@ constructor(
         }
     }
 
-    fun confirmUserUnlocked(userId: UUID) {
+    fun confirmUserUnlocked(userId: Uuid) {
         viewModelScope.launch {
             accountSecurityManager.switchUnlockedUser(userId)
             if (repository.setCurrentUser(userId)) {

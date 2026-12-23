@@ -69,7 +69,7 @@ import dev.jdtech.jellyfin.models.DpadDirection
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -80,8 +80,8 @@ import org.koin.compose.viewmodel.koinViewModel
 fun TvAccountUnlockOverlay(
     user: User,
     isDismissible: Boolean,
-    onUnlocked: (UUID) -> Unit,
-    onAccountRemoved: (UUID) -> Unit,
+    onUnlocked: (Uuid) -> Unit,
+    onAccountRemoved: (Uuid) -> Unit,
     onDismiss: () -> Unit = {},
     onSwitchProfile: (() -> Unit)? = null,
     viewModel: TvAccountUnlockViewModel = koinViewModel(),

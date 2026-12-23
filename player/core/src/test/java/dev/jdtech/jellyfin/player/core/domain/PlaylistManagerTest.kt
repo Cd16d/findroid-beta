@@ -2,15 +2,15 @@ package dev.jdtech.jellyfin.player.core.domain
 
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidImages
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import io.mockk.coEvery
 import io.mockk.mockk
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.runTest
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,9 +19,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaylistManagerTest {
-    private val seriesId = UUID.randomUUID()
+    private val seriesId = Uuid.random()
 
-    private fun createSource(itemId: UUID): FindroidSource =
+    private fun createSource(itemId: Uuid): FindroidSource =
         FindroidSource(
             id = "source_$itemId",
             name = "source",
@@ -35,7 +35,7 @@ class PlaylistManagerTest {
             container = "mkv",
         )
 
-    private fun createSeason(indexNumber: Int, id: UUID = UUID.randomUUID()): FindroidSeason =
+    private fun createSeason(indexNumber: Int, id: Uuid = Uuid.random()): FindroidSeason =
         FindroidSeason(
             id = id,
             name = if (indexNumber == 0) "Specials" else "Season $indexNumber",
@@ -55,11 +55,11 @@ class PlaylistManagerTest {
         )
 
     private fun createEpisode(
-        seasonId: UUID,
+        seasonId: Uuid,
         seasonIndex: Int,
         episodeIndex: Int,
         missing: Boolean = false,
-        id: UUID = UUID.randomUUID(),
+        id: Uuid = Uuid.random(),
     ): FindroidEpisode =
         FindroidEpisode(
             id = id,
@@ -91,7 +91,7 @@ class PlaylistManagerTest {
 
     private fun mockEpisodeRepository(
         seasons: List<FindroidSeason>,
-        episodesBySeason: Map<UUID, List<FindroidEpisode>>,
+        episodesBySeason: Map<Uuid, List<FindroidEpisode>>,
     ): JellyfinRepository {
         val repository = mockk<JellyfinRepository>(relaxed = true)
         coEvery { repository.getBaseUrl() } returns "https://example.com"
@@ -131,7 +131,7 @@ class PlaylistManagerTest {
             )
         val manager = PlaylistManager(repository)
 
-        val initial = manager.getInitialItem(ep2.id, BaseItemKind.EPISODE)
+        val initial = manager.getInitialItem(ep2.id, FindroidItemKind.EPISODE)
         manager.cacheSeasons(listOf(season1))
         assertNotNull(initial)
         assertFalse(manager.hasNextInPlaylist(ep2.id))
@@ -155,7 +155,7 @@ class PlaylistManagerTest {
             )
         val manager = PlaylistManager(repository)
 
-        manager.getInitialItem(specialEp.id, BaseItemKind.EPISODE)
+        manager.getInitialItem(specialEp.id, FindroidItemKind.EPISODE)
         manager.cacheSeasons(listOf(specials, season1))
         assertFalse(manager.hasNextInPlaylist(specialEp.id))
         assertNull(manager.getNextPlayerItem())
@@ -178,7 +178,7 @@ class PlaylistManagerTest {
             )
         val manager = PlaylistManager(repository)
 
-        manager.getInitialItem(s1Ep1.id, BaseItemKind.EPISODE)
+        manager.getInitialItem(s1Ep1.id, FindroidItemKind.EPISODE)
         manager.cacheSeasons(listOf(season1, season2))
         assertNull(manager.getNextPlayerItem())
         assertFalse(manager.hasNextInPlaylist(s1Ep1.id))
@@ -201,7 +201,7 @@ class PlaylistManagerTest {
             )
         val manager = PlaylistManager(repository)
 
-        manager.getInitialItem(s1Ep1.id, BaseItemKind.EPISODE)
+        manager.getInitialItem(s1Ep1.id, FindroidItemKind.EPISODE)
         manager.cacheSeasons(listOf(season1, season2))
         assertTrue(manager.hasNextInPlaylist(s1Ep1.id))
         val next = manager.getNextPlayerItem()

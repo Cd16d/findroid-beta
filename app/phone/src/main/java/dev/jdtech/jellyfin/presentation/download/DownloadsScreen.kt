@@ -91,7 +91,7 @@ import dev.jdtech.jellyfin.presentation.film.components.PlaceholderScreen
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -149,7 +149,7 @@ fun DownloadsScreen(
     var showToDelete by remember { mutableStateOf<DownloadedShowItem?>(null) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showMoveStorageDialog by remember { mutableStateOf(false) }
-    var itemToMoveId by remember { mutableStateOf<UUID?>(null) }
+    var itemToMoveId by remember { mutableStateOf<Uuid?>(null) }
 
     LaunchedEffect(true) { viewModel.loadItems() }
 

@@ -5,6 +5,8 @@ import android.media.AudioManager
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocket
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
+import dev.jdtech.jellyfin.models.toDomain
+import dev.jdtech.jellyfin.models.toJavaUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.network.ServerConnectionState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
@@ -13,7 +15,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,7 +83,7 @@ class JellyfinRemoteReceiverTest {
             mockk(relaxed = true) {
                 every { api } returns apiClient
                 every { webSocket } returns this@JellyfinRemoteReceiverTest.webSocket
-                every { userId } returns UUID.fromString("00000000-0000-0000-0000-000000000001")
+                every { userId } returns Uuid.parse("00000000-0000-0000-0000-000000000001")
                 every { sessionChanges } returns this@JellyfinRemoteReceiverTest.sessionChanges
             }
         repository = mockk(relaxed = true)
@@ -109,21 +111,21 @@ class JellyfinRemoteReceiverTest {
             val emitted = mutableListOf<RemoteNavigationEvent>()
             backgroundScope.launch { receiver.navigationEvents.collect { emitted.add(it) } }
 
-            val itemId = UUID.randomUUID()
+            val itemId = Uuid.random()
             receiver.handleWebSocketMessage(
                 PlayMessage(
                     data =
                         PlayRequest(
-                            itemIds = listOf(itemId),
+                            itemIds = listOf(itemId.toJavaUuid()),
                             startPositionTicks = 15_000_000L, // 1500 ms
                             playCommand = PlayCommand.PLAY_NOW,
-                            controllingUserId = UUID.randomUUID(),
+                            controllingUserId = Uuid.random().toJavaUuid(),
                             subtitleStreamIndex = 3,
                             audioStreamIndex = 1,
                             mediaSourceId = "src-1",
                             startIndex = 0,
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
 
@@ -143,21 +145,21 @@ class JellyfinRemoteReceiverTest {
             val target = mockk<RemotePlaybackTarget>(relaxed = true)
             receiver.registerPlaybackTarget(target)
 
-            val itemId = UUID.randomUUID()
+            val itemId = Uuid.random()
             receiver.handleWebSocketMessage(
                 PlayMessage(
                     data =
                         PlayRequest(
-                            itemIds = listOf(itemId),
+                            itemIds = listOf(itemId.toJavaUuid()),
                             startPositionTicks = 20_000_000L,
                             playCommand = PlayCommand.PLAY_NEXT,
-                            controllingUserId = UUID.randomUUID(),
+                            controllingUserId = Uuid.random().toJavaUuid(),
                             subtitleStreamIndex = null,
                             audioStreamIndex = 2,
                             mediaSourceId = "src-2",
                             startIndex = 0,
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
 
@@ -189,7 +191,7 @@ class JellyfinRemoteReceiverTest {
                             seekPositionTicks = 90_000_000L,
                             controllingUserId = null,
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
 
@@ -215,10 +217,10 @@ class JellyfinRemoteReceiverTest {
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.MOVE_UP,
-                            controllingUserId = UUID.randomUUID(),
+                            controllingUserId = Uuid.random().toJavaUuid(),
                             arguments = emptyMap(),
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
             assertTrue(navEvents.isEmpty())
@@ -230,10 +232,10 @@ class JellyfinRemoteReceiverTest {
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.SELECT,
-                            controllingUserId = UUID.randomUUID(),
+                            controllingUserId = Uuid.random().toJavaUuid(),
                             arguments = emptyMap(),
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
             assertEquals(
@@ -247,10 +249,10 @@ class JellyfinRemoteReceiverTest {
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.DISPLAY_MESSAGE,
-                            controllingUserId = UUID.randomUUID(),
+                            controllingUserId = Uuid.random().toJavaUuid(),
                             arguments = mapOf("Header" to "Admin", "Text" to "Server rebooting"),
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
             assertEquals(1, uiEvents.size)
@@ -264,10 +266,10 @@ class JellyfinRemoteReceiverTest {
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.SET_AUDIO_STREAM_INDEX,
-                            controllingUserId = UUID.randomUUID(),
+                            controllingUserId = Uuid.random().toJavaUuid(),
                             arguments = mapOf("index" to "2"),
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
             receiver.handleWebSocketMessage(
@@ -275,10 +277,10 @@ class JellyfinRemoteReceiverTest {
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.SET_SUBTITLE_STREAM_INDEX,
-                            controllingUserId = UUID.randomUUID(),
+                            controllingUserId = Uuid.random().toJavaUuid(),
                             arguments = mapOf("Index" to "-1"),
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
             verify { target.onRemoteAudioTrackSelected(2) }
@@ -290,15 +292,17 @@ class JellyfinRemoteReceiverTest {
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.DISPLAY_CONTENT,
-                            controllingUserId = UUID.randomUUID(),
-                            arguments = mapOf("ItemId" to UUID.randomUUID().toString()),
+                            controllingUserId = Uuid.random().toJavaUuid(),
+                            arguments = mapOf("ItemId" to Uuid.random().toString()),
                         ),
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                 ),
             )
             assertEquals(1, navEvents.size)
             coVerify {
-                repository.configureRemoteCapabilities(JellyfinRemoteReceiver.TV_NAV_COMMANDS)
+                repository.configureRemoteCapabilities(
+                    JellyfinRemoteReceiver.TV_NAV_COMMANDS.map { it.toDomain() },
+                )
             }
         }
 }

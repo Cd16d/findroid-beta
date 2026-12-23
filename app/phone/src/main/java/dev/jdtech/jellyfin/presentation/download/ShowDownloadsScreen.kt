@@ -85,12 +85,12 @@ import dev.jdtech.jellyfin.presentation.download.models.DownloadStatus
 import dev.jdtech.jellyfin.presentation.film.components.PlaceholderScreen
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun ShowDownloadsScreen(
-    showId: UUID,
+    showId: Uuid,
     showTitle: String,
     onEpisodeClick: (episode: FindroidEpisode) -> Unit,
     navigateBack: () -> Unit,
@@ -126,7 +126,7 @@ fun ShowDownloadsScreen(
 
 @Composable
 private fun ShowDownloadsScreenLayout(
-    showId: UUID,
+    showId: Uuid,
     showTitle: String,
     state: ShowDownloadsState,
     onAction: (ShowDownloadsAction) -> Unit,

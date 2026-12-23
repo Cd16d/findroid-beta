@@ -85,6 +85,7 @@ import dev.jdtech.jellyfin.film.presentation.search.SearchState
 import dev.jdtech.jellyfin.film.presentation.search.SearchViewModel
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.presentation.components.LocalAppChromeState
@@ -101,7 +102,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -624,7 +624,7 @@ private fun isSeasonSection(
 ): Boolean {
     val yearRange = state.selectedYearRange
     return (shows.itemCount > 0 && shows[0] is FindroidSeason) ||
-        state.selectedContentTypes.contains(BaseItemKind.SEASON) ||
+        state.selectedContentTypes.contains(FindroidItemKind.SEASON) ||
         (state.selectedContentTypes.isEmpty() &&
             (yearRange != null &&
                 yearRange.start.roundToInt() == yearRange.endInclusive.roundToInt()))

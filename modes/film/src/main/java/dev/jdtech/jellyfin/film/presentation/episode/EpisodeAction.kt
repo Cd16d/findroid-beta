@@ -1,6 +1,6 @@
 package dev.jdtech.jellyfin.film.presentation.episode
 
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 sealed interface EpisodeAction {
     data class Play(val startFromBeginning: Boolean = false) : EpisodeAction
@@ -17,7 +17,7 @@ sealed interface EpisodeAction {
 
     data object OnHomeClick : EpisodeAction
 
-    data class NavigateToPerson(val personId: UUID) : EpisodeAction
+    data class NavigateToPerson(val personId: Uuid) : EpisodeAction
 
-    data class NavigateToSeason(val seasonId: UUID) : EpisodeAction
+    data class NavigateToSeason(val seasonId: Uuid) : EpisodeAction
 }

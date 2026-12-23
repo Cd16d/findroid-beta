@@ -4,12 +4,14 @@ import android.content.Context
 import android.media.AudioManager
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
+import dev.jdtech.jellyfin.models.toDomain
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.repository.JellyfinRepository
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,10 +32,10 @@ import timber.log.Timber
 
 sealed interface RemoteNavigationEvent {
     data class LaunchPlayer(
-        val itemId: UUID,
+        val itemId: Uuid,
         val startPositionMs: Long?,
         val playCommand: PlayCommand,
-        val itemIds: List<UUID>,
+        val itemIds: List<Uuid>,
         val startIndex: Int,
         val mediaSourceId: String?,
         val audioStreamIndex: Int?,
@@ -54,7 +56,7 @@ sealed interface RemoteUiEvent {
 /** Implemented by the active local player so incoming Jellyfin remote commands apply live. */
 interface RemotePlaybackTarget {
     fun onRemotePlay(
-        itemIds: List<UUID>,
+        itemIds: List<Uuid>,
         startIndex: Int,
         startPositionMs: Long?,
         playCommand: PlayCommand,
@@ -139,7 +141,8 @@ class JellyfinRemoteReceiver(
 
     fun configureDeviceCapabilities(supportsTvNavigation: Boolean) {
         this.supportsTvNavigation = supportsTvNavigation
-        val extraCommands = if (supportsTvNavigation) TV_NAV_COMMANDS else emptyList()
+        val extraCommands =
+            if (supportsTvNavigation) TV_NAV_COMMANDS.map { it.toDomain() } else emptyList()
         repository.configureRemoteCapabilities(extraCommands)
     }
 
@@ -216,7 +219,7 @@ class JellyfinRemoteReceiver(
         val key =
             "${jellyfinApi.api.baseUrl}|${jellyfinApi.userId}|${jellyfinApi.api.accessToken}|$epoch|$supportsTvNavigation"
         if (!force && lastPostedKey == key) return
-        val extra = if (supportsTvNavigation) TV_NAV_COMMANDS else emptyList()
+        val extra = if (supportsTvNavigation) TV_NAV_COMMANDS.map { it.toDomain() } else emptyList()
         try {
             repository.postCapabilities(extra)
             lastPostedKey = key
@@ -238,7 +241,7 @@ class JellyfinRemoteReceiver(
 
     private fun handlePlayMessage(message: PlayMessage) {
         val data = message.data ?: return
-        val itemIds = data.itemIds.orEmpty()
+        val itemIds = data.itemIds.orEmpty().map { it.toKotlinUuid() }
         if (itemIds.isEmpty()) return
 
         val startIndex = (data.startIndex ?: 0).coerceIn(0, itemIds.lastIndex)

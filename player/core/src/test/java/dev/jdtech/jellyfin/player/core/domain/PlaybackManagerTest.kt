@@ -1,13 +1,13 @@
 package dev.jdtech.jellyfin.player.core.domain
 
 import dev.jdtech.jellyfin.core.presentation.downloader.DownloadQueue
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.runTest
-import org.jellyfin.sdk.model.api.PlayMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,13 +25,13 @@ class PlaybackManagerTest {
 
     @Test
     fun `episode transition stops ep1 and starts and reports ep2`() = runTest {
-        val ep1 = UUID.randomUUID()
-        val ep2 = UUID.randomUUID()
+        val ep1 = Uuid.random()
+        val ep2 = Uuid.random()
 
         playbackManager.startSession(
             itemId = ep1,
             positionMs = 1_000L,
-            playMethod = PlayMethod.DIRECT_PLAY,
+            playMethod = FindroidPlayMethod.DIRECT_PLAY,
             mediaSourceId = "src-1",
             playSessionId = "session-1",
         )
@@ -53,7 +53,7 @@ class PlaybackManagerTest {
         playbackManager.startSession(
             itemId = ep2,
             positionMs = 0L,
-            playMethod = PlayMethod.TRANSCODE,
+            playMethod = FindroidPlayMethod.TRANSCODE,
             mediaSourceId = "src-2",
             playSessionId = "session-2",
         )
@@ -73,7 +73,7 @@ class PlaybackManagerTest {
             repository.postPlaybackStart(
                 itemId = ep1,
                 positionTicks = 1_000L * 10_000L,
-                playMethod = PlayMethod.DIRECT_PLAY,
+                playMethod = FindroidPlayMethod.DIRECT_PLAY,
                 mediaSourceId = "src-1",
                 playSessionId = "session-1",
             )
@@ -81,7 +81,7 @@ class PlaybackManagerTest {
                 itemId = ep1,
                 positionTicks = 30_000L * 10_000L,
                 isPaused = false,
-                playMethod = PlayMethod.DIRECT_PLAY,
+                playMethod = FindroidPlayMethod.DIRECT_PLAY,
                 mediaSourceId = "src-1",
                 playSessionId = "session-1",
             )
@@ -95,7 +95,7 @@ class PlaybackManagerTest {
             repository.postPlaybackStart(
                 itemId = ep2,
                 positionTicks = 0L,
-                playMethod = PlayMethod.TRANSCODE,
+                playMethod = FindroidPlayMethod.TRANSCODE,
                 mediaSourceId = "src-2",
                 playSessionId = "session-2",
             )
@@ -103,7 +103,7 @@ class PlaybackManagerTest {
                 itemId = ep2,
                 positionTicks = 20_000L * 10_000L,
                 isPaused = false,
-                playMethod = PlayMethod.TRANSCODE,
+                playMethod = FindroidPlayMethod.TRANSCODE,
                 mediaSourceId = "src-2",
                 playSessionId = "session-2",
             )
@@ -120,9 +120,9 @@ class PlaybackManagerTest {
     @Test
     fun `startSession switching items uses previousPositionMs and skips fake stop without valid duration`() =
         runTest {
-            val ep1 = UUID.randomUUID()
-            val ep2 = UUID.randomUUID()
-            val ep3 = UUID.randomUUID()
+            val ep1 = Uuid.random()
+            val ep2 = Uuid.random()
+            val ep3 = Uuid.random()
 
             playbackManager.startSession(
                 itemId = ep1,
@@ -175,7 +175,7 @@ class PlaybackManagerTest {
 
     @Test
     fun `startSession for same active item does not duplicate postPlaybackStart`() = runTest {
-        val ep1 = UUID.randomUUID()
+        val ep1 = Uuid.random()
 
         playbackManager.startSession(
             itemId = ep1,
@@ -186,7 +186,7 @@ class PlaybackManagerTest {
         playbackManager.startSession(
             itemId = ep1,
             positionMs = 2_500L,
-            playMethod = PlayMethod.TRANSCODE,
+            playMethod = FindroidPlayMethod.TRANSCODE,
             mediaSourceId = "src-1b",
             playSessionId = "sess-1b",
         )
@@ -201,13 +201,13 @@ class PlaybackManagerTest {
             )
         }
         assertEquals("sess-1b", playbackManager.currentPlaySessionId)
-        assertEquals(PlayMethod.TRANSCODE, playbackManager.currentPlayMethod)
+        assertEquals(FindroidPlayMethod.TRANSCODE, playbackManager.currentPlayMethod)
     }
 
     @Test
     fun `reportProgress ignores mismatched expectedItemId`() = runTest {
-        val ep1 = UUID.randomUUID()
-        val ep2 = UUID.randomUUID()
+        val ep1 = Uuid.random()
+        val ep2 = Uuid.random()
 
         playbackManager.startSession(
             itemId = ep1,
@@ -236,8 +236,8 @@ class PlaybackManagerTest {
 
     @Test
     fun `stopSession respects expectedItemId before clearing active session`() = runTest {
-        val ep1 = UUID.randomUUID()
-        val ep2 = UUID.randomUUID()
+        val ep1 = Uuid.random()
+        val ep2 = Uuid.random()
 
         playbackManager.startSession(
             itemId = ep1,
@@ -270,13 +270,13 @@ class PlaybackManagerTest {
     @Test
     fun `updateActiveSessionParameters ignores mismatched itemId and updates matching itemId`() =
         runTest {
-            val ep1 = UUID.randomUUID()
-            val ep2 = UUID.randomUUID()
+            val ep1 = Uuid.random()
+            val ep2 = Uuid.random()
 
             playbackManager.startSession(
                 itemId = ep1,
                 positionMs = 0L,
-                playMethod = PlayMethod.DIRECT_PLAY,
+                playMethod = FindroidPlayMethod.DIRECT_PLAY,
                 mediaSourceId = "src-1",
                 playSessionId = "sess-1",
             )
@@ -284,19 +284,19 @@ class PlaybackManagerTest {
             playbackManager.updateActiveSessionParameters(
                 playSessionId = "sess-ep2",
                 mediaSourceId = "src-ep2",
-                playMethod = PlayMethod.TRANSCODE,
+                playMethod = FindroidPlayMethod.TRANSCODE,
                 itemId = ep2,
             )
             assertEquals("sess-1", playbackManager.currentPlaySessionId)
-            assertEquals(PlayMethod.DIRECT_PLAY, playbackManager.currentPlayMethod)
+            assertEquals(FindroidPlayMethod.DIRECT_PLAY, playbackManager.currentPlayMethod)
 
             playbackManager.updateActiveSessionParameters(
                 playSessionId = "sess-ep1-new",
                 mediaSourceId = "src-ep1-new",
-                playMethod = PlayMethod.DIRECT_STREAM,
+                playMethod = FindroidPlayMethod.DIRECT_STREAM,
                 itemId = ep1,
             )
             assertEquals("sess-ep1-new", playbackManager.currentPlaySessionId)
-            assertEquals(PlayMethod.DIRECT_STREAM, playbackManager.currentPlayMethod)
+            assertEquals(FindroidPlayMethod.DIRECT_STREAM, playbackManager.currentPlayMethod)
         }
 }

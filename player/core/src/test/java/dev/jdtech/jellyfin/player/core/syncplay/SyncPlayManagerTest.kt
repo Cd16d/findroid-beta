@@ -5,6 +5,8 @@ import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocket
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
+import dev.jdtech.jellyfin.models.toJavaUuid
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.network.ServerConnectionState
 import dev.jdtech.jellyfin.repository.JellyfinRepository
@@ -17,7 +19,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,7 +112,7 @@ class SyncPlayManagerTest {
             }
         jellyfinApi =
             mockk(relaxed = true) {
-                every { userId } returns UUID.randomUUID()
+                every { userId } returns Uuid.random()
                 every { api } returns sdkApiClient
                 every { this@mockk.webSocket } returns this@SyncPlayManagerTest.webSocket
                 every { this@mockk.syncPlayApi } returns this@SyncPlayManagerTest.syncPlayApi
@@ -147,7 +149,10 @@ class SyncPlayManagerTest {
                         SyncPlayQueueManager.ParsedQueueUpdate(
                             entries =
                                 update.playlist.map {
-                                    SyncPlayQueueEntry(it.itemId, it.playlistItemId)
+                                    SyncPlayQueueEntry(
+                                        it.itemId.toKotlinUuid(),
+                                        it.playlistItemId.toKotlinUuid(),
+                                    )
                                 },
                             activeMedia =
                                 anchor?.let {
@@ -208,19 +213,19 @@ class SyncPlayManagerTest {
             val navEvents = mutableListOf<SyncPlayNavigationEvent>()
             backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
 
-            val groupId = UUID.randomUUID()
-            val itemId = UUID.randomUUID()
-            val playlistItemId = UUID.randomUUID()
+            val groupId = Uuid.random()
+            val itemId = Uuid.random()
+            val playlistItemId = Uuid.random()
 
             val joinedMessage =
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("Alice", "David"),
@@ -233,8 +238,8 @@ class SyncPlayManagerTest {
                     every { playlist } returns
                         listOf(
                             SyncPlayQueueItem(
-                                itemId = itemId,
-                                playlistItemId = playlistItemId,
+                                itemId = itemId.toJavaUuid(),
+                                playlistItemId = playlistItemId.toJavaUuid(),
                             ),
                         )
                     every { playingItemIndex } returns 0
@@ -245,8 +250,9 @@ class SyncPlayManagerTest {
                 }
             val queueMessage =
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data =
+                        SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queueUpdate),
                 )
 
             wsMessages.tryEmit(joinedMessage)
@@ -273,17 +279,17 @@ class SyncPlayManagerTest {
     @Test
     fun `detachPlayer sends IgnoreWait true and leaves active group card open`() = runTest {
         val manager = createManager(this)
-        val groupId = UUID.randomUUID()
+        val groupId = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = groupId,
+                        groupId = groupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = groupId,
+                                groupId = groupId.toJavaUuid(),
                                 groupName = "Living Room",
                                 state = GroupStateType.PLAYING,
                                 participants = listOf("David"),
@@ -309,17 +315,17 @@ class SyncPlayManagerTest {
     @Test
     fun `beforeSessionSwitch hook leaves active group and clears state`() = runTest {
         val manager = createManager(this)
-        val groupId = UUID.randomUUID()
+        val groupId = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = groupId,
+                        groupId = groupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = groupId,
+                                groupId = groupId.toJavaUuid(),
                                 groupName = "Switch Room",
                                 state = GroupStateType.IDLE,
                                 participants = listOf("David"),
@@ -339,7 +345,11 @@ class SyncPlayManagerTest {
         coVerify { syncPlayApi.syncPlayLeaveGroup() }
         assertNull(manager.state.value.activeGroup)
 
-        val userDto = mockk<UserDto>(relaxed = true) { every { name } returns "NewUser" }
+        val userDto =
+            mockk<UserDto>(relaxed = true) {
+                every { id } returns Uuid.random().toJavaUuid()
+                every { name } returns "NewUser"
+            }
         coEvery { userApi.getCurrentUser() } returns mockk { every { content } returns userDto }
         sessionChanges.tryEmit(Unit)
         runCurrent()
@@ -351,17 +361,17 @@ class SyncPlayManagerTest {
     fun `NotInGroup schedules backoff retry on transient failure and recovers when foregrounded`() =
         runTest {
             val manager = createManager(this)
-            val groupId = UUID.randomUUID()
+            val groupId = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Recover Room",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("David"),
@@ -380,11 +390,11 @@ class SyncPlayManagerTest {
             monoClockMs += 10_000L
             val notInGroup =
                 mockk<SyncPlayNotInGroupUpdate>(relaxed = true) {
-                    every { this@mockk.groupId } returns groupId
+                    every { this@mockk.groupId } returns groupId.toJavaUuid()
                 }
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data = notInGroup,
                 ),
             )
@@ -399,14 +409,14 @@ class SyncPlayManagerTest {
             // Next foreground / retry succeeds cleanly.
             val recoveredGroup =
                 GroupInfoDto(
-                    groupId = groupId,
+                    groupId = groupId.toJavaUuid(),
                     groupName = "Recover Room",
                     state = GroupStateType.PLAYING,
                     participants = listOf("David"),
                     lastUpdatedAt = DateTime.now(),
                 )
             coEvery { syncPlayApi.syncPlayJoinGroup(any()) } returns mockk(relaxed = true)
-            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()) } returns
                 mockk { every { content } returns recoveredGroup }
 
             advanceTimeBy(2_000L)
@@ -419,18 +429,18 @@ class SyncPlayManagerTest {
     @Test
     fun `GroupLeft for old group is ignored while joining a new group`() = runTest {
         val manager = createManager(this)
-        val oldGroupId = UUID.randomUUID()
-        val newGroupId = UUID.randomUUID()
+        val oldGroupId = Uuid.random()
+        val newGroupId = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = oldGroupId,
+                        groupId = oldGroupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = oldGroupId,
+                                groupId = oldGroupId.toJavaUuid(),
                                 groupName = "Old Room",
                                 state = GroupStateType.IDLE,
                                 participants = listOf("David"),
@@ -443,7 +453,7 @@ class SyncPlayManagerTest {
 
         val newGroupDto =
             GroupInfoDto(
-                groupId = newGroupId,
+                groupId = newGroupId.toJavaUuid(),
                 groupName = "New Room",
                 state = GroupStateType.IDLE,
                 participants = listOf("David"),
@@ -453,18 +463,22 @@ class SyncPlayManagerTest {
             {
                 val oldGroupLeft =
                     mockk<SyncPlayGroupLeftUpdate>(relaxed = true) {
-                        every { this@mockk.groupId } returns oldGroupId
+                        every { this@mockk.groupId } returns oldGroupId.toJavaUuid()
                     }
                 wsMessages.tryEmit(
                     SyncPlayGroupUpdateMessage(
-                        messageId = UUID.randomUUID(),
+                        messageId = Uuid.random().toJavaUuid(),
                         data = oldGroupLeft,
                     ),
                 )
                 wsMessages.tryEmit(
                     SyncPlayGroupUpdateMessage(
-                        messageId = UUID.randomUUID(),
-                        data = SyncPlayGroupJoinedUpdate(groupId = newGroupId, data = newGroupDto),
+                        messageId = Uuid.random().toJavaUuid(),
+                        data =
+                            SyncPlayGroupJoinedUpdate(
+                                groupId = newGroupId.toJavaUuid(),
+                                data = newGroupDto,
+                            ),
                     ),
                 )
                 mockk(relaxed = true)
@@ -481,13 +495,13 @@ class SyncPlayManagerTest {
     fun `multi-session UserJoined and UserLeft update sessionCount and survive deduplicated refreshActiveGroup`() =
         runTest {
             val manager = createManager(this)
-            val groupId = UUID.randomUUID()
+            val groupId = Uuid.random()
 
-            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()) } returns
                 mockk {
                     every { content } returns
                         GroupInfoDto(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             groupName = "Movie Night",
                             state = GroupStateType.PLAYING,
                             // Simulate server REST returning deduplicated usernames in different
@@ -499,13 +513,13 @@ class SyncPlayManagerTest {
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("David", "Alice"),
@@ -525,8 +539,8 @@ class SyncPlayManagerTest {
             // Same user joins from a second device
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayUserJoinedUpdate(groupId = groupId, data = "David"),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data = SyncPlayUserJoinedUpdate(groupId = groupId.toJavaUuid(), data = "David"),
                 ),
             )
             runCurrent()
@@ -551,8 +565,8 @@ class SyncPlayManagerTest {
             // One of David's sessions leaves
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayUserLeftUpdate(groupId = groupId, data = "David"),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data = SyncPlayUserLeftUpdate(groupId = groupId.toJavaUuid(), data = "David"),
                 ),
             )
             runCurrent()
@@ -577,17 +591,17 @@ class SyncPlayManagerTest {
     fun `refreshActiveGroup removes departed users and trusts non-deduplicated snapshots`() =
         runTest {
             val manager = createManager(this)
-            val groupId = UUID.randomUUID()
+            val groupId = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("David", "David", "Alice"),
@@ -600,11 +614,11 @@ class SyncPlayManagerTest {
             assertEquals(3, manager.state.value.totalSessionCount)
 
             // Deduplicated snapshot without Alice removes Alice while keeping David's 2 sessions
-            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()) } returns
                 mockk {
                     every { content } returns
                         GroupInfoDto(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             groupName = "Movie Night",
                             state = GroupStateType.PLAYING,
                             participants = listOf("David", "Bob"),
@@ -627,11 +641,11 @@ class SyncPlayManagerTest {
 
             // Non-deduplicated snapshot (contains duplicates) overrides with exact server session
             // counts
-            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()) } returns
                 mockk {
                     every { content } returns
                         GroupInfoDto(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             groupName = "Movie Night",
                             state = GroupStateType.PLAYING,
                             participants = listOf("David", "Bob", "Bob"),
@@ -659,19 +673,19 @@ class SyncPlayManagerTest {
             val navEvents = mutableListOf<SyncPlayNavigationEvent>()
             backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
 
-            val groupId = UUID.randomUUID()
-            val itemId = UUID.randomUUID()
-            val playlistItemId = UUID.randomUUID()
+            val groupId = Uuid.random()
+            val itemId = Uuid.random()
+            val playlistItemId = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.IDLE,
                                     participants = listOf("Alice", "David"),
@@ -687,8 +701,8 @@ class SyncPlayManagerTest {
                     every { playlist } returns
                         listOf(
                             SyncPlayQueueItem(
-                                itemId = itemId,
-                                playlistItemId = playlistItemId,
+                                itemId = itemId.toJavaUuid(),
+                                playlistItemId = playlistItemId.toJavaUuid(),
                             ),
                         )
                     every { playingItemIndex } returns 0
@@ -699,8 +713,9 @@ class SyncPlayManagerTest {
                 }
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data =
+                        SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queueUpdate),
                 ),
             )
             runCurrent()
@@ -718,19 +733,19 @@ class SyncPlayManagerTest {
         val navEvents = mutableListOf<SyncPlayNavigationEvent>()
         backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
 
-        val groupId = UUID.randomUUID()
-        val firstItemId = UUID.randomUUID()
-        val firstPlaylistItemId = UUID.randomUUID()
+        val groupId = Uuid.random()
+        val firstItemId = Uuid.random()
+        val firstPlaylistItemId = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = groupId,
+                        groupId = groupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = groupId,
+                                groupId = groupId.toJavaUuid(),
                                 groupName = "Movie Night",
                                 state = GroupStateType.PLAYING,
                                 participants = listOf("Alice", "David"),
@@ -744,8 +759,8 @@ class SyncPlayManagerTest {
                 every { playlist } returns
                     listOf(
                         SyncPlayQueueItem(
-                            itemId = firstItemId,
-                            playlistItemId = firstPlaylistItemId,
+                            itemId = firstItemId.toJavaUuid(),
+                            playlistItemId = firstPlaylistItemId.toJavaUuid(),
                         ),
                     )
                 every { playingItemIndex } returns 0
@@ -756,8 +771,8 @@ class SyncPlayManagerTest {
             }
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
-                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = initialQueue),
+                messageId = Uuid.random().toJavaUuid(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = initialQueue),
             ),
         )
         runCurrent()
@@ -765,15 +780,15 @@ class SyncPlayManagerTest {
         assertTrue(navEvents.isEmpty())
 
         // Subsequent new content started while already in the room DOES auto-open.
-        val nextItemId = UUID.randomUUID()
-        val nextPlaylistItemId = UUID.randomUUID()
+        val nextItemId = Uuid.random()
+        val nextPlaylistItemId = Uuid.random()
         val nextQueue =
             mockk<PlayQueueUpdate>(relaxed = true) {
                 every { playlist } returns
                     listOf(
                         SyncPlayQueueItem(
-                            itemId = nextItemId,
-                            playlistItemId = nextPlaylistItemId,
+                            itemId = nextItemId.toJavaUuid(),
+                            playlistItemId = nextPlaylistItemId.toJavaUuid(),
                         ),
                     )
                 every { playingItemIndex } returns 0
@@ -784,8 +799,8 @@ class SyncPlayManagerTest {
             }
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
-                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = nextQueue),
+                messageId = Uuid.random().toJavaUuid(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = nextQueue),
             ),
         )
         runCurrent()
@@ -803,21 +818,21 @@ class SyncPlayManagerTest {
         val navEvents = mutableListOf<SyncPlayNavigationEvent>()
         backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
 
-        val groupId = UUID.randomUUID()
-        val item1 = UUID.randomUUID()
-        val playlistItem1 = UUID.randomUUID()
-        val item2 = UUID.randomUUID()
-        val playlistItem2 = UUID.randomUUID()
+        val groupId = Uuid.random()
+        val item1 = Uuid.random()
+        val playlistItem1 = Uuid.random()
+        val item2 = Uuid.random()
+        val playlistItem2 = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = groupId,
+                        groupId = groupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = groupId,
+                                groupId = groupId.toJavaUuid(),
                                 groupName = "Movie Night",
                                 state = GroupStateType.IDLE,
                                 participants = listOf("Alice", "David"),
@@ -832,7 +847,12 @@ class SyncPlayManagerTest {
         val queue1 =
             mockk<PlayQueueUpdate>(relaxed = true) {
                 every { playlist } returns
-                    listOf(SyncPlayQueueItem(itemId = item1, playlistItemId = playlistItem1))
+                    listOf(
+                        SyncPlayQueueItem(
+                            itemId = item1.toJavaUuid(),
+                            playlistItemId = playlistItem1.toJavaUuid(),
+                        ),
+                    )
                 every { playingItemIndex } returns 0
                 every { startPositionTicks } returns 0L
                 every { lastUpdate } returns 1_700_000_000_000L.toSdkDateTime()
@@ -841,8 +861,8 @@ class SyncPlayManagerTest {
             }
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
-                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queue1),
+                messageId = Uuid.random().toJavaUuid(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queue1),
             ),
         )
         runCurrent()
@@ -855,7 +875,12 @@ class SyncPlayManagerTest {
         val queue2 =
             mockk<PlayQueueUpdate>(relaxed = true) {
                 every { playlist } returns
-                    listOf(SyncPlayQueueItem(itemId = item2, playlistItemId = playlistItem2))
+                    listOf(
+                        SyncPlayQueueItem(
+                            itemId = item2.toJavaUuid(),
+                            playlistItemId = playlistItem2.toJavaUuid(),
+                        ),
+                    )
                 every { playingItemIndex } returns 0
                 every { startPositionTicks } returns 0L
                 every { lastUpdate } returns 1_700_000_010_000L.toSdkDateTime()
@@ -864,8 +889,8 @@ class SyncPlayManagerTest {
             }
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
-                data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queue2),
+                messageId = Uuid.random().toJavaUuid(),
+                data = SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queue2),
             ),
         )
         runCurrent()
@@ -880,19 +905,19 @@ class SyncPlayManagerTest {
             val navEvents = mutableListOf<SyncPlayNavigationEvent>()
             backgroundScope.launch { manager.navigationEvents.collect { navEvents.add(it) } }
 
-            val groupId = UUID.randomUUID()
-            val itemId = UUID.randomUUID()
-            val playlistItemId = UUID.randomUUID()
+            val groupId = Uuid.random()
+            val itemId = Uuid.random()
+            val playlistItemId = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.IDLE,
                                     participants = listOf("David"),
@@ -910,8 +935,8 @@ class SyncPlayManagerTest {
                     every { playlist } returns
                         listOf(
                             SyncPlayQueueItem(
-                                itemId = itemId,
-                                playlistItemId = playlistItemId,
+                                itemId = itemId.toJavaUuid(),
+                                playlistItemId = playlistItemId.toJavaUuid(),
                             ),
                         )
                     every { playingItemIndex } returns 0
@@ -922,8 +947,9 @@ class SyncPlayManagerTest {
                 }
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data =
+                        SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queueUpdate),
                 ),
             )
             runCurrent()
@@ -933,8 +959,9 @@ class SyncPlayManagerTest {
             // auto-launch.
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data =
+                        SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queueUpdate),
                 ),
             )
             runCurrent()
@@ -945,17 +972,17 @@ class SyncPlayManagerTest {
     fun `offline transition while in group sets DISCONNECTED even if socket was already disconnected`() =
         runTest {
             val manager = createManager(this)
-            val groupId = UUID.randomUUID()
+            val groupId = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("David"),
@@ -987,17 +1014,17 @@ class SyncPlayManagerTest {
     @Test
     fun `exhausted recovery retries transition status to DISCONNECTED`() = runTest {
         val manager = createManager(this)
-        val groupId = UUID.randomUUID()
+        val groupId = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = groupId,
+                        groupId = groupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = groupId,
+                                groupId = groupId.toJavaUuid(),
                                 groupName = "Movie Night",
                                 state = GroupStateType.IDLE,
                                 participants = listOf("David"),
@@ -1031,19 +1058,19 @@ class SyncPlayManagerTest {
     fun `PlayQueueUpdate transitions IDLE group to WAITING so playback indicator activates immediately`() =
         runTest {
             val manager = createManager(this)
-            val groupId = UUID.randomUUID()
-            val itemId = UUID.randomUUID()
-            val playlistItemId = UUID.randomUUID()
+            val groupId = Uuid.random()
+            val itemId = Uuid.random()
+            val playlistItemId = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.IDLE,
                                     participants = listOf("Alice", "David"),
@@ -1060,8 +1087,8 @@ class SyncPlayManagerTest {
                     every { playlist } returns
                         listOf(
                             SyncPlayQueueItem(
-                                itemId = itemId,
-                                playlistItemId = playlistItemId,
+                                itemId = itemId.toJavaUuid(),
+                                playlistItemId = playlistItemId.toJavaUuid(),
                             ),
                         )
                     every { playingItemIndex } returns 0
@@ -1072,8 +1099,9 @@ class SyncPlayManagerTest {
                 }
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data =
+                        SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queueUpdate),
                 ),
             )
             runCurrent()
@@ -1086,17 +1114,17 @@ class SyncPlayManagerTest {
     @Test
     fun `StateUpdate PLAYING without activeGroupMedia triggers throttled queue resync`() = runTest {
         val manager = createManager(this)
-        val groupId = UUID.randomUUID()
+        val groupId = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = groupId,
+                        groupId = groupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = groupId,
+                                groupId = groupId.toJavaUuid(),
                                 groupName = "Movie Night",
                                 state = GroupStateType.IDLE,
                                 participants = listOf("Alice", "David"),
@@ -1114,45 +1142,45 @@ class SyncPlayManagerTest {
             }
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
-                data = SyncPlayStateUpdate(groupId = groupId, data = stateUpdate),
+                messageId = Uuid.random().toJavaUuid(),
+                data = SyncPlayStateUpdate(groupId = groupId.toJavaUuid(), data = stateUpdate),
             ),
         )
         runCurrent()
 
         coVerify(exactly = 1) {
-            syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+            syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId.toJavaUuid()))
         }
 
         // Second StateUpdate within cooldown must not trigger duplicate resync request.
         monoClockMs += 1_000L
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
-                data = SyncPlayStateUpdate(groupId = groupId, data = stateUpdate),
+                messageId = Uuid.random().toJavaUuid(),
+                data = SyncPlayStateUpdate(groupId = groupId.toJavaUuid(), data = stateUpdate),
             ),
         )
         runCurrent()
 
         coVerify(exactly = 1) {
-            syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+            syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId.toJavaUuid()))
         }
     }
 
     @Test
     fun `onAppForegrounded reconnects immediately when WebSocket keepalive is overdue`() = runTest {
         val manager = createManager(this)
-        val groupId = UUID.randomUUID()
+        val groupId = Uuid.random()
 
         wsMessages.tryEmit(
             SyncPlayGroupUpdateMessage(
-                messageId = UUID.randomUUID(),
+                messageId = Uuid.random().toJavaUuid(),
                 data =
                     SyncPlayGroupJoinedUpdate(
-                        groupId = groupId,
+                        groupId = groupId.toJavaUuid(),
                         data =
                             GroupInfoDto(
-                                groupId = groupId,
+                                groupId = groupId.toJavaUuid(),
                                 groupName = "Sleep Room",
                                 state = GroupStateType.IDLE,
                                 participants = listOf("David"),
@@ -1174,10 +1202,10 @@ class SyncPlayManagerTest {
     fun `refreshActiveGroup probes server membership via ping so same-account zombie session recovers on NotInGroup`() =
         runTest {
             val manager = createManager(this)
-            val groupId = UUID.randomUUID()
+            val groupId = Uuid.random()
             val groupSnapshot =
                 GroupInfoDto(
-                    groupId = groupId,
+                    groupId = groupId.toJavaUuid(),
                     groupName = "Shared Account Room",
                     state = GroupStateType.IDLE,
                     participants = listOf("David"),
@@ -1186,13 +1214,17 @@ class SyncPlayManagerTest {
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayGroupJoinedUpdate(groupId = groupId, data = groupSnapshot),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data =
+                        SyncPlayGroupJoinedUpdate(
+                            groupId = groupId.toJavaUuid(),
+                            data = groupSnapshot,
+                        ),
                 ),
             )
             runCurrent()
 
-            coEvery { syncPlayApi.syncPlayGetGroup(groupId) } returns
+            coEvery { syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()) } returns
                 mockk { every { content } returns groupSnapshot }
 
             manager.refreshActiveGroup()
@@ -1204,18 +1236,18 @@ class SyncPlayManagerTest {
             // Server detects orphaned session on ping and emits NotInGroup -> triggers recovery.
             val notInGroup =
                 mockk<SyncPlayNotInGroupUpdate>(relaxed = true) {
-                    every { this@mockk.groupId } returns groupId
+                    every { this@mockk.groupId } returns groupId.toJavaUuid()
                 }
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data = notInGroup,
                 ),
             )
             runCurrent()
 
             coVerify(exactly = 1) {
-                syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+                syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId.toJavaUuid()))
             }
         }
 
@@ -1223,19 +1255,19 @@ class SyncPlayManagerTest {
     fun `SendCommand STOP clearing activeGroupMedia does not trigger missing queue resync`() =
         runTest {
             val manager = createManager(this)
-            val groupId = UUID.randomUUID()
-            val itemId = UUID.randomUUID()
-            val playlistItemId = UUID.randomUUID()
+            val groupId = Uuid.random()
+            val itemId = Uuid.random()
+            val playlistItemId = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupId,
+                            groupId = groupId.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupId,
+                                    groupId = groupId.toJavaUuid(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("David"),
@@ -1248,7 +1280,10 @@ class SyncPlayManagerTest {
                 mockk<PlayQueueUpdate>(relaxed = true) {
                     every { playlist } returns
                         listOf(
-                            SyncPlayQueueItem(itemId = itemId, playlistItemId = playlistItemId),
+                            SyncPlayQueueItem(
+                                itemId = itemId.toJavaUuid(),
+                                playlistItemId = playlistItemId.toJavaUuid(),
+                            ),
                         )
                     every { playingItemIndex } returns 0
                     every { startPositionTicks } returns 0L
@@ -1258,8 +1293,9 @@ class SyncPlayManagerTest {
                 }
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
-                    data = SyncPlayPlayQueueUpdate(groupId = groupId, data = queueUpdate),
+                    messageId = Uuid.random().toJavaUuid(),
+                    data =
+                        SyncPlayPlayQueueUpdate(groupId = groupId.toJavaUuid(), data = queueUpdate),
                 ),
             )
             runCurrent()
@@ -1267,12 +1303,12 @@ class SyncPlayManagerTest {
 
             val stopCmd =
                 mockk<SendCommand>(relaxed = true) {
-                    every { this@mockk.groupId } returns groupId
-                    every { this@mockk.playlistItemId } returns playlistItemId
+                    every { this@mockk.groupId } returns groupId.toJavaUuid()
+                    every { this@mockk.playlistItemId } returns playlistItemId.toJavaUuid()
                     every { command } returns SendCommandType.STOP
                 }
             wsMessages.tryEmit(
-                SyncPlayCommandMessage(messageId = UUID.randomUUID(), data = stopCmd),
+                SyncPlayCommandMessage(messageId = Uuid.random().toJavaUuid(), data = stopCmd),
             )
             runCurrent()
 
@@ -1287,18 +1323,18 @@ class SyncPlayManagerTest {
             val notifications = mutableListOf<SyncPlayNotification>()
             backgroundScope.launch { manager.notifications.collect { notifications.add(it) } }
 
-            val groupA = UUID.randomUUID()
-            val groupB = UUID.randomUUID()
+            val groupA = Uuid.random()
+            val groupB = Uuid.random()
 
             wsMessages.tryEmit(
                 SyncPlayGroupUpdateMessage(
-                    messageId = UUID.randomUUID(),
+                    messageId = Uuid.random().toJavaUuid(),
                     data =
                         SyncPlayGroupJoinedUpdate(
-                            groupId = groupA,
+                            groupId = groupA.toJavaUuid(),
                             data =
                                 GroupInfoDto(
-                                    groupId = groupA,
+                                    groupId = groupA.toJavaUuid(),
                                     groupName = "Room A",
                                     state = GroupStateType.IDLE,
                                     participants = listOf("David"),
@@ -1317,13 +1353,13 @@ class SyncPlayManagerTest {
                 }
             val groupBDto =
                 GroupInfoDto(
-                    groupId = groupB,
+                    groupId = groupB.toJavaUuid(),
                     groupName = "Room B",
                     state = GroupStateType.IDLE,
                     participants = listOf("David"),
                     lastUpdatedAt = DateTime.now(),
                 )
-            coEvery { syncPlayApi.syncPlayGetGroup(groupB) } returns
+            coEvery { syncPlayApi.syncPlayGetGroup(groupB.toJavaUuid()) } returns
                 mockk { every { content } returns groupBDto }
 
             val result = manager.joinGroup(groupB)
@@ -1332,7 +1368,7 @@ class SyncPlayManagerTest {
             assertTrue(result.isSuccess)
             assertEquals(groupB, manager.state.value.activeGroup?.groupId)
             coVerify(exactly = 0) {
-                syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupA))
+                syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupA.toJavaUuid()))
             }
             assertFalse(notifications.any { it is SyncPlayNotification.Reconnected })
         }

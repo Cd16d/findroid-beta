@@ -127,11 +127,11 @@ import dev.jdtech.jellyfin.presentation.player.components.rememberVideoPlayerSta
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -227,7 +227,7 @@ internal fun calculatePipSourceRect(
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
-    itemId: UUID,
+    itemId: Uuid,
     itemKind: String,
     startFromBeginning: Boolean,
     onBack: () -> Unit,

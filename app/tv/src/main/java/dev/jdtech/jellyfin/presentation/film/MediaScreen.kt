@@ -25,12 +25,12 @@ import dev.jdtech.jellyfin.presentation.components.Direction
 import dev.jdtech.jellyfin.presentation.components.ItemCard
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun MediaScreen(
-    navigateToLibrary: (libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit,
+    navigateToLibrary: (libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit,
     isLoading: (Boolean) -> Unit,
     contentFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,

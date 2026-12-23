@@ -9,16 +9,18 @@ import androidx.work.workDataOf
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidSources
 import dev.jdtech.jellyfin.models.toFindroidMediaStreamDto
 import dev.jdtech.jellyfin.models.toFindroidTrickplayInfoDto
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.UUID
 import kotlin.math.ceil
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +29,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.jellyfin.sdk.model.api.MediaStreamType
 import timber.log.Timber
 
 /**
@@ -77,7 +78,7 @@ constructor(
                 params.inputData.getString(KEY_ITEM_ID) ?: return@withContext Result.failure()
             val itemId =
                 try {
-                    UUID.fromString(itemIdStr)
+                    Uuid.parse(itemIdStr)
                 } catch (e: IllegalArgumentException) {
                     Timber.e(e, "Invalid UUID string passed to MediaAttachmentsWorker: $itemIdStr")
                     return@withContext Result.failure()
@@ -205,7 +206,7 @@ constructor(
         }
     }
 
-    private suspend fun saveItemImages(id: UUID, imageMap: Map<String, String?>) {
+    private suspend fun saveItemImages(id: Uuid, imageMap: Map<String, String?>) {
         val baseDir = File(appContext.filesDir, "images/$id")
         baseDir.mkdirs()
 
@@ -285,8 +286,8 @@ constructor(
             if (isStopped) return
 
             // Check stream type: always download subtitles; only download audio if requested
-            val isSubtitle = stream.type == MediaStreamType.SUBTITLE
-            val isAudio = stream.type == MediaStreamType.AUDIO
+            val isSubtitle = stream.type == FindroidMediaStreamType.SUBTITLE
+            val isAudio = stream.type == FindroidMediaStreamType.AUDIO
 
             if (!isSubtitle && (!isAudio || !downloadExternalAudio)) {
                 continue
@@ -305,10 +306,11 @@ constructor(
 
             val streamId =
                 existing?.id
-                    ?: UUID.nameUUIDFromBytes(
-                        "${source.id}_${stream.index}_${stream.title}_${stream.language}_${stream.codec}_${stream.type}"
-                            .toByteArray(),
-                    )
+                    ?: java.util.UUID.nameUUIDFromBytes(
+                            "${source.id}_${stream.index}_${stream.title}_${stream.language}_${stream.codec}_${stream.type}"
+                                .toByteArray(),
+                        )
+                        .toKotlinUuid()
 
             val streamFile = File(downloadsDir, "${item.id}.${source.id}.${streamId}.$extension")
 

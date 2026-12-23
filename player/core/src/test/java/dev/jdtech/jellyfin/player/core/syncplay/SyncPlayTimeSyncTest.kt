@@ -9,7 +9,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -259,8 +259,8 @@ class SyncPlayTimeSyncTest {
         val anchorMs = 1_000_000L
         val mediaPlaying =
             SyncPlayActiveGroupMedia(
-                itemId = UUID.randomUUID(),
-                playlistItemId = UUID.randomUUID(),
+                itemId = Uuid.random(),
+                playlistItemId = Uuid.random(),
                 isGroupPlaying = true,
                 groupPositionMs = 12_000L,
                 anchorServerUtcMs = anchorMs,

@@ -66,7 +66,7 @@ import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUserEntry
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUsersState
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUsersViewModel
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 private sealed interface PendingUserUnlockAction {
@@ -84,7 +84,7 @@ fun SettingsUsersScreen(
     serverId: String?,
     onAddUserClick: () -> Unit,
     onPublicUserClick: (username: String) -> Unit,
-    onManageUserClick: (userId: UUID) -> Unit,
+    onManageUserClick: (userId: Uuid) -> Unit,
     navigateBack: () -> Unit,
     viewModel: SettingsUsersViewModel = koinViewModel(),
 ) {

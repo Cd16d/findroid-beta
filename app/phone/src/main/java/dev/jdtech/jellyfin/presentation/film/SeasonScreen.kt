@@ -50,6 +50,7 @@ import dev.jdtech.jellyfin.film.presentation.season.SeasonState
 import dev.jdtech.jellyfin.film.presentation.season.SeasonViewModel
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.isDownloaded
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
@@ -67,17 +68,16 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
-import java.util.UUID
-import org.jellyfin.sdk.model.api.BaseItemKind
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SeasonScreen(
-    seasonId: UUID,
+    seasonId: Uuid,
     navigateBack: () -> Unit,
     navigateHome: () -> Unit,
     navigateToItem: (item: FindroidItem) -> Unit,
-    navigateToSeries: (seriesId: UUID) -> Unit,
+    navigateToSeries: (seriesId: Uuid) -> Unit,
     navigateToDownloadPresets: () -> Unit = {},
     viewModel: SeasonViewModel = koinViewModel(),
     downloaderViewModel: DownloaderViewModel = koinViewModel(),
@@ -111,7 +111,7 @@ fun SeasonScreen(
                     if (castConnectionState == CastConnectionState.CONNECTED) {
                         castSessionViewModel.playItem(
                             seasonId,
-                            BaseItemKind.SEASON.serialName,
+                            FindroidItemKind.SEASON.serialName,
                             action.startFromBeginning,
                         )
                     } else if (syncPlayState.isActive && state.episodes.isNotEmpty()) {
@@ -129,13 +129,13 @@ fun SeasonScreen(
                         )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", targetEpisode.id.toString())
-                        intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)
+                        intent.putExtra("itemKind", FindroidItemKind.EPISODE.serialName)
                         intent.putExtra("startFromBeginning", action.startFromBeginning)
                         context.startActivity(intent)
                     } else {
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", seasonId.toString())
-                        intent.putExtra("itemKind", BaseItemKind.SEASON.serialName)
+                        intent.putExtra("itemKind", FindroidItemKind.SEASON.serialName)
                         intent.putExtra("startFromBeginning", action.startFromBeginning)
                         context.startActivity(intent)
                     }

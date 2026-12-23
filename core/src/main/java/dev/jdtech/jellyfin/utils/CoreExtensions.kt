@@ -5,24 +5,25 @@ import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.res.Resources
 import android.util.Base64
-import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidUserView
 import dev.jdtech.jellyfin.models.View
+import dev.jdtech.jellyfin.models.toJavaLocalDateTime
 import java.nio.charset.StandardCharsets
 import java.text.DateFormat
 import java.time.ZoneOffset
 import java.util.Date
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.DateTime
-import org.jellyfin.sdk.model.api.BaseItemDto
 
-fun BaseItemDto.toView(items: List<FindroidItem>): View {
+fun FindroidUserView.toView(items: List<FindroidItem>): View {
     return View(
-        id = id,
-        name = name ?: "",
+        id = Uuid.parse(id),
+        name = name,
         items = items,
-        type = CollectionType.fromString(collectionType?.serialName),
+        type = collectionType,
     )
 }
 
@@ -41,6 +42,8 @@ fun String.base64ToByteArray(): ByteArray {
 fun ByteArray.toBase64Str(): String {
     return Base64.encodeToString(this, Base64.URL_SAFE or Base64.NO_WRAP)
 }
+
+fun kotlinx.datetime.LocalDateTime.format(): String = this.toJavaLocalDateTime().format()
 
 fun DateTime.format(): String {
     val instant = this.toInstant(ZoneOffset.UTC)

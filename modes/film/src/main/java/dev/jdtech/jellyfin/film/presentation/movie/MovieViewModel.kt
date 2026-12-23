@@ -5,15 +5,15 @@ import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.film.domain.VideoMetadataParser
 import dev.jdtech.jellyfin.models.FindroidItemPerson
 import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidPersonKind
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jellyfin.sdk.model.api.PersonKind
 
 class MovieViewModel
 constructor(
@@ -24,9 +24,9 @@ constructor(
     private val _state = MutableStateFlow(MovieState())
     val state = _state.asStateFlow()
 
-    lateinit var movieId: UUID
+    lateinit var movieId: Uuid
 
-    fun loadMovie(movieId: UUID) {
+    fun loadMovie(movieId: Uuid) {
         this.movieId = movieId
         viewModelScope.launch {
             try {
@@ -55,7 +55,7 @@ constructor(
     private suspend fun getActors(item: FindroidMovie): List<FindroidItemPerson> {
         return withContext(Dispatchers.Default) {
             item.people
-                .filter { it.type == PersonKind.ACTOR }
+                .filter { it.type == FindroidPersonKind.ACTOR }
                 // Jellyfin 12+ returns a person once per role, keep one card per role
                 .distinctBy { it.id to it.role }
         }
@@ -63,13 +63,13 @@ constructor(
 
     private suspend fun getDirector(item: FindroidMovie): FindroidItemPerson? {
         return withContext(Dispatchers.Default) {
-            item.people.firstOrNull { it.type == PersonKind.DIRECTOR }
+            item.people.firstOrNull { it.type == FindroidPersonKind.DIRECTOR }
         }
     }
 
     private suspend fun getWriters(item: FindroidMovie): List<FindroidItemPerson> {
         return withContext(Dispatchers.Default) {
-            item.people.filter { it.type == PersonKind.WRITER }.distinctBy { it.id }
+            item.people.filter { it.type == FindroidPersonKind.WRITER }.distinctBy { it.id }
         }
     }
 

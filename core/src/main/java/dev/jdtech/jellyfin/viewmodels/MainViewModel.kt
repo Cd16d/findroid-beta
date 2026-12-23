@@ -9,7 +9,7 @@ import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,13 +48,13 @@ constructor(
     private var hasEvaluatedInitialPicker = false
     private var pendingPickerServerId: String? = null
     private val _showProfilePicker = MutableStateFlow(false)
-    private val _pendingSelectedUserId = MutableStateFlow<UUID?>(null)
+    private val _pendingSelectedUserId = MutableStateFlow<Uuid?>(null)
 
     fun setCastPlayerOpen(isOpen: Boolean) {
         _isCastPlayerOpen.value = isOpen
     }
 
-    fun dismissProfilePicker(selectedUserId: UUID? = null) {
+    fun dismissProfilePicker(selectedUserId: Uuid? = null) {
         pendingPickerServerId = null
         if (selectedUserId == null) {
             _pendingSelectedUserId.value = null
@@ -72,7 +72,7 @@ constructor(
         _showProfilePicker.value = true
     }
 
-    fun unlockActiveUser(userId: UUID) {
+    fun unlockActiveUser(userId: Uuid) {
         accountSecurityManager.markUnlocked(userId)
     }
 
@@ -283,7 +283,7 @@ constructor(
         val serversCount: Int,
         val hasCurrentServer: Boolean,
         val hasCurrentUser: Boolean,
-        val currentUserId: UUID?,
+        val currentUserId: Uuid?,
         val savedUsersCount: Int,
     )
 }

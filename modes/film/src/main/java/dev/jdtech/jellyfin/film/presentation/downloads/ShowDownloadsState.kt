@@ -4,7 +4,7 @@ import dev.jdtech.jellyfin.core.presentation.downloader.DownloadQueue
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.StorageTransferProgress
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 data class SeasonEpisodeGroup(
     val seasonNumber: Int,
@@ -18,13 +18,13 @@ data class ShowDownloadsState(
     val seasonGroups: List<SeasonEpisodeGroup> = emptyList(),
     val totalEpisodesCount: Int = 0,
     val totalDiskSizeFormatted: String = "0 B",
-    val selectedEpisodeIds: Set<UUID> = emptySet(),
+    val selectedEpisodeIds: Set<Uuid> = emptySet(),
     val isSelectionMode: Boolean = false,
-    val pendingDeletionIds: Map<UUID, Int> = emptyMap(),
+    val pendingDeletionIds: Map<Uuid, Int> = emptyMap(),
     val hasSdCard: Boolean = false,
     val displayExtraInfo: Boolean = false,
     val activeDownloads: List<DownloadQueue.Entry> = emptyList(),
-    val activeTransfers: Map<UUID, StorageTransferProgress> = emptyMap(),
+    val activeTransfers: Map<Uuid, StorageTransferProgress> = emptyMap(),
     val hideEpisodeSpoilers: Boolean = false,
     val error: Exception? = null,
 ) {

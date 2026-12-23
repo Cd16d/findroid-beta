@@ -27,13 +27,13 @@ import dev.jdtech.jellyfin.film.presentation.season.SeasonViewModel
 import dev.jdtech.jellyfin.presentation.components.EpisodeCard
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SeasonScreen(
-    seasonId: UUID,
-    navigateToPlayer: (itemId: UUID) -> Unit,
+    seasonId: Uuid,
+    navigateToPlayer: (itemId: Uuid) -> Unit,
     viewModel: SeasonViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()

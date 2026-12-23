@@ -3,7 +3,7 @@ package dev.jdtech.jellyfin.models
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.util.Locale
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -214,7 +214,7 @@ object DownloadQualityPresets {
             val list = mutableListOf<DownloadQualityPreset>()
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
-                val id = obj.optString("id", UUID.randomUUID().toString())
+                val id = obj.optString("id", Uuid.random().toString())
                 val isOriginal = obj.optBoolean("isOriginal", id == "original")
                 val customName = obj.optString("name").takeIf { it.isNotBlank() }
                 val maxHeight = obj.optInt("maxHeight", if (isOriginal) 0 else 1080)

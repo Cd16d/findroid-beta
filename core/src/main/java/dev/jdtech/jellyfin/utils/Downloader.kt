@@ -4,7 +4,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 interface Downloader {
     suspend fun downloadItem(
@@ -22,7 +22,7 @@ interface Downloader {
 
     suspend fun resumeDownload(downloadId: Long)
 
-    suspend fun deleteItem(item: FindroidItem, source: FindroidSource, userId: UUID? = null)
+    suspend fun deleteItem(item: FindroidItem, source: FindroidSource, userId: Uuid? = null)
 
     data class Progress(
         val status: DownloadStatus,
@@ -45,5 +45,5 @@ interface Downloader {
         onProgress: ((bytesTransferred: Long, totalBytes: Long) -> Unit)? = null,
     ): Result<Unit>
 
-    fun downloadUserImage(userId: UUID, imageTag: String?)
+    fun downloadUserImage(userId: Uuid, imageTag: String?)
 }

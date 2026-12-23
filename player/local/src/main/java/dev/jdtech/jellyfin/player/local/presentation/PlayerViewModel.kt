@@ -35,14 +35,18 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidItemPerson
 import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidPerson
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
+import dev.jdtech.jellyfin.models.JvmDeviceProfile
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.player.core.R as CoreR
 import dev.jdtech.jellyfin.player.core.domain.PlayMethodHelper
@@ -99,10 +103,10 @@ import dev.jdtech.jellyfin.utils.getTranslatablePartName
 import java.io.File
 import java.io.IOException
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -127,15 +131,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.PlayCommand
-import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import timber.log.Timber
 
 data class PlayerCollectionSection(
-    val id: UUID,
+    val id: Uuid,
     val name: String,
     val items: List<FindroidItem>,
 )
@@ -212,11 +214,11 @@ constructor(
         val fileLoaded: Boolean,
         val isFavorite: Boolean = false,
         val seasons: List<FindroidSeason> = emptyList(),
-        val selectedSeasonId: UUID? = null,
+        val selectedSeasonId: Uuid? = null,
         val seasonEpisodes: List<FindroidEpisode> = emptyList(),
         val isLoadingEpisodes: Boolean = false,
-        val currentEpisodeId: UUID? = null,
-        val seriesId: UUID? = null,
+        val currentEpisodeId: Uuid? = null,
+        val seriesId: Uuid? = null,
         val segments: List<FindroidSegment> = emptyList(),
         val currentImages: PlayerImages? = null,
         val mediaStreams: List<FindroidMediaStream> = emptyList(),
@@ -267,10 +269,10 @@ constructor(
         get() = selectedAudioStreamIndex
 
     private var currentSource: FindroidSource? = null
-    private var currentSourceItemId: UUID? = null
+    private var currentSourceItemId: Uuid? = null
     private var playSessionId: String? = null
     private var currentMediaSourceId: String? = null
-    private var currentPlayMethod: PlayMethod = PlayMethod.DIRECT_PLAY
+    private var currentPlayMethod: FindroidPlayMethod = FindroidPlayMethod.DIRECT_PLAY
 
     private val trackSelector = DefaultTrackSelector(application)
     var playWhenReady = true
@@ -316,7 +318,7 @@ constructor(
         }
     }
 
-    private fun resolveDurationForItem(itemId: UUID, fallbackDurationMs: Long): Long {
+    private fun resolveDurationForItem(itemId: Uuid, fallbackDurationMs: Long): Long {
         if (fallbackDurationMs > 0L) return fallbackDurationMs
         val currentRuntimeMs =
             _uiState.value.currentItem
@@ -338,7 +340,7 @@ constructor(
     private var sessionMeasuredSpeedBps: Int? = null
     private var currentMediaItemSegments: List<FindroidSegment> = emptyList()
     private var savedPreSyncPlaySpeed: Float? = null
-    private var activeInitializeItemId: UUID? = null
+    private var activeInitializeItemId: Uuid? = null
     private var hasStartedInitialLoad: Boolean = false
 
     // Segments preferences
@@ -573,7 +575,7 @@ constructor(
                 callbacks =
                     object : SyncPlayPlayerCallbacks {
                         override fun loadSyncPlayMediaItem(
-                            itemId: UUID,
+                            itemId: Uuid,
                             startPositionMs: Long,
                             autoPlay: Boolean,
                         ) {
@@ -595,7 +597,7 @@ constructor(
                         override fun hasInitializedPlayback(): Boolean = hasStartedInitialLoad
 
                         override fun isTranscodingStream(): Boolean =
-                            currentPlayMethod != PlayMethod.DIRECT_PLAY
+                            currentPlayMethod != FindroidPlayMethod.DIRECT_PLAY
 
                         override fun onSyncPlaySessionEntered() {
                             if (savedPreSyncPlaySpeed == null) {
@@ -698,7 +700,7 @@ constructor(
         }
 
     fun initializePlayer(
-        itemId: UUID,
+        itemId: Uuid,
         itemKind: String,
         startFromBeginning: Boolean,
         initialPositionOverrideMs: Long? = null,
@@ -851,8 +853,8 @@ constructor(
                 val window =
                     try {
                         val resolvedKind =
-                            BaseItemKind.fromNameOrNull(itemKind)
-                                ?: BaseItemKind.entries.firstOrNull {
+                            FindroidItemKind.fromNameOrNull(itemKind)
+                                ?: FindroidItemKind.entries.firstOrNull {
                                     it.name.equals(itemKind, ignoreCase = true) ||
                                         it.serialName.equals(
                                             itemKind,
@@ -861,17 +863,17 @@ constructor(
                                 }
                                 ?: repository.getItem(effectiveItemId)?.let { item ->
                                     when (item) {
-                                        is FindroidMovie -> BaseItemKind.MOVIE
-                                        is FindroidEpisode -> BaseItemKind.EPISODE
-                                        is FindroidShow -> BaseItemKind.SERIES
-                                        is FindroidSeason -> BaseItemKind.SEASON
+                                        is FindroidMovie -> FindroidItemKind.MOVIE
+                                        is FindroidEpisode -> FindroidItemKind.EPISODE
+                                        is FindroidShow -> FindroidItemKind.SERIES
+                                        is FindroidSeason -> FindroidItemKind.SEASON
                                         else -> null
                                     }
                                 }
                                 ?: if (itemKind.isBlank()) {
-                                    BaseItemKind.VIDEO
+                                    FindroidItemKind.VIDEO
                                 } else {
-                                    BaseItemKind.fromName(itemKind)
+                                    FindroidItemKind.fromName(itemKind)
                                 }
 
                         playlistManager.getInitialWindow(
@@ -936,7 +938,7 @@ constructor(
                             maxStreamingBitrate = requestMaxStreamingBitrate,
                             audioStreamIndex = selectedAudioStreamIndex,
                             mediaSourceId = currentMediaSourceId ?: currentSource?.id,
-                            deviceProfile = deviceProfile,
+                            deviceProfile = JvmDeviceProfile(deviceProfile),
                             enableDirectPlay = enableDirectPlay,
                         )
                     } catch (e: Exception) {
@@ -970,7 +972,7 @@ constructor(
                 val targetUri =
                     firstSource?.let { source ->
                         if (
-                            currentPlayMethod != PlayMethod.DIRECT_PLAY ||
+                            currentPlayMethod != FindroidPlayMethod.DIRECT_PLAY ||
                                 !source.transcodingUrl.isNullOrBlank()
                         ) {
                             StreamUtils.buildStreamUrl(
@@ -985,11 +987,14 @@ constructor(
                         }
                     } ?: startItem.mediaSourceUri
                 val initialSubtitles =
-                    if ((currentPlayMethod != PlayMethod.DIRECT_PLAY) && (firstSource != null)) {
+                    if (
+                        (currentPlayMethod != FindroidPlayMethod.DIRECT_PLAY) &&
+                            (firstSource != null)
+                    ) {
                         firstSource.mediaStreams
                             .asSequence()
                             .filter {
-                                (it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE) &&
+                                (it.type == FindroidMediaStreamType.SUBTITLE) &&
                                     (!it.path.isNullOrBlank())
                             }
                             .map { mediaStream ->
@@ -1131,7 +1136,7 @@ constructor(
         }
     }
 
-    fun loadItemMetadata(itemId: UUID) {
+    fun loadItemMetadata(itemId: Uuid) {
         loadMetadataJob?.cancel()
         loadCollectionsJob?.cancel()
         infoNavigationJob?.cancel()
@@ -1215,7 +1220,7 @@ constructor(
                                             maxStreamingBitrate = requestMaxStreamingBitrate,
                                             audioStreamIndex = selectedAudioStreamIndex,
                                             mediaSourceId = currentMediaSourceId,
-                                            deviceProfile = deviceProfile,
+                                            deviceProfile = JvmDeviceProfile(deviceProfile),
                                             enableDirectPlay = enableDirectPlay,
                                         )
                                     } catch (_: Exception) {
@@ -1249,7 +1254,7 @@ constructor(
 
                     if (
                         reloadStreamJob?.isActive != true &&
-                            currentPlayMethod != PlayMethod.DIRECT_PLAY &&
+                            currentPlayMethod != FindroidPlayMethod.DIRECT_PLAY &&
                             activeSource != null &&
                             !activeSource.transcodingUrl.isNullOrBlank()
                     ) {
@@ -1383,7 +1388,7 @@ constructor(
         }
     }
 
-    private suspend fun loadCollectionsForItem(itemId: UUID): List<PlayerCollectionSection> {
+    private suspend fun loadCollectionsForItem(itemId: Uuid): List<PlayerCollectionSection> {
         return try {
             val boxSets = repository.getItemCollections(itemId)
             if (boxSets.isEmpty()) return emptyList()
@@ -1435,7 +1440,7 @@ constructor(
      *
      * @param personId Unique [UUID] of the person to inspect.
      */
-    fun selectPerson(personId: UUID) {
+    fun selectPerson(personId: Uuid) {
         infoNavigationJob?.cancel()
         infoNavigationJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingInfoDestination = true) }
@@ -1446,7 +1451,8 @@ constructor(
                         val itemsDeferred = async {
                             repository.getPersonItems(
                                 personIds = listOf(personId),
-                                includeTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                                includeTypes =
+                                    listOf(FindroidItemKind.MOVIE, FindroidItemKind.SERIES),
                                 recursive = true,
                             )
                         }
@@ -1581,7 +1587,7 @@ constructor(
                                                     }
                                                     .thenBy { it.indexNumber },
                                             )
-                                    var firstEpisodeId: UUID? = null
+                                    var firstEpisodeId: Uuid? = null
                                     for (season in seasons) {
                                         val episode =
                                             repository
@@ -1616,8 +1622,8 @@ constructor(
         }
         val itemKind =
             when (item) {
-                is FindroidMovie -> BaseItemKind.MOVIE.serialName
-                is FindroidShow -> BaseItemKind.SERIES.serialName
+                is FindroidMovie -> FindroidItemKind.MOVIE.serialName
+                is FindroidShow -> FindroidItemKind.SERIES.serialName
                 else -> ""
             }
         initializePlayer(
@@ -1657,12 +1663,12 @@ constructor(
     fun selectAudioTrack(streamIndex: Int) {
         val streams = currentSource?.mediaStreams?.ifEmpty { null } ?: _uiState.value.mediaStreams
         val targetStream = streams.firstOrNull {
-            it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO && it.index == streamIndex
+            it.type == FindroidMediaStreamType.AUDIO && it.index == streamIndex
         }
 
-        val isDirectPlay = currentPlayMethod == PlayMethod.DIRECT_PLAY
+        val isDirectPlay = currentPlayMethod == FindroidPlayMethod.DIRECT_PLAY
         val internalStreams = streams.filter {
-            it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO && !it.isExternal
+            it.type == FindroidMediaStreamType.AUDIO && !it.isExternal
         }
         val targetInternalIndex = internalStreams.indexOfFirst { it.index == streamIndex }
 
@@ -1686,11 +1692,11 @@ constructor(
     fun updateAvailableAudioTracks() {
         val streams = currentSource?.mediaStreams?.ifEmpty { null } ?: _uiState.value.mediaStreams
         val audioStreams = streams.filter {
-            it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO
+            it.type == FindroidMediaStreamType.AUDIO
         }
 
         if (audioStreams.isNotEmpty()) {
-            val isDirect = currentPlayMethod == PlayMethod.DIRECT_PLAY
+            val isDirect = currentPlayMethod == FindroidPlayMethod.DIRECT_PLAY
             val currentActiveIndex: Int? =
                 selectedAudioStreamIndex
                     ?: if (!isDirect) {
@@ -1844,7 +1850,7 @@ constructor(
 
         val subtitleStreams =
             _uiState.value.mediaStreams.filter {
-                it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE
+                it.type == FindroidMediaStreamType.SUBTITLE
             }
 
         val defaultIndex =
@@ -1870,7 +1876,7 @@ constructor(
 
     private fun reloadMediaStream(targetInternalTrackIndex: Int? = null) {
         val currentMediaId = player.currentMediaItem?.mediaId ?: return
-        val itemId = UUID.fromString(currentMediaId)
+        val itemId = Uuid.parse(currentMediaId)
 
         val playerPos = player.currentPosition
         val currentPositionMs =
@@ -1967,7 +1973,7 @@ constructor(
                         maxStreamingBitrate = requestMaxStreamingBitrate,
                         audioStreamIndex = selectedAudioStreamIndex,
                         mediaSourceId = currentMediaSourceId ?: currentSource?.id,
-                        deviceProfile = deviceProfile,
+                        deviceProfile = JvmDeviceProfile(deviceProfile),
                         enableDirectPlay = enableDirectPlay,
                     )
                 val newSource = sources.firstOrNull() ?: return@launch
@@ -1987,7 +1993,7 @@ constructor(
 
                 val newStreamUrl =
                     if (
-                        currentPlayMethod != PlayMethod.DIRECT_PLAY ||
+                        currentPlayMethod != FindroidPlayMethod.DIRECT_PLAY ||
                             !newSource.transcodingUrl.isNullOrBlank()
                     ) {
                         StreamUtils.buildStreamUrl(
@@ -2025,11 +2031,11 @@ constructor(
 
                 val currentItemObj = items.firstOrNull { it.itemId == itemId } ?: return@launch
                 val updatedSubtitles =
-                    if (currentPlayMethod != PlayMethod.DIRECT_PLAY) {
+                    if (currentPlayMethod != FindroidPlayMethod.DIRECT_PLAY) {
                         newSource.mediaStreams
                             .asSequence()
                             .filter {
-                                it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE &&
+                                it.type == FindroidMediaStreamType.SUBTITLE &&
                                     !it.path.isNullOrBlank()
                             }
                             .map { mediaStream ->
@@ -2289,7 +2295,7 @@ constructor(
             return application.getString(CoreR.string.quality_auto_original_direct_play)
         val videoStream =
             source?.mediaStreams?.firstOrNull {
-                it.type == org.jellyfin.sdk.model.api.MediaStreamType.VIDEO
+                it.type == FindroidMediaStreamType.VIDEO
             }
         val availableTiers =
             VideoQualityOption.getAvailableResolutions(
@@ -2317,22 +2323,24 @@ constructor(
     ): PlaybackInfoData {
         val backendName = if (isMpv) "MPV" else "ExoPlayer"
         val videoStream = streams.firstOrNull {
-            it.type == org.jellyfin.sdk.model.api.MediaStreamType.VIDEO
+            it.type == FindroidMediaStreamType.VIDEO
         }
         val audioStream =
             streams.firstOrNull {
-                it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO &&
+                it.type == FindroidMediaStreamType.AUDIO &&
                     (it.index == selectedExternalAudioStreamIndex || it.isDefault == true)
-            } ?: streams.firstOrNull { it.type == org.jellyfin.sdk.model.api.MediaStreamType.AUDIO }
+            } ?: streams.firstOrNull { it.type == FindroidMediaStreamType.AUDIO }
 
         val playMethodStr =
             when (currentPlayMethod) {
-                PlayMethod.DIRECT_PLAY -> application.getString(CoreR.string.quality_direct_play)
-                PlayMethod.DIRECT_STREAM ->
+                FindroidPlayMethod.DIRECT_PLAY ->
+                    application.getString(CoreR.string.quality_direct_play)
+                FindroidPlayMethod.DIRECT_STREAM ->
                     application.getString(CoreR.string.play_method_direct_stream)
-                PlayMethod.TRANSCODE -> application.getString(CoreR.string.play_method_transcode)
+                FindroidPlayMethod.TRANSCODE ->
+                    application.getString(CoreR.string.play_method_transcode)
             }
-        val isTranscoding = currentPlayMethod == PlayMethod.TRANSCODE
+        val isTranscoding = currentPlayMethod == FindroidPlayMethod.TRANSCODE
 
         val containerExt =
             source.container?.uppercase() ?: source.name.substringAfterLast('.', "MKV").uppercase()
@@ -2398,23 +2406,24 @@ constructor(
                 .ifBlank { null }
 
         val transcodeReasons =
-            if (currentPlayMethod == PlayMethod.DIRECT_PLAY) emptyList()
+            if (currentPlayMethod == FindroidPlayMethod.DIRECT_PLAY) emptyList()
             else PlaybackInfoFormatter.parseTranscodeReasons(application, source.transcodingUrl)
 
         val uri = runCatching { source.transcodingUrl?.toUri() }.getOrNull()
 
         val transcodeVideoCodec =
             when (currentPlayMethod) {
-                PlayMethod.TRANSCODE -> uri?.getQueryParameter("VideoCodec")?.uppercase() ?: "H264"
-                PlayMethod.DIRECT_STREAM ->
+                FindroidPlayMethod.TRANSCODE ->
+                    uri?.getQueryParameter("VideoCodec")?.uppercase() ?: "H264"
+                FindroidPlayMethod.DIRECT_STREAM ->
                     application.getString(CoreR.string.playback_info_codec_copy)
 
-                PlayMethod.DIRECT_PLAY -> null
+                FindroidPlayMethod.DIRECT_PLAY -> null
             }
 
         val transcodeAudioCodec =
             when (currentPlayMethod) {
-                PlayMethod.TRANSCODE -> {
+                FindroidPlayMethod.TRANSCODE -> {
                     val aCodec = uri?.getQueryParameter("AudioCodec")?.uppercase() ?: "AAC"
                     val aChannels = uri?.getQueryParameter("AudioChannels")
                     if (aChannels != null) {
@@ -2428,7 +2437,7 @@ constructor(
                     }
                 }
 
-                PlayMethod.DIRECT_STREAM -> {
+                FindroidPlayMethod.DIRECT_STREAM -> {
                     val aCodec = uri?.getQueryParameter("AudioCodec")
                     if (aCodec != null && !aCodec.equals("copy", ignoreCase = true)) {
                         aCodec.uppercase()
@@ -2437,11 +2446,11 @@ constructor(
                     }
                 }
 
-                PlayMethod.DIRECT_PLAY -> null
+                FindroidPlayMethod.DIRECT_PLAY -> null
             }
 
         val transcodeResolution =
-            if (currentPlayMethod == PlayMethod.TRANSCODE) {
+            if (currentPlayMethod == FindroidPlayMethod.TRANSCODE) {
                 val maxHeight = uri?.getQueryParameter("MaxHeight")?.toIntOrNull()
                 val maxWidth = uri?.getQueryParameter("MaxWidth")?.toIntOrNull()
                 val origW = videoStream?.width
@@ -2457,7 +2466,7 @@ constructor(
             } else null
 
         val transcodeBitrate =
-            if (currentPlayMethod == PlayMethod.TRANSCODE) {
+            if (currentPlayMethod == FindroidPlayMethod.TRANSCODE) {
                 val vBitrate =
                     uri?.getQueryParameter("VideoBitRate")?.toIntOrNull()
                         ?: uri?.getQueryParameter("videoBitRate")?.toIntOrNull()
@@ -2482,7 +2491,7 @@ constructor(
                     ),
                 nerdStats = PlaybackNerdStats(videoOutput = currentMpvVideoOutput),
                 transcode =
-                    if (isTranscoding || currentPlayMethod == PlayMethod.DIRECT_STREAM) {
+                    if (isTranscoding || currentPlayMethod == FindroidPlayMethod.DIRECT_STREAM) {
                         TranscodePlaybackInfo(
                             videoCodec = transcodeVideoCodec,
                             audioCodec = transcodeAudioCodec,
@@ -2616,25 +2625,26 @@ constructor(
             )
         }
 
-        if (currentPlayMethod != PlayMethod.DIRECT_PLAY) {
+        if (currentPlayMethod != FindroidPlayMethod.DIRECT_PLAY) {
             viewModelScope.launch {
                 val transInfo = repository.getActiveTranscodingInfo(playSessionId) ?: return@launch
-                if (transInfo.isVideoDirect && currentPlayMethod == PlayMethod.TRANSCODE) {
-                    currentPlayMethod = PlayMethod.DIRECT_STREAM
+                if (transInfo.isVideoDirect && currentPlayMethod == FindroidPlayMethod.TRANSCODE) {
+                    currentPlayMethod = FindroidPlayMethod.DIRECT_STREAM
                 } else if (
-                    !transInfo.isVideoDirect && currentPlayMethod == PlayMethod.DIRECT_STREAM
+                    !transInfo.isVideoDirect &&
+                        currentPlayMethod == FindroidPlayMethod.DIRECT_STREAM
                 ) {
-                    currentPlayMethod = PlayMethod.TRANSCODE
+                    currentPlayMethod = FindroidPlayMethod.TRANSCODE
                 }
                 val playMethodStr =
                     when (currentPlayMethod) {
-                        PlayMethod.DIRECT_PLAY ->
+                        FindroidPlayMethod.DIRECT_PLAY ->
                             application.getString(CoreR.string.quality_direct_play)
 
-                        PlayMethod.DIRECT_STREAM ->
+                        FindroidPlayMethod.DIRECT_STREAM ->
                             application.getString(CoreR.string.play_method_direct_stream)
 
-                        PlayMethod.TRANSCODE ->
+                        FindroidPlayMethod.TRANSCODE ->
                             application.getString(CoreR.string.play_method_transcode)
                     }
                 val backendName = if (isMpv) "MPV" else "ExoPlayer"
@@ -2647,7 +2657,7 @@ constructor(
                     val origFps =
                         state.mediaStreams
                             .firstOrNull {
-                                it.type == org.jellyfin.sdk.model.api.MediaStreamType.VIDEO
+                                it.type == FindroidMediaStreamType.VIDEO
                             }
                             ?.frameRate
 
@@ -2671,7 +2681,7 @@ constructor(
                             ?: existingTranscode.bitrate
 
                     val resText =
-                        if (currentPlayMethod == PlayMethod.DIRECT_STREAM) {
+                        if (currentPlayMethod == FindroidPlayMethod.DIRECT_STREAM) {
                             currentInfo.playback.videoResolution
                         } else if (transInfo.width != null && transInfo.height != null) {
                             "${transInfo.width}x${transInfo.height}"
@@ -2679,7 +2689,8 @@ constructor(
 
                     val vCodec =
                         if (
-                            currentPlayMethod == PlayMethod.DIRECT_STREAM || transInfo.isVideoDirect
+                            currentPlayMethod == FindroidPlayMethod.DIRECT_STREAM ||
+                                transInfo.isVideoDirect
                         ) {
                             application.getString(CoreR.string.playback_info_codec_copy)
                         } else {
@@ -2707,7 +2718,7 @@ constructor(
                         if (transInfo.transcodeReasons.isNotEmpty()) {
                             PlaybackInfoFormatter.parseTranscodeReasonKeys(
                                 application,
-                                transInfo.transcodeReasons.map { it.serialName },
+                                transInfo.transcodeReasons,
                             )
                         } else existingTranscode.reasons
 
@@ -2793,7 +2804,7 @@ constructor(
 
     fun toggleFavorite() {
         val currentMediaId = player.currentMediaItem?.mediaId ?: return
-        val itemId = UUID.fromString(currentMediaId)
+        val itemId = Uuid.parse(currentMediaId)
         val currentlyFavorite = _uiState.value.isFavorite
         viewModelScope.launch {
             try {
@@ -2828,14 +2839,14 @@ constructor(
         }
         initializePlayer(
             itemId = episode.id,
-            itemKind = BaseItemKind.EPISODE.serialName,
+            itemKind = FindroidItemKind.EPISODE.serialName,
             startFromBeginning = false,
         )
     }
 
     private var selectSeasonJob: Job? = null
 
-    fun selectSeason(seasonId: UUID) {
+    fun selectSeason(seasonId: Uuid) {
         val series = _uiState.value.seriesId ?: return
         if (
             _uiState.value.selectedSeasonId == seasonId &&
@@ -2938,7 +2949,7 @@ constructor(
             val position = if (rawPos >= 0L) rawPos else lastKnownPositionMs
             val expectedId =
                 (player.currentMediaItem?.mediaId ?: currentPlayingMediaId)?.let {
-                    runCatching { UUID.fromString(it) }.getOrNull()
+                    runCatching { Uuid.parse(it) }.getOrNull()
                 }
             val rawDur = player.duration
             val duration =
@@ -3016,7 +3027,7 @@ constructor(
         }
         val mediaUuid =
             (player.currentMediaItem?.mediaId ?: currentPlayingMediaId)?.let {
-                runCatching { UUID.fromString(it) }.getOrNull()
+                runCatching { Uuid.parse(it) }.getOrNull()
             } ?: return
         lastKnownPositionMs = currentPos
         savedStateHandle["position"] = currentPos
@@ -3064,7 +3075,7 @@ constructor(
         if (selectedTextIdx < 0) return -1
         val subtitleStreams =
             (currentSource?.mediaStreams?.ifEmpty { null } ?: _uiState.value.mediaStreams).filter {
-                it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE
+                it.type == FindroidMediaStreamType.SUBTITLE
             }
         return subtitleStreams.getOrNull(selectedTextIdx)?.index ?: selectedTextIdx
     }
@@ -3160,14 +3171,14 @@ constructor(
 
         val previousMediaId = currentPlayingMediaId
         val previousItemUuid = previousMediaId?.let {
-            runCatching { UUID.fromString(it) }.getOrNull()
+            runCatching { Uuid.parse(it) }.getOrNull()
         }
         val previousPositionMs = lastKnownPositionMs
         val previousDurationMs =
             previousItemUuid?.let { resolveDurationForItem(it, lastKnownDurationMs) }
                 ?: lastKnownDurationMs
         val activeReportedItemId = playbackManager.currentItemId
-        val newItemUuid = newMediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val newItemUuid = newMediaId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
         val shouldStopPrevious =
             playbackManager.isReporting &&
                 activeReportedItemId != null &&
@@ -3238,7 +3249,7 @@ constructor(
             currentSource = null
             currentSourceItemId = null
             selectedAudioStreamIndex = null
-            currentPlayMethod = PlayMethod.DIRECT_PLAY
+            currentPlayMethod = FindroidPlayMethod.DIRECT_PLAY
         }
         val parentIndexNumber = item.parentIndexNumber
         val indexNumber = item.indexNumber
@@ -3356,7 +3367,7 @@ constructor(
         }
     }
 
-    private fun updateQueueAvailability(currentItemId: UUID? = null) {
+    private fun updateQueueAvailability(currentItemId: Uuid? = null) {
         val syncState = syncPlayManager.state.value
         if (syncState.isActive) {
             val hasPrev = syncState.playingItemIndex > 0
@@ -3368,7 +3379,7 @@ constructor(
             currentItemId
                 ?: currentPlayingMediaId?.let {
                     runCatching {
-                        UUID.fromString(
+                        Uuid.parse(
                             it,
                         )
                     }
@@ -3384,7 +3395,7 @@ constructor(
      * Maintains a background ±[QUEUE_RUNWAY] episode buffer ([N-2, N-1, N, N+1, N+2]) around
      * [anchorItemId] without blocking playback startup or transitions.
      */
-    private fun ensureQueueRunway(anchorItemId: UUID): Job {
+    private fun ensureQueueRunway(anchorItemId: Uuid): Job {
         queueRunwayJob?.cancel()
         if (syncPlayManager.state.value.isActive) {
             val completedJob = Job().apply { complete() }
@@ -3499,7 +3510,7 @@ constructor(
             return
         }
         val activeId =
-            currentPlayingMediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+            currentPlayingMediaId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return
         if (!playlistManager.hasPreviousInPlaylist(activeId)) {
             updateQueueAvailability(activeId)
             return
@@ -3533,7 +3544,7 @@ constructor(
             return
         }
         val activeId =
-            currentPlayingMediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+            currentPlayingMediaId?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return
         if (!playlistManager.hasNextInPlaylist(activeId)) {
             updateQueueAvailability(activeId)
             return
@@ -3598,7 +3609,7 @@ constructor(
         val position = if (rawPos >= 0L) rawPos else lastKnownPositionMs
         val rawDur = player.duration
         val duration = if (rawDur > 0L) rawDur else lastKnownDurationMs
-        val itemUuid = runCatching { UUID.fromString(mediaId) }.getOrNull()
+        val itemUuid = runCatching { Uuid.parse(mediaId) }.getOrNull()
 
         viewModelScope.launch {
             if (itemUuid != null) {
@@ -3698,7 +3709,7 @@ constructor(
         }
         val subtitleStreams =
             (currentSource?.mediaStreams?.ifEmpty { null } ?: _uiState.value.mediaStreams).filter {
-                it.type == org.jellyfin.sdk.model.api.MediaStreamType.SUBTITLE
+                it.type == FindroidMediaStreamType.SUBTITLE
             }
         val streamListIdx = subtitleStreams.indexOfFirst { it.index == streamIndex }
         val textGroups =
@@ -3711,7 +3722,7 @@ constructor(
     private val remotePlaybackTarget =
         object : RemotePlaybackTarget {
             override fun onRemotePlay(
-                itemIds: List<UUID>,
+                itemIds: List<Uuid>,
                 startIndex: Int,
                 startPositionMs: Long?,
                 playCommand: PlayCommand,
@@ -4168,7 +4179,7 @@ constructor(
         if (isPlaying) {
             startPlaybackProgressJob()
             val mediaId = player.currentMediaItem?.mediaId ?: currentPlayingMediaId
-            val mediaUuid = mediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            val mediaUuid = mediaId?.let { runCatching { Uuid.parse(it) }.getOrNull() }
             if (
                 mediaUuid != null &&
                     (!playbackManager.isReporting || playbackManager.currentItemId != mediaUuid)

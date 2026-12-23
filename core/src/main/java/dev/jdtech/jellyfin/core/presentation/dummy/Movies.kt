@@ -2,16 +2,16 @@ package dev.jdtech.jellyfin.core.presentation.dummy
 
 import dev.jdtech.jellyfin.models.FindroidImages
 import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
-import java.time.LocalDateTime
-import java.util.UUID
-import org.jellyfin.sdk.model.api.MediaStreamType
+import kotlin.uuid.Uuid
+import kotlinx.datetime.LocalDateTime
 
 val dummyMovie =
     FindroidMovie(
-        id = UUID.randomUUID(),
+        id = Uuid.random(),
         name = "Alita: Battle Angel",
         originalTitle = null,
         overview =
@@ -30,7 +30,7 @@ val dummyMovie =
                                 title = "",
                                 displayTitle = "",
                                 language = "en",
-                                type = MediaStreamType.VIDEO,
+                                type = FindroidMediaStreamType.VIDEO,
                                 codec = "hevc",
                                 isExternal = false,
                                 path = "",

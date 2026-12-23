@@ -78,6 +78,7 @@ import dev.jdtech.jellyfin.models.FindroidItemPerson
 import dev.jdtech.jellyfin.models.FindroidItemPersonImage
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidPerson
+import dev.jdtech.jellyfin.models.FindroidPersonKind
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImages
@@ -88,8 +89,7 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import java.util.Locale
-import java.util.UUID
-import org.jellyfin.sdk.model.api.PersonKind
+import kotlin.uuid.Uuid
 
 /**
  * In-player information view presenting movie, series, or episode artwork, metadata, ratings,
@@ -211,7 +211,7 @@ private fun PlayerMediaDetailsContent(
     currentShow: FindroidShow?,
     people: List<FindroidItemPerson>,
     collections: List<PlayerCollectionSection>,
-    currentPlayingRootId: UUID?,
+    currentPlayingRootId: Uuid?,
     onPersonClick: (FindroidItemPerson) -> Unit,
     onMediaItemClick: (FindroidItem) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -295,18 +295,23 @@ private fun PlayerMediaDetailsContent(
     val cast =
         remember(people) {
             people
-                .filter { it.type == PersonKind.ACTOR || it.type == PersonKind.GUEST_STAR }
+                .filter {
+                    it.type == FindroidPersonKind.ACTOR || it.type == FindroidPersonKind.GUEST_STAR
+                }
                 .distinctBy { it.id to it.role }
         }
 
     val crew =
         remember(people) {
             people
-                .filter { it.type != PersonKind.ACTOR && it.type != PersonKind.GUEST_STAR }
+                .filter {
+                    it.type != FindroidPersonKind.ACTOR && it.type != FindroidPersonKind.GUEST_STAR
+                }
                 .distinctBy { (it.id to it.type) to it.role }
         }
 
-    val artworkUri = item?.images?.primary?.uri ?: fallbackImages?.primary?.uri
+    val artworkUri =
+        item?.images?.primary?.uri?.let(android.net.Uri::parse) ?: fallbackImages?.primary?.uri
     val artworkBlurHash = item?.images?.primary?.blurHash ?: fallbackImages?.primary?.blurHash
 
     PlayerItemInfoLayout(
@@ -355,7 +360,7 @@ private fun PlayerItemInfoLayout(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     collections: List<PlayerCollectionSection> = emptyList(),
-    currentPlayingRootId: UUID? = null,
+    currentPlayingRootId: Uuid? = null,
     onBack: (() -> Unit)? = null,
     onPlay: (() -> Unit)? = null,
     onMediaItemClick: (FindroidItem) -> Unit = {},
@@ -892,9 +897,9 @@ private fun PlayerPersonRow(
             val roleText =
                 person.role.ifBlank {
                     when (person.type) {
-                        PersonKind.DIRECTOR -> stringResource(id = PlayerR.string.director)
-                        PersonKind.WRITER -> stringResource(id = PlayerR.string.writer)
-                        PersonKind.PRODUCER -> stringResource(id = PlayerR.string.producer)
+                        FindroidPersonKind.DIRECTOR -> stringResource(id = PlayerR.string.director)
+                        FindroidPersonKind.WRITER -> stringResource(id = PlayerR.string.writer)
+                        FindroidPersonKind.PRODUCER -> stringResource(id = PlayerR.string.producer)
                         else ->
                             person.type.name.lowercase().replaceFirstChar {
                                 if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString()
@@ -933,7 +938,7 @@ private fun PlayerPersonDetailContent(
     onMediaItemClick: (FindroidItem) -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
-    currentPlayingRootId: UUID? = null,
+    currentPlayingRootId: Uuid? = null,
 ) {
     Column(
         modifier =
@@ -1106,7 +1111,7 @@ private fun PlayerPersonDetailContent(
 private fun PlayerMediaCollectionSectionCard(
     title: String,
     items: List<FindroidItem>,
-    currentPlayingRootId: UUID?,
+    currentPlayingRootId: Uuid?,
     onItemClick: (FindroidItem) -> Unit,
     modifier: Modifier = Modifier,
     emptyMessage: String = "",
@@ -1303,16 +1308,16 @@ private fun PlayerHorizontalMediaCard(
 private val dummyPreviewCast =
     listOf(
         FindroidItemPerson(
-            id = UUID.randomUUID(),
+            id = Uuid.random(),
             name = "Bryan Cranston",
-            type = PersonKind.ACTOR,
+            type = FindroidPersonKind.ACTOR,
             role = "Walter White",
             image = FindroidItemPersonImage(uri = null, blurHash = null),
         ),
         FindroidItemPerson(
-            id = UUID.randomUUID(),
+            id = Uuid.random(),
             name = "Aaron Paul",
-            type = PersonKind.ACTOR,
+            type = FindroidPersonKind.ACTOR,
             role = "Jesse Pinkman",
             image = FindroidItemPersonImage(uri = null, blurHash = null),
         ),
@@ -1321,16 +1326,16 @@ private val dummyPreviewCast =
 private val dummyPreviewCrew =
     listOf(
         FindroidItemPerson(
-            id = UUID.randomUUID(),
+            id = Uuid.random(),
             name = "Vince Gilligan",
-            type = PersonKind.DIRECTOR,
+            type = FindroidPersonKind.DIRECTOR,
             role = "Director",
             image = FindroidItemPersonImage(uri = null, blurHash = null),
         ),
         FindroidItemPerson(
-            id = UUID.randomUUID(),
+            id = Uuid.random(),
             name = "Mark Johnson",
-            type = PersonKind.PRODUCER,
+            type = FindroidPersonKind.PRODUCER,
             role = "Executive Producer",
             image = FindroidItemPersonImage(uri = null, blurHash = null),
         ),
@@ -1365,7 +1370,7 @@ private fun PlayerItemInfoMoviePreview() {
                     collections =
                         listOf(
                             PlayerCollectionSection(
-                                id = UUID.randomUUID(),
+                                id = Uuid.random(),
                                 name = "Christopher Nolan Collection",
                                 items = listOf(dummyMovie, dummyShow),
                             ),
@@ -1407,7 +1412,7 @@ private fun PlayerItemInfoInspectedPreview() {
                     collections =
                         listOf(
                             PlayerCollectionSection(
-                                id = UUID.randomUUID(),
+                                id = Uuid.random(),
                                 name = "Breaking Bad Universe",
                                 items = listOf(dummyShow, dummyEpisode),
                             ),

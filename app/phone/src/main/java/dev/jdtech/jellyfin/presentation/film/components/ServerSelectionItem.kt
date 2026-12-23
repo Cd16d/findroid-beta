@@ -35,14 +35,14 @@ import dev.jdtech.jellyfin.core.presentation.dummy.dummyServerAddress
 import dev.jdtech.jellyfin.models.ServerWithAddresses
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 @Composable
 fun ServerSelectionItem(
     server: ServerWithAddresses,
     selected: Boolean,
     onClick: () -> Unit,
-    onClickAddress: (addressId: UUID) -> Unit,
+    onClickAddress: (addressId: Uuid) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OutlinedCard(

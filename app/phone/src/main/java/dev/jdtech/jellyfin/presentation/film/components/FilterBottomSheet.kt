@@ -51,15 +51,15 @@ import dev.jdtech.jellyfin.film.presentation.search.FilterCategory
 import dev.jdtech.jellyfin.film.presentation.search.SearchAction
 import dev.jdtech.jellyfin.film.presentation.search.SearchState
 import dev.jdtech.jellyfin.film.presentation.search.VideoQuality
+import dev.jdtech.jellyfin.models.FindroidItemFilter
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidSeriesStatus
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.ItemFilter
-import org.jellyfin.sdk.model.api.SeriesStatus
 
 /**
  * Modal bottom sheet displaying filter options for the selected active filter category.
@@ -508,7 +508,7 @@ private val CategoryUiConfigs: Map<FilterCategory, CategoryUiConfig> =
                     }
                 },
                 onToggle = { id, onAction ->
-                    ItemFilter.fromNameOrNull(id)?.let {
+                    FindroidItemFilter.fromNameOrNull(id)?.let {
                         onAction(SearchAction.ToggleItemFilter(it))
                     }
                 },
@@ -528,7 +528,7 @@ private val CategoryUiConfigs: Map<FilterCategory, CategoryUiConfig> =
                     }
                 },
                 onToggle = { id, onAction ->
-                    SeriesStatus.fromNameOrNull(id)?.let {
+                    FindroidSeriesStatus.fromNameOrNull(id)?.let {
                         onAction(SearchAction.ToggleSeriesStatus(it))
                     }
                 },
@@ -548,7 +548,7 @@ private val CategoryUiConfigs: Map<FilterCategory, CategoryUiConfig> =
                     }
                 },
                 onToggle = { id, onAction ->
-                    BaseItemKind.fromNameOrNull(id)?.let {
+                    FindroidItemKind.fromNameOrNull(id)?.let {
                         onAction(SearchAction.ToggleContentType(it))
                     }
                 },
@@ -671,37 +671,37 @@ fun getCategoryLabel(category: FilterCategory): String = stringResource(category
 fun getCategoryIcon(category: FilterCategory): Int =
     category.config.iconRes ?: CoreR.drawable.ic_funnel
 
-private val ItemKindLabelMap: Map<BaseItemKind, Int> =
+private val ItemKindLabelMap: Map<FindroidItemKind, Int> =
     mapOf(
-        BaseItemKind.MOVIE to CoreR.string.movies_label,
-        BaseItemKind.SERIES to CoreR.string.shows_label,
-        BaseItemKind.EPISODE to CoreR.string.episodes_label,
-        BaseItemKind.SEASON to CoreR.string.seasons_label,
-        BaseItemKind.BOX_SET to CoreR.string.collections_label,
-        BaseItemKind.TRAILER to CoreR.string.trailers_label,
-        BaseItemKind.VIDEO to CoreR.string.videos_label,
-        BaseItemKind.MUSIC_VIDEO to CoreR.string.music_videos_label,
-        BaseItemKind.MUSIC_ALBUM to CoreR.string.albums_label,
-        BaseItemKind.MUSIC_ARTIST to CoreR.string.artists_label,
-        BaseItemKind.AUDIO to CoreR.string.tracks_label,
-        BaseItemKind.PLAYLIST to CoreR.string.playlists_label,
-        BaseItemKind.BOOK to CoreR.string.books_label,
-        BaseItemKind.PHOTO to CoreR.string.photos_label,
+        FindroidItemKind.MOVIE to CoreR.string.movies_label,
+        FindroidItemKind.SERIES to CoreR.string.shows_label,
+        FindroidItemKind.EPISODE to CoreR.string.episodes_label,
+        FindroidItemKind.SEASON to CoreR.string.seasons_label,
+        FindroidItemKind.BOX_SET to CoreR.string.collections_label,
+        FindroidItemKind.TRAILER to CoreR.string.trailers_label,
+        FindroidItemKind.VIDEO to CoreR.string.videos_label,
+        FindroidItemKind.MUSIC_VIDEO to CoreR.string.music_videos_label,
+        FindroidItemKind.MUSIC_ALBUM to CoreR.string.albums_label,
+        FindroidItemKind.MUSIC_ARTIST to CoreR.string.artists_label,
+        FindroidItemKind.AUDIO to CoreR.string.tracks_label,
+        FindroidItemKind.PLAYLIST to CoreR.string.playlists_label,
+        FindroidItemKind.BOOK to CoreR.string.books_label,
+        FindroidItemKind.PHOTO to CoreR.string.photos_label,
     )
 
-private val ItemFilterLabelMap: Map<ItemFilter, Int> =
+private val ItemFilterLabelMap: Map<FindroidItemFilter, Int> =
     mapOf(
-        ItemFilter.IS_UNPLAYED to CoreR.string.filter_unplayed,
-        ItemFilter.IS_PLAYED to CoreR.string.filter_played,
-        ItemFilter.IS_FAVORITE to CoreR.string.filter_favorite,
-        ItemFilter.IS_RESUMABLE to CoreR.string.filter_resumable,
+        FindroidItemFilter.IS_UNPLAYED to CoreR.string.filter_unplayed,
+        FindroidItemFilter.IS_PLAYED to CoreR.string.filter_played,
+        FindroidItemFilter.IS_FAVORITE to CoreR.string.filter_favorite,
+        FindroidItemFilter.IS_RESUMABLE to CoreR.string.filter_resumable,
     )
 
-private val SeriesStatusLabelMap: Map<SeriesStatus, Int> =
+private val SeriesStatusLabelMap: Map<FindroidSeriesStatus, Int> =
     mapOf(
-        SeriesStatus.CONTINUING to CoreR.string.series_status_continuing,
-        SeriesStatus.ENDED to CoreR.string.series_status_ended,
-        SeriesStatus.UNRELEASED to CoreR.string.series_status_unreleased,
+        FindroidSeriesStatus.CONTINUING to CoreR.string.series_status_continuing,
+        FindroidSeriesStatus.ENDED to CoreR.string.series_status_ended,
+        FindroidSeriesStatus.UNRELEASED to CoreR.string.series_status_unreleased,
     )
 
 @Preview(showBackground = true)
@@ -773,9 +773,9 @@ private fun FilterBottomSheetPreview() {
                     activeBottomSheetCategory = FilterCategory.VIDEO_TYPE,
                     availableContentTypes =
                         listOf(
-                            BaseItemKind.MOVIE,
-                            BaseItemKind.SERIES,
-                            BaseItemKind.EPISODE,
+                            FindroidItemKind.MOVIE,
+                            FindroidItemKind.SERIES,
+                            FindroidItemKind.EPISODE,
                         ),
                 ),
             onAction = {},

@@ -6,7 +6,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SYNCPLAY_TICKS_PER_MS
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -55,7 +55,7 @@ constructor(
         appScope.launch { syncPlayManager.createGroup(groupName) }
     }
 
-    fun joinGroup(groupId: UUID) {
+    fun joinGroup(groupId: Uuid) {
         appScope.launch { syncPlayManager.joinGroup(groupId) }
     }
 
@@ -68,9 +68,9 @@ constructor(
     }
 
     fun startPlayback(
-        itemId: UUID,
+        itemId: Uuid,
         startPositionMs: Long = 0L,
-        preloadedEpisodeIds: List<UUID>? = null,
+        preloadedEpisodeIds: List<Uuid>? = null,
     ) {
         syncPlayManager.markQueueStartInFlight(itemId)
         appScope.launch {
@@ -83,10 +83,10 @@ constructor(
     }
 
     fun startPlaybackFromTicks(
-        itemId: UUID,
+        itemId: Uuid,
         playbackPositionTicks: Long = 0L,
         startFromBeginning: Boolean = false,
-        preloadedEpisodeIds: List<UUID>? = null,
+        preloadedEpisodeIds: List<Uuid>? = null,
     ) {
         if (!state.value.isActive) return
         val startPosMs =

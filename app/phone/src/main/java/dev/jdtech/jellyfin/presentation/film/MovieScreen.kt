@@ -46,6 +46,7 @@ import dev.jdtech.jellyfin.film.presentation.movie.MovieAction
 import dev.jdtech.jellyfin.film.presentation.movie.MovieState
 import dev.jdtech.jellyfin.film.presentation.movie.MovieViewModel
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
@@ -62,16 +63,15 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
-import org.jellyfin.sdk.model.api.BaseItemKind
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun MovieScreen(
-    movieId: UUID,
+    movieId: Uuid,
     navigateBack: () -> Unit,
     navigateHome: () -> Unit,
-    navigateToPerson: (personId: UUID) -> Unit,
+    navigateToPerson: (personId: Uuid) -> Unit,
     navigateToDownloadPresets: () -> Unit = {},
     viewModel: MovieViewModel = koinViewModel(),
     downloaderViewModel: DownloaderViewModel = koinViewModel(),
@@ -116,7 +116,7 @@ fun MovieScreen(
                     if (castConnectionState == CastConnectionState.CONNECTED) {
                         castSessionViewModel.playItem(
                             movieId,
-                            BaseItemKind.MOVIE.serialName,
+                            FindroidItemKind.MOVIE.serialName,
                             action.startFromBeginning,
                         )
                     } else {
@@ -127,7 +127,7 @@ fun MovieScreen(
                         )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", movieId.toString())
-                        intent.putExtra("itemKind", BaseItemKind.MOVIE.serialName)
+                        intent.putExtra("itemKind", FindroidItemKind.MOVIE.serialName)
                         intent.putExtra("startFromBeginning", action.startFromBeginning)
                         context.startActivity(intent)
                     }

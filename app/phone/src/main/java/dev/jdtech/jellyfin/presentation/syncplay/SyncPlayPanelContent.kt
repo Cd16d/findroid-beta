@@ -63,6 +63,8 @@ import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PaletteAmber
 import dev.jdtech.jellyfin.core.presentation.theme.PaletteRed
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetContainer
+import dev.jdtech.jellyfin.models.toJavaUuid
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatExtraTimeOffset
@@ -81,7 +83,7 @@ import dev.jdtech.jellyfin.presentation.player.components.CenteredOffsetSliderSe
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toOptimizedImageUri
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupStateType
@@ -113,7 +115,7 @@ fun SyncPlayPanelContent(
     isCastConnected: Boolean = false,
     onRefresh: () -> Unit = {},
     onCreateGroup: (String) -> Unit = {},
-    onJoinGroup: (UUID) -> Unit = {},
+    onJoinGroup: (Uuid) -> Unit = {},
     onLeaveGroup: () -> Unit = {},
     onRejoinStream: () -> Unit = {},
     onReconnect: () -> Unit = {},
@@ -157,7 +159,7 @@ private fun SyncPlayLobbyContent(
     isCastConnected: Boolean,
     onRefresh: () -> Unit,
     onCreateGroup: (String) -> Unit,
-    onJoinGroup: (UUID) -> Unit,
+    onJoinGroup: (Uuid) -> Unit,
     onClearError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -298,7 +300,7 @@ private fun SyncPlayLobbyContent(
                         group = group,
                         isInPlayer = isInPlayer,
                         enabled = isJoinCreateAllowed && state.canJoinGroup && !state.isBusy,
-                        onJoin = { onJoinGroup(group.groupId) },
+                        onJoin = { onJoinGroup(group.groupId.toKotlinUuid()) },
                     )
                 }
             }
@@ -951,14 +953,14 @@ private fun SyncPlayLobbyWithGroupsPreview() {
                             availableGroups =
                                 listOf(
                                     GroupInfoDto(
-                                        groupId = UUID.randomUUID(),
+                                        groupId = Uuid.random().toJavaUuid(),
                                         groupName = "Movie Night",
                                         state = GroupStateType.PLAYING,
                                         participants = listOf("Alice", "Bob"),
                                         lastUpdatedAt = DateTime.now(),
                                     ),
                                     GroupInfoDto(
-                                        groupId = UUID.randomUUID(),
+                                        groupId = Uuid.random().toJavaUuid(),
                                         groupName = "Anime Marathon",
                                         state = GroupStateType.WAITING,
                                         participants = listOf("Charlie"),
@@ -1007,7 +1009,7 @@ private fun SyncPlayHomeActiveEpisodePreview() {
                             currentUsername = "David",
                             activeGroup =
                                 SyncPlayGroup(
-                                    groupId = UUID.randomUUID(),
+                                    groupId = Uuid.random(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("David", "David", "Alice"),
@@ -1023,8 +1025,8 @@ private fun SyncPlayHomeActiveEpisodePreview() {
                                 ),
                             activeGroupMedia =
                                 SyncPlayActiveGroupMedia(
-                                    itemId = UUID.randomUUID(),
-                                    playlistItemId = UUID.randomUUID(),
+                                    itemId = Uuid.random(),
+                                    playlistItemId = Uuid.random(),
                                     seriesName = "Severance",
                                     seasonNumber = 2,
                                     episodeNumber = 4,
@@ -1055,7 +1057,7 @@ private fun SyncPlayActiveInPlayerPreview() {
                             currentUsername = "David",
                             activeGroup =
                                 SyncPlayGroup(
-                                    groupId = UUID.randomUUID(),
+                                    groupId = Uuid.random(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("Alice", "David", "Bob"),
@@ -1090,7 +1092,7 @@ private fun SyncPlayActiveInPlayerMultiSessionPreview() {
                             currentUsername = "David",
                             activeGroup =
                                 SyncPlayGroup(
-                                    groupId = UUID.randomUUID(),
+                                    groupId = Uuid.random(),
                                     groupName = "Sci-Fi Weekend Marathon",
                                     state = GroupStateType.PAUSED,
                                     participants =
@@ -1137,7 +1139,7 @@ private fun SyncPlayActiveReconnectingPreview() {
                             currentUsername = "David",
                             activeGroup =
                                 SyncPlayGroup(
-                                    groupId = UUID.randomUUID(),
+                                    groupId = Uuid.random(),
                                     groupName = "Movie Night",
                                     state = GroupStateType.WAITING,
                                     participants = listOf("Alice", "David"),
@@ -1149,8 +1151,8 @@ private fun SyncPlayActiveReconnectingPreview() {
                                 ),
                             activeGroupMedia =
                                 SyncPlayActiveGroupMedia(
-                                    itemId = UUID.randomUUID(),
-                                    playlistItemId = UUID.randomUUID(),
+                                    itemId = Uuid.random(),
+                                    playlistItemId = Uuid.random(),
                                     itemTitle = "Blade Runner 2049",
                                     year = 2017,
                                     isGroupPlaying = true,

@@ -7,7 +7,8 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.work.WorkManager
 import dev.jdtech.jellyfin.account.UserAccountRepository
-import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.api.createAndroidJellyfinApi
+import dev.jdtech.jellyfin.cache.AndroidAvatarBitmapCacheHook
 import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.core.presentation.downloader.DownloadQueue
@@ -17,6 +18,13 @@ import dev.jdtech.jellyfin.database.MIGRATION_9_10
 import dev.jdtech.jellyfin.database.ServerDatabase
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.platform.AndroidPlatformDeviceInfo
+import dev.jdtech.jellyfin.platform.AndroidPlatformPaths
+import dev.jdtech.jellyfin.platform.JvmPlatformBridges
+import dev.jdtech.jellyfin.platform.Logger
+import dev.jdtech.jellyfin.platform.PlatformDeviceInfo
+import dev.jdtech.jellyfin.platform.PlatformPaths
+import dev.jdtech.jellyfin.platform.TimberAppLogger
 import dev.jdtech.jellyfin.repository.DelegatingJellyfinRepository
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.repository.JellyfinRepositoryImpl
@@ -38,6 +46,7 @@ import dev.jdtech.jellyfin.work.MediaAttachmentsWorker
 import dev.jdtech.jellyfin.work.MpvCleanupWorker
 import dev.jdtech.jellyfin.work.SyncWorker
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +62,12 @@ import org.koin.dsl.module
 import timber.log.Timber
 
 val coreModule = module {
+    JvmPlatformBridges.install()
+    Logger.delegate = TimberAppLogger
+
+    single<PlatformPaths> { AndroidPlatformPaths(androidContext()) }
+    single<PlatformDeviceInfo> { AndroidPlatformDeviceInfo(androidContext()) }
+
     single<CoroutineScope>(ApplicationScopeQualifier) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
@@ -122,7 +137,7 @@ val coreModule = module {
         val okHttpClient: OkHttpClient = get()
         val appBuildInfo: AppBuildInfo = get()
         val jellyfinApi =
-            JellyfinApi.getInstance(
+            createAndroidJellyfinApi(
                 context = androidContext(),
                 requestTimeout = appPreferences.getValue(appPreferences.requestTimeout),
                 connectTimeout = appPreferences.getValue(appPreferences.connectTimeout),
@@ -148,8 +163,8 @@ val coreModule = module {
         jellyfinApi
     }
 
-    single { JellyfinRepositoryImpl(androidApplication(), get(), get(), get()) }
-    single { JellyfinRepositoryOfflineImpl(androidApplication(), get(), get(), get()) }
+    single { JellyfinRepositoryImpl(get(), get(), get(), get()) }
+    single { JellyfinRepositoryOfflineImpl(get(), get(), get(), get()) }
 
     single {
         ServerConnectionManager(
@@ -171,8 +186,20 @@ val coreModule = module {
         )
     }
 
-    single { HomeCacheStore(androidApplication(), get(), get()) }
-    single { UserAvatarStore(androidApplication(), get(), get(), get()) }
+    single { HomeCacheStore(get(), get(), get()) }
+    single {
+        val density = androidContext().resources.displayMetrics.density
+        val avatarSizePx = (56f * density).roundToInt().coerceAtLeast(112)
+        val jellyfinApi: dev.jdtech.jellyfin.api.JellyfinApi = get()
+        UserAvatarStore(
+            paths = get(),
+            httpClient = jellyfinApi.httpClient,
+            database = get(),
+            appPreferences = get(),
+            headerAvatarSizePx = avatarSizePx,
+            bitmapCacheHook = AndroidAvatarBitmapCacheHook,
+        )
+    }
     single { AccountSecurityManager(get()) }
     single {
         UserAccountRepository(

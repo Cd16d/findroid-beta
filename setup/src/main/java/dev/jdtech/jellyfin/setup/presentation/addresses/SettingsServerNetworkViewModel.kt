@@ -10,7 +10,7 @@ import dev.jdtech.jellyfin.network.EndpointCheckStatus
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.R as SetupR
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -35,10 +35,10 @@ data class SettingsServerNetworkState(
     val isCheckingConnection: Boolean = false,
     val activeAddressUrl: String? = null,
     val isActiveAddressLocal: Boolean = false,
-    val currentAddressId: UUID? = null,
+    val currentAddressId: Uuid? = null,
     val localAddress: ServerAddress? = null,
     val externalAddresses: List<ServerAddress> = emptyList(),
-    val statuses: Map<UUID, EndpointCheckStatus> = emptyMap(),
+    val statuses: Map<Uuid, EndpointCheckStatus> = emptyMap(),
     val isLoading: Boolean = true,
 )
 
@@ -51,19 +51,19 @@ sealed interface SettingsServerNetworkAction {
 
     data class AddExternalEndpoint(val url: String) : SettingsServerNetworkAction
 
-    data class EditExternalEndpoint(val addressId: UUID, val url: String) :
+    data class EditExternalEndpoint(val addressId: Uuid, val url: String) :
         SettingsServerNetworkAction
 
-    data class DeleteExternalEndpoint(val addressId: UUID) : SettingsServerNetworkAction
+    data class DeleteExternalEndpoint(val addressId: Uuid) : SettingsServerNetworkAction
 
     data class ReorderExternalEndpoints(val fromIndex: Int, val toIndex: Int) :
         SettingsServerNetworkAction
 
-    data class SelectManualEndpoint(val addressId: UUID) : SettingsServerNetworkAction
+    data class SelectManualEndpoint(val addressId: Uuid) : SettingsServerNetworkAction
 
     data object RefreshAll : SettingsServerNetworkAction
 
-    data class ProbeSingle(val addressId: UUID) : SettingsServerNetworkAction
+    data class ProbeSingle(val addressId: Uuid) : SettingsServerNetworkAction
 }
 
 class SettingsServerNetworkViewModel
@@ -241,7 +241,7 @@ constructor(
                 (existing.filter { !it.isLocal }.maxOfOrNull { it.priority } ?: -1) + 1
             val created =
                 ServerAddress(
-                    id = UUID.randomUUID(),
+                    id = Uuid.random(),
                     serverId = serverId,
                     address = normalized,
                     isLocal = false,
@@ -253,7 +253,7 @@ constructor(
         }
     }
 
-    private fun editExternalEndpoint(addressId: UUID, rawUrl: String) {
+    private fun editExternalEndpoint(addressId: Uuid, rawUrl: String) {
         val serverId = targetServerId.ifBlank {
             return
         }
@@ -271,7 +271,7 @@ constructor(
         }
     }
 
-    private fun deleteExternalEndpoint(addressId: UUID) {
+    private fun deleteExternalEndpoint(addressId: Uuid) {
         val serverId = targetServerId.ifBlank {
             return
         }
@@ -335,7 +335,7 @@ constructor(
         }
     }
 
-    private fun selectManualEndpoint(addressId: UUID) {
+    private fun selectManualEndpoint(addressId: Uuid) {
         val serverId = targetServerId.ifBlank {
             return
         }
@@ -360,7 +360,7 @@ constructor(
         }
     }
 
-    private fun probeSingle(addressId: UUID) {
+    private fun probeSingle(addressId: Uuid) {
         val target = _state.value.externalAddresses.firstOrNull { it.id == addressId } ?: return
         viewModelScope.launch { probeAddress(target) }
     }

@@ -13,7 +13,7 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
 import java.util.Locale
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -100,9 +100,9 @@ constructor(
     val queueEntries: StateFlow<List<DownloadQueue.Entry>> = downloadQueue.entries
 
     private var downloadId: Long? = savedStateHandle[KEY_DOWNLOAD_ID]
-    private var downloadItemId: UUID? =
+    private var downloadItemId: Uuid? =
         savedStateHandle.get<String>(KEY_DOWNLOAD_ITEM_ID)?.let { idStr ->
-            runCatching { UUID.fromString(idStr) }.getOrNull()
+            runCatching { Uuid.parse(idStr) }.getOrNull()
         }
     private var downloadItem: FindroidItem? = null
 

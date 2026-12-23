@@ -10,10 +10,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.FindroidItemPerson
 import dev.jdtech.jellyfin.models.FindroidItemPersonImage
+import dev.jdtech.jellyfin.models.FindroidPersonKind
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
-import org.jellyfin.sdk.model.api.PersonKind
+import kotlin.uuid.Uuid
 
 /**
  * Media information text block displaying genres, director, and writers.
@@ -59,9 +59,9 @@ private fun InfoTextPreview() {
             genres = listOf("Action", "Sci-Fi"),
             director =
                 FindroidItemPerson(
-                    id = UUID.randomUUID(),
+                    id = Uuid.random(),
                     name = "Robert Rodriguez",
-                    type = PersonKind.DIRECTOR,
+                    type = FindroidPersonKind.DIRECTOR,
                     role = "Director",
                     image =
                         FindroidItemPersonImage(

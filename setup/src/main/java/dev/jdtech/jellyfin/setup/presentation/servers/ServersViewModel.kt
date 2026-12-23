@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,7 +62,7 @@ constructor(private val repository: SetupRepository, private val appPreferences:
         }
     }
 
-    private fun setCurrentAddress(addressId: UUID) {
+    private fun setCurrentAddress(addressId: Uuid) {
         viewModelScope.launch {
             repository.setCurrentAddress(addressId)
 

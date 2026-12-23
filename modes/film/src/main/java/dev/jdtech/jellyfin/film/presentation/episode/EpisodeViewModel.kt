@@ -5,16 +5,16 @@ import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.film.domain.VideoMetadataParser
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItemPerson
+import dev.jdtech.jellyfin.models.FindroidPersonKind
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jellyfin.sdk.model.api.PersonKind
 
 class EpisodeViewModel
 constructor(
@@ -25,7 +25,7 @@ constructor(
     private val _state = MutableStateFlow(EpisodeState())
     val state = _state.asStateFlow()
 
-    lateinit var episodeId: UUID
+    lateinit var episodeId: Uuid
 
     init {
         viewModelScope.launch {
@@ -35,7 +35,7 @@ constructor(
         }
     }
 
-    fun loadEpisode(episodeId: UUID) {
+    fun loadEpisode(episodeId: Uuid) {
         this.episodeId = episodeId
         viewModelScope.launch {
             try {
@@ -63,7 +63,7 @@ constructor(
     private suspend fun getActors(item: FindroidEpisode): List<FindroidItemPerson> {
         return withContext(Dispatchers.Default) {
             item.people
-                .filter { it.type == PersonKind.ACTOR }
+                .filter { it.type == FindroidPersonKind.ACTOR }
                 // Jellyfin 12+ returns a person once per role, keep one card per role
                 .distinctBy { it.id to it.role }
         }

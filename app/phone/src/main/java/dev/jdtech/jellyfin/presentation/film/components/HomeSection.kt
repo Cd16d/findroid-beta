@@ -32,7 +32,7 @@ import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.models.asString
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 /**
  * Remembers a [LazyListState] for horizontal Home rows that smoothly scrolls back to index 0 when a
@@ -120,7 +120,7 @@ private fun HomeSectionPreview() {
         HomeSection(
             section =
                 HomeSection(
-                    id = UUID.randomUUID(),
+                    id = Uuid.random(),
                     name = UiText.DynamicString("Continue Watching"),
                     items = listOf(dummyMovie),
                 ),

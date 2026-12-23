@@ -14,6 +14,7 @@ import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
@@ -37,14 +38,13 @@ import dev.jdtech.jellyfin.utils.download.MediaDownloadEngine
 import dev.jdtech.jellyfin.work.ImagesDownloaderWorker
 import dev.jdtech.jellyfin.work.MediaAttachmentsWorker
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
-import org.jellyfin.sdk.model.api.MediaStreamType
 import timber.log.Timber
 
 class DownloaderImpl(
@@ -312,7 +312,8 @@ class DownloaderImpl(
         }
 
         val preset = DownloadQualityPresets.getById(presetId, appPreferences)
-        val videoStream = source.mediaStreams.firstOrNull { it.type == MediaStreamType.VIDEO }
+        val videoStream =
+            source.mediaStreams.firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
         val originalHeight = videoStream?.height ?: 1080
         val originalBitrate =
             if (item.runtimeTicks > 0 && source.size > 0) {
@@ -433,7 +434,7 @@ class DownloaderImpl(
         }
     }
 
-    private suspend fun linkExistingDiskDownload(item: FindroidItem, currentUserId: UUID): Boolean {
+    private suspend fun linkExistingDiskDownload(item: FindroidItem, currentUserId: Uuid): Boolean {
         val existingSources =
             database.getSources(item.id).filter {
                 !it.path.endsWith(".download") && File(it.path).exists()
@@ -510,7 +511,7 @@ class DownloaderImpl(
         }
     }
 
-    private suspend fun cleanupShowData(seriesId: UUID) {
+    private suspend fun cleanupShowData(seriesId: Uuid) {
         database.deleteShow(seriesId)
         if (database.countUserDataToBeSynced(seriesId) == 0) {
             database.deleteUserData(seriesId)
@@ -519,7 +520,7 @@ class DownloaderImpl(
         File(context.filesDir, "images/$seriesId").deleteRecursively()
     }
 
-    private suspend fun cleanupSeasonData(seasonId: UUID) {
+    private suspend fun cleanupSeasonData(seasonId: Uuid) {
         database.deleteSeason(seasonId)
         if (database.countUserDataToBeSynced(seasonId) == 0) {
             database.deleteUserData(seasonId)
@@ -540,7 +541,7 @@ class DownloaderImpl(
     }
 
     private suspend fun deleteSourcesAndStreamsFiles(
-        itemId: UUID,
+        itemId: Uuid,
         fallbackSource: FindroidSource? = null,
     ) {
         val allSources = database.getSources(itemId)
@@ -566,7 +567,7 @@ class DownloaderImpl(
         }
     }
 
-    override suspend fun deleteItem(item: FindroidItem, source: FindroidSource, userId: UUID?) {
+    override suspend fun deleteItem(item: FindroidItem, source: FindroidSource, userId: Uuid?) {
         val targetUserId =
             userId
                 ?: try {
@@ -970,7 +971,7 @@ class DownloaderImpl(
     }
 
     private suspend fun moveSourcesAndStreams(
-        itemId: UUID,
+        itemId: Uuid,
         targetDir: File,
         onBytesCopied: ((Long) -> Unit)? = null,
     ) {
@@ -1021,7 +1022,7 @@ class DownloaderImpl(
         }
     }
 
-    override fun downloadUserImage(userId: UUID, imageTag: String?) {
+    override fun downloadUserImage(userId: Uuid, imageTag: String?) {
         val request =
             OneTimeWorkRequestBuilder<ImagesDownloaderWorker>()
                 .setInputData(

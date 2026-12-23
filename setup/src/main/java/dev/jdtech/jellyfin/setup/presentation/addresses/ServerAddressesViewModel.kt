@@ -3,10 +3,10 @@ package dev.jdtech.jellyfin.setup.presentation.addresses
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.api.createAndroidJellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.ServerAddress
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +37,7 @@ constructor(
         }
     }
 
-    fun deleteAddress(addressId: UUID) {
+    fun deleteAddress(addressId: Uuid) {
         viewModelScope.launch(Dispatchers.IO) {
             val currentAddress = database.getServerCurrentAddress(currentServerId)
             if (addressId == currentAddress?.id) {
@@ -53,8 +53,8 @@ constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val jellyfinApi =
-                    JellyfinApi(
-                        androidContext = application.applicationContext,
+                    createAndroidJellyfinApi(
+                        context = application.applicationContext,
                         okHttpClient = okHttpClient,
                     )
                 jellyfinApi.api.update(baseUrl = address)
@@ -62,7 +62,7 @@ constructor(
                 if (systemInfo.id != currentServerId) {
                     return@launch
                 }
-                val serverAddress = ServerAddress(UUID.randomUUID(), currentServerId, address)
+                val serverAddress = ServerAddress(Uuid.random(), currentServerId, address)
                 database.insertServerAddress(serverAddress)
                 loadAddresses(currentServerId)
             } catch (e: Exception) {

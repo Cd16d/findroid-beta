@@ -1,9 +1,9 @@
 package dev.jdtech.jellyfin.film.presentation.search
 
+import dev.jdtech.jellyfin.models.FindroidItemFilter
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidSeriesStatus
 import kotlin.math.roundToInt
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.ItemFilter
-import org.jellyfin.sdk.model.api.SeriesStatus
 
 enum class FilterCategory {
     VIDEO_TYPE,
@@ -31,10 +31,10 @@ data class SearchState(
     val isOffline: Boolean = false,
     val isMetadataLoading: Boolean = true,
     // Available filter values loaded from server
-    val availableContentTypes: List<BaseItemKind> = emptyList(),
+    val availableContentTypes: List<FindroidItemKind> = emptyList(),
     val availableVideoQualities: List<VideoQuality> = VideoQuality.entries,
-    val availableItemFilters: List<ItemFilter> = emptyList(),
-    val availableSeriesStatuses: List<SeriesStatus> = emptyList(),
+    val availableItemFilters: List<FindroidItemFilter> = emptyList(),
+    val availableSeriesStatuses: List<FindroidSeriesStatus> = emptyList(),
     val availableFeatures: List<FeatureFlag> = FeatureFlag.entries,
     val availableGenres: List<String> = emptyList(),
     val availableTags: List<String> = emptyList(),
@@ -45,10 +45,10 @@ data class SearchState(
     val availableSubtitleLanguages: List<String> = emptyList(),
     val searchSuggestions: List<String> = emptyList(),
     // Active filter selections
-    val selectedContentTypes: Set<BaseItemKind> = emptySet(),
+    val selectedContentTypes: Set<FindroidItemKind> = emptySet(),
     val selectedVideoQualities: Set<VideoQuality> = emptySet(),
-    val selectedItemFilters: Set<ItemFilter> = emptySet(),
-    val selectedSeriesStatuses: Set<SeriesStatus> = emptySet(),
+    val selectedItemFilters: Set<FindroidItemFilter> = emptySet(),
+    val selectedSeriesStatuses: Set<FindroidSeriesStatus> = emptySet(),
     val selectedFeatures: Set<FeatureFlag> = emptySet(),
     val selectedAudioLanguages: Set<String> = emptySet(),
     val selectedSubtitleLanguages: Set<String> = emptySet(),
@@ -124,10 +124,10 @@ data class SearchQueryParams(
     val query: String,
     val isSearchStarted: Boolean,
     val isOffline: Boolean,
-    val selectedContentTypes: Set<BaseItemKind>,
+    val selectedContentTypes: Set<FindroidItemKind>,
     val selectedVideoQualities: Set<VideoQuality>,
-    val selectedItemFilters: Set<ItemFilter>,
-    val selectedSeriesStatuses: Set<SeriesStatus>,
+    val selectedItemFilters: Set<FindroidItemFilter>,
+    val selectedSeriesStatuses: Set<FindroidSeriesStatus>,
     val selectedFeatures: Set<FeatureFlag>,
     val selectedAudioLanguages: Set<String>,
     val selectedSubtitleLanguages: Set<String>,

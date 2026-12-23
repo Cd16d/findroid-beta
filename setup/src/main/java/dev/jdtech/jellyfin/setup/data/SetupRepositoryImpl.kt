@@ -3,6 +3,7 @@ package dev.jdtech.jellyfin.setup.data
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.ensureUserAvatar
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.BrandingInfo
@@ -13,12 +14,13 @@ import dev.jdtech.jellyfin.models.ServerAddress
 import dev.jdtech.jellyfin.models.ServerWithAddresses
 import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -163,7 +165,7 @@ class SetupRepositoryImpl(
                 if (addresses.none { it.address == recommendedServerInfo.address }) {
                     val serverAddress =
                         ServerAddress(
-                            id = UUID.randomUUID(),
+                            id = Uuid.random(),
                             serverId = serverInDatabase.id,
                             address = recommendedServerInfo.address,
                         )
@@ -174,7 +176,7 @@ class SetupRepositoryImpl(
             } else {
                 val serverAddress =
                     ServerAddress(
-                        id = UUID.randomUUID(),
+                        id = Uuid.random(),
                         serverId = serverInfo.id!!,
                         address = recommendedServerInfo.address,
                     )
@@ -264,7 +266,7 @@ class SetupRepositoryImpl(
     }
 
     private suspend fun saveAuthenticationResult(authenticationResult: AuthenticationResult) {
-        val authUserId = authenticationResult.user!!.id
+        val authUserId = authenticationResult.user!!.id.toKotlinUuid()
         val existing = database.getUser(authUserId)
         val user =
             User(
@@ -296,7 +298,7 @@ class SetupRepositoryImpl(
 
         jellyfinApi.apply {
             api.update(accessToken = authenticationResult.accessToken)
-            userId = authenticationResult.user?.id
+            userId = authenticationResult.user?.id?.toKotlinUuid()
         }
         homeCacheStore.setActiveKey(authenticationResult.serverId!!, user.id)
 
@@ -322,7 +324,7 @@ class SetupRepositoryImpl(
         withContext(Dispatchers.IO) {
             jellyfinApi.userApi.getPublicUsers().content.mapNotNull {
                 User(
-                    id = it.id,
+                    id = it.id.toKotlinUuid(),
                     name = it.name ?: return@mapNotNull null,
                     serverId = serverId,
                     primaryImageTag = it.primaryImageTag,
@@ -335,7 +337,7 @@ class SetupRepositoryImpl(
         return database.getServerCurrentUser(currentServer.id)
     }
 
-    override suspend fun deleteUser(userId: UUID) {
+    override suspend fun deleteUser(userId: Uuid) {
         database.deleteUserAndClearServer(userId)
         userAvatarStore.clearUserAvatar(userId)
         if (jellyfinApi.userId == userId) {
@@ -346,7 +348,7 @@ class SetupRepositoryImpl(
         }
     }
 
-    override suspend fun setCurrentUser(userId: UUID): Boolean {
+    override suspend fun setCurrentUser(userId: Uuid): Boolean {
         val server = getCurrentServer() ?: return false
         val user = database.getUser(userId) ?: return false
         if (user.serverId != server.id) return false
@@ -371,7 +373,7 @@ class SetupRepositoryImpl(
         return true
     }
 
-    override suspend fun setCurrentAddress(addressId: UUID) {
+    override suspend fun setCurrentAddress(addressId: Uuid) {
         val server = getCurrentServer() ?: return
         val address = database.getAddress(id = addressId)
         if (address.serverId != server.id) {

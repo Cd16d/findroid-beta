@@ -1,7 +1,7 @@
 package dev.jdtech.jellyfin.film.presentation.season
 
 import dev.jdtech.jellyfin.models.FindroidItem
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 sealed interface SeasonAction {
     data class Play(val startFromBeginning: Boolean = false) : SeasonAction
@@ -20,5 +20,5 @@ sealed interface SeasonAction {
 
     data class NavigateToItem(val item: FindroidItem) : SeasonAction
 
-    data class NavigateToSeries(val seriesId: UUID) : SeasonAction
+    data class NavigateToSeries(val seriesId: Uuid) : SeasonAction
 }

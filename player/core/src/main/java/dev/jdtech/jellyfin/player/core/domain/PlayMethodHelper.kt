@@ -1,7 +1,7 @@
 package dev.jdtech.jellyfin.player.core.domain
 
 import androidx.core.net.toUri
-import org.jellyfin.sdk.model.api.PlayMethod
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
 
 /**
  * Utility for determining the accurate [PlayMethod] (Direct Play, Direct Stream, or Transcode)
@@ -35,17 +35,17 @@ object PlayMethodHelper {
         supportsDirectPlay: Boolean,
         enableDirectPlay: Boolean,
         transcodingUrl: String?,
-    ): PlayMethod {
+    ): FindroidPlayMethod {
         if (transcodingUrl.isNullOrBlank()) {
             return if (supportsDirectPlay && enableDirectPlay) {
-                PlayMethod.DIRECT_PLAY
+                FindroidPlayMethod.DIRECT_PLAY
             } else {
-                PlayMethod.TRANSCODE
+                FindroidPlayMethod.TRANSCODE
             }
         }
 
         if (supportsDirectPlay && enableDirectPlay && transcodingUrl.contains("static=true")) {
-            return PlayMethod.DIRECT_PLAY
+            return FindroidPlayMethod.DIRECT_PLAY
         }
 
         val uri = runCatching { transcodingUrl.toUri() }.getOrNull()
@@ -56,15 +56,15 @@ object PlayMethodHelper {
                 ?.filter { it.isNotBlank() } ?: emptyList()
 
         if (reasons.isEmpty()) {
-            return if (supportsDirectPlay && enableDirectPlay) PlayMethod.DIRECT_PLAY
-            else PlayMethod.DIRECT_STREAM
+            return if (supportsDirectPlay && enableDirectPlay) FindroidPlayMethod.DIRECT_PLAY
+            else FindroidPlayMethod.DIRECT_STREAM
         }
 
         val hasVideoTranscodeReason = reasons.any { it in VIDEO_TRANSCODE_REASONS }
         return if (hasVideoTranscodeReason) {
-            PlayMethod.TRANSCODE
+            FindroidPlayMethod.TRANSCODE
         } else {
-            PlayMethod.DIRECT_STREAM
+            FindroidPlayMethod.DIRECT_STREAM
         }
     }
 }

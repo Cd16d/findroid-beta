@@ -65,6 +65,7 @@ import dev.jdtech.jellyfin.core.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyUser
 import dev.jdtech.jellyfin.models.CollectionType
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
@@ -83,8 +84,7 @@ import dev.jdtech.jellyfin.presentation.player.components.TvSyncPlayDialog
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
-import java.util.UUID
-import org.jellyfin.sdk.model.api.BaseItemKind
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -100,10 +100,10 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun MainScreen(
     navigateToSettings: () -> Unit,
-    navigateToLibrary: (libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit,
-    navigateToMovie: (itemId: UUID) -> Unit,
-    navigateToShow: (itemId: UUID) -> Unit,
-    navigateToPlayer: (itemId: UUID, itemKind: BaseItemKind) -> Unit,
+    navigateToLibrary: (libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit,
+    navigateToMovie: (itemId: Uuid) -> Unit,
+    navigateToShow: (itemId: Uuid) -> Unit,
+    navigateToPlayer: (itemId: Uuid, itemKind: FindroidItemKind) -> Unit,
     mainViewModel: MainViewModel? = if (LocalInspectionMode.current) null else koinViewModel(),
 ) {
     if (LocalInspectionMode.current || mainViewModel == null) {
@@ -170,15 +170,15 @@ enum class TabDestination(@param:DrawableRes val icon: Int, @param:StringRes val
 private fun MainScreenLayout(
     uiState: MainViewModel.UiState,
     navigateToSettings: () -> Unit,
-    navigateToLibrary: (libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit,
-    navigateToMovie: (itemId: UUID) -> Unit,
-    navigateToShow: (itemId: UUID) -> Unit,
-    navigateToPlayer: (itemId: UUID, itemKind: BaseItemKind) -> Unit,
+    navigateToLibrary: (libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit,
+    navigateToMovie: (itemId: Uuid) -> Unit,
+    navigateToShow: (itemId: Uuid) -> Unit,
+    navigateToPlayer: (itemId: Uuid, itemKind: FindroidItemKind) -> Unit,
     syncPlayState: SyncPlayState = SyncPlayState(),
     defaultSyncPlayGroupName: String = "",
     onRefreshSyncPlay: () -> Unit = {},
     onCreateSyncPlayGroup: (String) -> Unit = {},
-    onJoinSyncPlayGroup: (UUID) -> Unit = {},
+    onJoinSyncPlayGroup: (Uuid) -> Unit = {},
     onLeaveSyncPlayGroup: () -> Unit = {},
     onRejoinSyncPlayStream: () -> Unit = {},
     onReconnectSyncPlay: () -> Unit = {},

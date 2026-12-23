@@ -49,6 +49,7 @@ import dev.jdtech.jellyfin.film.presentation.show.ShowAction
 import dev.jdtech.jellyfin.film.presentation.show.ShowState
 import dev.jdtech.jellyfin.film.presentation.show.ShowViewModel
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
@@ -68,17 +69,16 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.getShowDateString
-import java.util.UUID
-import org.jellyfin.sdk.model.api.BaseItemKind
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun ShowScreen(
-    showId: UUID,
+    showId: Uuid,
     navigateBack: () -> Unit,
     navigateHome: () -> Unit,
     navigateToItem: (item: FindroidItem) -> Unit,
-    navigateToPerson: (personId: UUID) -> Unit,
+    navigateToPerson: (personId: Uuid) -> Unit,
     viewModel: ShowViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
@@ -102,7 +102,7 @@ fun ShowScreen(
                     if (castConnectionState == CastConnectionState.CONNECTED) {
                         castSessionViewModel.playItem(
                             showId,
-                            BaseItemKind.SERIES.serialName,
+                            FindroidItemKind.SERIES.serialName,
                             action.startFromBeginning,
                         )
                     } else if (syncPlayState.isActive && state.nextUp != null) {
@@ -114,13 +114,13 @@ fun ShowScreen(
                         )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", nextUp.id.toString())
-                        intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)
+                        intent.putExtra("itemKind", FindroidItemKind.EPISODE.serialName)
                         intent.putExtra("startFromBeginning", action.startFromBeginning)
                         context.startActivity(intent)
                     } else {
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", showId.toString())
-                        intent.putExtra("itemKind", BaseItemKind.SERIES.serialName)
+                        intent.putExtra("itemKind", FindroidItemKind.SERIES.serialName)
                         intent.putExtra("startFromBeginning", action.startFromBeginning)
                         context.startActivity(intent)
                     }

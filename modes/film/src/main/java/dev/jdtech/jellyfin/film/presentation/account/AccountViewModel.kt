@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.ensureUserAvatar
+import dev.jdtech.jellyfin.cache.getLocalAvatarFile
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.getProfileImageModel
 import dev.jdtech.jellyfin.network.ServerConnectionManager
@@ -12,7 +14,7 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,7 +88,7 @@ constructor(
         }
     }
 
-    private fun switchUser(userId: UUID) {
+    private fun switchUser(userId: Uuid) {
         viewModelScope.launch {
             appPreferences.getValue(appPreferences.currentServer)?.let { serverId ->
                 homeCacheStore.setActiveKey(serverId, userId)

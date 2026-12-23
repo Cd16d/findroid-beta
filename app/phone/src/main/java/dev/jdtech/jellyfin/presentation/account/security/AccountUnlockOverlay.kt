@@ -92,8 +92,8 @@ import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -105,8 +105,8 @@ import org.koin.compose.viewmodel.koinViewModel
 fun AccountUnlockOverlay(
     user: User,
     isDismissible: Boolean,
-    onUnlocked: (UUID) -> Unit,
-    onAccountRemoved: (UUID) -> Unit,
+    onUnlocked: (Uuid) -> Unit,
+    onAccountRemoved: (Uuid) -> Unit,
     modifier: Modifier = Modifier,
     allowBiometric: Boolean = true,
     useDialog: Boolean = true,

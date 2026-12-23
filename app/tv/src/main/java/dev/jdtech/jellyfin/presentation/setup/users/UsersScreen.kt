@@ -38,6 +38,7 @@ import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.core.presentation.theme.DisabledText
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.presentation.account.TvAccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.setup.components.UserItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -48,7 +49,6 @@ import dev.jdtech.jellyfin.setup.presentation.users.UsersEvent
 import dev.jdtech.jellyfin.setup.presentation.users.UsersState
 import dev.jdtech.jellyfin.setup.presentation.users.UsersViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
 import kotlin.math.ceil
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -300,7 +300,7 @@ private fun UsersScreenLayout(
 private val previewUsers =
     listOf("Alice", "Bob", "Charlie", "Diana", "Ethan", "Fiona").map { name ->
         User(
-            id = UUID.nameUUIDFromBytes(name.toByteArray()),
+            id = java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toKotlinUuid(),
             name = name,
             serverId = dummyServer.id,
         )

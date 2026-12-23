@@ -65,13 +65,13 @@ import dev.jdtech.jellyfin.setup.presentation.users.ProfilePickerState
 import dev.jdtech.jellyfin.setup.presentation.users.ProfilePickerUser
 import dev.jdtech.jellyfin.setup.presentation.users.ProfilePickerViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
 import kotlin.math.ceil
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun ProfilePickerScreen(
-    onProfileSelected: (UUID) -> Unit,
+    onProfileSelected: (Uuid) -> Unit,
     onManageClick: () -> Unit,
     onNavigateToLogin: () -> Unit,
     viewModel: ProfilePickerViewModel = koinViewModel(),
@@ -131,7 +131,7 @@ fun ProfilePickerScreen(
 @Composable
 fun ProfilePickerScreenLayout(
     state: ProfilePickerState,
-    onUserClick: (UUID) -> Unit,
+    onUserClick: (Uuid) -> Unit,
     onManageClick: () -> Unit,
     onSwitchServer: (String) -> Unit,
 ) {
@@ -382,7 +382,12 @@ private fun previewUsers(count: Int, lockedIndex: Int? = null): List<ProfilePick
     return (0 until count).map { index ->
         val name = names.getOrElse(index) { "User ${index + 1}" }
         ProfilePickerUser(
-            user = User(id = UUID(0L, index.toLong() + 1L), name = name, serverId = "server-1"),
+            user =
+                User(
+                    id = Uuid.fromLongs(0L, index.toLong() + 1L),
+                    name = name,
+                    serverId = "server-1",
+                ),
             avatarModel = null,
             isLocked = index == lockedIndex,
             isCurrentUser = index == 0,

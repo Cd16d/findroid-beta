@@ -1,9 +1,9 @@
 package dev.jdtech.jellyfin.film.presentation.search
 
 import dev.jdtech.jellyfin.models.FindroidItem
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.ItemFilter
-import org.jellyfin.sdk.model.api.SeriesStatus
+import dev.jdtech.jellyfin.models.FindroidItemFilter
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidSeriesStatus
 
 /** Represents user interactions and actions on the search screen and filter bottom sheet. */
 sealed interface SearchAction {
@@ -19,15 +19,15 @@ sealed interface SearchAction {
 
     data object CloseFilterBottomSheet : SearchAction
 
-    data class ToggleContentType(val type: BaseItemKind) : SearchAction
+    data class ToggleContentType(val type: FindroidItemKind) : SearchAction
 
     data class ToggleVideoQuality(val quality: VideoQuality) : SearchAction
 
     data class ToggleFeature(val feature: FeatureFlag) : SearchAction
 
-    data class ToggleItemFilter(val filter: ItemFilter) : SearchAction
+    data class ToggleItemFilter(val filter: FindroidItemFilter) : SearchAction
 
-    data class ToggleSeriesStatus(val status: SeriesStatus) : SearchAction
+    data class ToggleSeriesStatus(val status: FindroidSeriesStatus) : SearchAction
 
     data class ToggleAudioLanguage(val language: String) : SearchAction
 

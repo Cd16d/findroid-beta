@@ -8,8 +8,8 @@ import dev.jdtech.jellyfin.cache.UserAvatarBitmapCache
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -26,7 +26,7 @@ constructor(
 
     override suspend fun doWork(): Result {
         val itemIdString = params.inputData.getString(KEY_ITEM_ID) ?: return Result.failure()
-        val itemId = UUID.fromString(itemIdString)
+        val itemId = Uuid.parse(itemIdString)
         val type = params.inputData.getString(KEY_TYPE) ?: TYPE_USER
         val imageTag = params.inputData.getString(KEY_IMAGE_TAG)
 
@@ -36,7 +36,7 @@ constructor(
         return Result.success()
     }
 
-    private suspend fun downloadUserImage(userId: UUID, imageTag: String?) {
+    private suspend fun downloadUserImage(userId: Uuid, imageTag: String?) {
         withContext(Dispatchers.IO) {
             val baseUrl = repository.getBaseUrl().trim().trimEnd('/')
             if (baseUrl.isBlank()) return@withContext

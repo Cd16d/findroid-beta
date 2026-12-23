@@ -1,8 +1,9 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.settings.domain.Constants
-import java.util.UUID
 import kotlin.math.roundToLong
+import kotlin.uuid.Uuid
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupRepeatMode
 import org.jellyfin.sdk.model.api.GroupShuffleMode
@@ -26,13 +27,13 @@ enum class SyncPlayConnectionStatus {
 }
 
 data class SyncPlayQueueEntry(
-    val itemId: UUID,
-    val playlistItemId: UUID,
+    val itemId: Uuid,
+    val playlistItemId: Uuid,
 )
 
 data class SyncPlayQueueAnchor(
-    val itemId: UUID,
-    val playlistItemId: UUID,
+    val itemId: Uuid,
+    val playlistItemId: Uuid,
     val startPositionMs: Long,
     val serverUtcMs: Long,
     val isPlaying: Boolean,
@@ -61,8 +62,8 @@ fun PlayQueueUpdate.toActiveQueueAnchor(
 ): SyncPlayQueueAnchor? {
     val activeItem = playlist.getOrNull(playingItemIndex) ?: return null
     return SyncPlayQueueAnchor(
-        itemId = activeItem.itemId,
-        playlistItemId = activeItem.playlistItemId,
+        itemId = activeItem.itemId.toKotlinUuid(),
+        playlistItemId = activeItem.playlistItemId.toKotlinUuid(),
         startPositionMs = (startPositionTicks / ticksPerMs).coerceAtLeast(0L),
         serverUtcMs = lastUpdate.toEpochMilliSystemDefault(),
         isPlaying = isPlaying,
@@ -70,7 +71,7 @@ fun PlayQueueUpdate.toActiveQueueAnchor(
 }
 
 data class SyncPlayPlaybackAnchor(
-    val playlistItemId: UUID,
+    val playlistItemId: Uuid,
     val positionMs: Long,
     val serverUtcMs: Long,
     val isPlaying: Boolean,
@@ -100,8 +101,8 @@ data class SyncPlayTimingConfig(
 )
 
 data class SyncPlayActiveGroupMedia(
-    val itemId: UUID,
-    val playlistItemId: UUID,
+    val itemId: Uuid,
+    val playlistItemId: Uuid,
     val itemTitle: String? = null,
     val seriesName: String? = null,
     val seasonNumber: Int? = null,
@@ -208,7 +209,7 @@ data class SyncPlayTimeTelemetry(
 )
 
 data class SyncPlayGroup(
-    val groupId: UUID,
+    val groupId: Uuid,
     val groupName: String,
     val state: GroupStateType,
     val participants: List<String>,
@@ -238,10 +239,10 @@ data class SyncPlayState(
     val isActive: Boolean
         get() = activeGroup != null
 
-    val activePlaylistItemId: UUID?
+    val activePlaylistItemId: Uuid?
         get() = queue.getOrNull(playingItemIndex)?.playlistItemId
 
-    val activeMediaItemId: UUID?
+    val activeMediaItemId: Uuid?
         get() = queue.getOrNull(playingItemIndex)?.itemId
 
     val canCreateGroup: Boolean
@@ -280,7 +281,7 @@ sealed interface SyncPlayNotification {
 
 sealed interface SyncPlayNavigationEvent {
     data class LaunchPlayer(
-        val itemId: UUID,
+        val itemId: Uuid,
         val startPositionMs: Long,
     ) : SyncPlayNavigationEvent
 }

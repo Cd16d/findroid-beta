@@ -1,7 +1,7 @@
 package dev.jdtech.jellyfin.player.core.domain.utils
 
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 /** Resolved Direct Play and transcoding bitrate limits in bits per second. */
 data class PlaybackBitrateConfig(
@@ -115,7 +115,7 @@ object StreamUtils {
      */
     fun buildStreamUrl(
         baseUrl: String,
-        itemId: UUID,
+        itemId: Uuid,
         mediaSourceId: String?,
         transcodingUrl: String?,
         audioStreamIndex: Int? = null,

@@ -1,10 +1,11 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
 import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.models.toJavaUuid
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import io.mockk.every
 import io.mockk.mockk
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.model.api.GroupStateType
@@ -36,18 +37,24 @@ class SyncPlayQueueManagerTest {
     fun `toActiveQueueAnchor and parsePlayQueueUpdate extract queue entries and start ticks`() =
         runTest {
             val queueManager = createQueueManager(backgroundScope)
-            val itemId1 = UUID.randomUUID()
-            val playlistId1 = UUID.randomUUID()
-            val itemId2 = UUID.randomUUID()
-            val playlistId2 = UUID.randomUUID()
+            val itemId1 = Uuid.random()
+            val playlistId1 = Uuid.random()
+            val itemId2 = Uuid.random()
+            val playlistId2 = Uuid.random()
             val lastUpdateEpochMs = 1_700_000_000_000L
 
             val update =
                 mockk<PlayQueueUpdate>(relaxed = true) {
                     every { playlist } returns
                         listOf(
-                            SyncPlayQueueItem(itemId = itemId1, playlistItemId = playlistId1),
-                            SyncPlayQueueItem(itemId = itemId2, playlistItemId = playlistId2),
+                            SyncPlayQueueItem(
+                                itemId = itemId1.toJavaUuid(),
+                                playlistItemId = playlistId1.toJavaUuid(),
+                            ),
+                            SyncPlayQueueItem(
+                                itemId = itemId2.toJavaUuid(),
+                                playlistItemId = playlistId2.toJavaUuid(),
+                            ),
                         )
                     every { playingItemIndex } returns 1
                     every { startPositionTicks } returns 42_500L * 10_000L
@@ -74,8 +81,8 @@ class SyncPlayQueueManagerTest {
     @Test
     fun `applyCommandToActiveMedia updates playback state and clears on STOP`() = runTest {
         val queueManager = createQueueManager(backgroundScope)
-        val itemId = UUID.randomUUID()
-        val playlistId = UUID.randomUUID()
+        val itemId = Uuid.random()
+        val playlistId = Uuid.random()
         val nowMs = 1_700_000_100_000L
         val initialMedia =
             SyncPlayActiveGroupMedia(
@@ -89,7 +96,7 @@ class SyncPlayQueueManagerTest {
         val unpauseCmd =
             mockk<SendCommand>(relaxed = true) {
                 every { command } returns SendCommandType.UNPAUSE
-                every { playlistItemId } returns playlistId
+                every { playlistItemId } returns playlistId.toJavaUuid()
                 every { `when` } returns nowMs.toSdkDateTime()
                 every { positionTicks } returns 25_000L * 10_000L
             }
@@ -106,7 +113,7 @@ class SyncPlayQueueManagerTest {
         val stopCmd =
             mockk<SendCommand>(relaxed = true) {
                 every { command } returns SendCommandType.STOP
-                every { playlistItemId } returns playlistId
+                every { playlistItemId } returns playlistId.toJavaUuid()
                 every { `when` } returns (nowMs + 1_000L).toSdkDateTime()
             }
         val stopped =
@@ -123,8 +130,8 @@ class SyncPlayQueueManagerTest {
         val queueManager = createQueueManager(backgroundScope)
         val media =
             SyncPlayActiveGroupMedia(
-                itemId = UUID.randomUUID(),
-                playlistItemId = UUID.randomUUID(),
+                itemId = Uuid.random(),
+                playlistItemId = Uuid.random(),
                 groupPositionMs = 10_000L,
                 anchorServerUtcMs = 1_000L,
                 isGroupPlaying = true,
@@ -204,7 +211,7 @@ class SyncPlayQueueManagerTest {
             SyncPlayState(
                 activeGroup =
                     SyncPlayGroup(
-                        groupId = UUID.randomUUID(),
+                        groupId = Uuid.random(),
                         groupName = "Room",
                         state = GroupStateType.PLAYING,
                         participants = listOf("David", "David", "Alice"),

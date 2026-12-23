@@ -3,15 +3,15 @@ package dev.jdtech.jellyfin.core.presentation.dummy
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidImages
 import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
-import java.time.LocalDateTime
-import java.util.UUID
-import org.jellyfin.sdk.model.api.MediaStreamType
+import kotlin.uuid.Uuid
+import kotlinx.datetime.LocalDateTime
 
 val dummyEpisode =
     FindroidEpisode(
-        id = UUID.randomUUID(),
+        id = Uuid.random(),
         name = "Mother and Children",
         originalTitle = null,
         overview =
@@ -33,7 +33,7 @@ val dummyEpisode =
                                 title = "",
                                 displayTitle = "",
                                 language = "en",
-                                type = MediaStreamType.VIDEO,
+                                type = FindroidMediaStreamType.VIDEO,
                                 codec = "hevc",
                                 isExternal = false,
                                 path = "",
@@ -54,9 +54,9 @@ val dummyEpisode =
         runtimeTicks = 2000000000L,
         playbackPositionTicks = 1200000000L,
         premiereDate = LocalDateTime.parse("2019-02-14T00:00:00"),
-        seriesId = UUID.randomUUID(),
+        seriesId = Uuid.random(),
         seriesName = "Oshi no Ko",
-        seasonId = UUID.randomUUID(),
+        seasonId = Uuid.random(),
         seasonName = "Season 1",
         communityRating = 9.2f,
         people = emptyList(),

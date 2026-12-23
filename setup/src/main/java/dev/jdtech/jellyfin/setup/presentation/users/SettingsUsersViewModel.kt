@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.getLocalAvatarFile
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageModel
@@ -11,7 +12,7 @@ import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -129,9 +130,9 @@ constructor(
         }
     }
 
-    fun isUserUnlocked(userId: UUID): Boolean = accountSecurityManager.isUserUnlocked(userId)
+    fun isUserUnlocked(userId: Uuid): Boolean = accountSecurityManager.isUserUnlocked(userId)
 
-    fun switchToUser(userId: UUID, onCompleted: () -> Unit = {}) {
+    fun switchToUser(userId: Uuid, onCompleted: () -> Unit = {}) {
         viewModelScope.launch {
             val targetServerId =
                 _state.value.serverId.ifBlank {
@@ -156,7 +157,7 @@ constructor(
         }
     }
 
-    fun deleteUser(userId: UUID) {
+    fun deleteUser(userId: Uuid) {
         viewModelScope.launch {
             setupRepository.deleteUser(userId)
             loadUsers(requestedServerId)

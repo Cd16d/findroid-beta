@@ -15,11 +15,11 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
 import dev.jdtech.jellyfin.work.SyncWorker
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -58,7 +58,7 @@ data class ServerConnectionState(
     val isOffline: Boolean = false,
     val isChecking: Boolean = false,
     val activeServerId: String? = null,
-    val activeAddressId: UUID? = null,
+    val activeAddressId: Uuid? = null,
     val activeAddressUrl: String? = null,
     val isActiveAddressLocal: Boolean = false,
 )
@@ -345,7 +345,7 @@ constructor(
 
     private suspend fun transitionToOnline(
         serverId: String,
-        previousAddressId: UUID?,
+        previousAddressId: Uuid?,
         winner: ServerAddress,
     ) {
         cancelOfflineGrace()

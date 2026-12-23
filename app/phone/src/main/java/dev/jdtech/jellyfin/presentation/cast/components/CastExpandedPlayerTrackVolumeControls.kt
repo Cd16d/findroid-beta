@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.LocalVolumeKeyEvents
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.Track
@@ -55,7 +56,6 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import org.jellyfin.sdk.model.api.GeneralCommandType
 
 /**
  * Audio track, subtitle track, and volume control bar for expanded Google Cast player.
@@ -200,7 +200,7 @@ fun CastTrackVolumeControls(
             uiState.isGoogleCast ||
                 (uiState.fileLoaded &&
                     (uiState.supportedRemoteCommands.isEmpty() ||
-                        GeneralCommandType.SET_VOLUME in uiState.supportedRemoteCommands))
+                        FindroidRemoteCommand.SET_VOLUME in uiState.supportedRemoteCommands))
 
         VolumeSlider(
             volume = volume,

@@ -20,12 +20,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Tracks
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.components.SelectableTrackItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 /**
  * Subtitle track selection list for phone bottom sheet.
@@ -42,7 +42,7 @@ internal fun PhoneSubtitleTrackList(viewModel: PlayerViewModel, tracks: Tracks) 
 
     val subtitleStreams =
         remember(uiState.mediaStreams) {
-            uiState.mediaStreams.filter { it.type == MediaStreamType.SUBTITLE }
+            uiState.mediaStreams.filter { it.type == FindroidMediaStreamType.SUBTITLE }
         }
 
     val subtitleGroups =

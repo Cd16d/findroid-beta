@@ -7,11 +7,15 @@ import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidImage
 import dev.jdtech.jellyfin.models.FindroidImages
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidPart
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.models.FindroidSources
+import dev.jdtech.jellyfin.models.JvmDeviceProfile
 import dev.jdtech.jellyfin.player.core.domain.models.ExternalSubtitle
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerImage
@@ -23,14 +27,11 @@ import dev.jdtech.jellyfin.player.core.domain.models.TrickplayInfo
 import dev.jdtech.jellyfin.player.core.domain.utils.StreamUtils
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.isPartName
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceProfile
-import org.jellyfin.sdk.model.api.MediaStreamType
-import org.jellyfin.sdk.model.api.PlayMethod
 import timber.log.Timber
 
 /**
@@ -40,12 +41,12 @@ import timber.log.Timber
 class PlaylistManager internal constructor(private val repository: JellyfinRepository) {
     private var items: MutableList<FindroidItem> = mutableListOf()
     private val playerItems: MutableList<PlayerItem> = mutableListOf()
-    private var seriesId: UUID? = null
+    private var seriesId: Uuid? = null
     private var currentSeasonIndex: Int? = null
     private var cachedSeasons: List<FindroidSeason>? = null
-    private val loadedSeasonIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
-    private val exhaustedSeasonIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
-    private val hydratedEpisodeIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
+    private val loadedSeasonIds: MutableSet<Uuid> = ConcurrentHashMap.newKeySet()
+    private val exhaustedSeasonIds: MutableSet<Uuid> = ConcurrentHashMap.newKeySet()
+    private val hydratedEpisodeIds: MutableSet<Uuid> = ConcurrentHashMap.newKeySet()
 
     /** The index of the currently active media item in the playlist. */
     var currentItemIndex: Int = 0
@@ -55,8 +56,8 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
      * adjacent items concurrently to guarantee immediate Next/Previous availability.
      */
     suspend fun getInitialWindow(
-        itemId: UUID,
-        itemKind: BaseItemKind,
+        itemId: Uuid,
+        itemKind: FindroidItemKind,
         mediaSourceIndex: Int? = null,
         startFromBeginning: Boolean = false,
         maxStreamingBitrate: Int? = null,
@@ -74,7 +75,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
                 enableDirectPlay = enableDirectPlay,
             ) ?: return null
 
-        if (itemKind != BaseItemKind.EPISODE) {
+        if (itemKind != FindroidItemKind.EPISODE) {
             return PlaylistWindow(
                 previousItem = null,
                 currentItem = initialItem,
@@ -122,8 +123,8 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
      * @return The constructed [PlayerItem], or `null` if the item could not be retrieved.
      */
     suspend fun getInitialItem(
-        itemId: UUID,
-        itemKind: BaseItemKind,
+        itemId: Uuid,
+        itemKind: FindroidItemKind,
         mediaSourceIndex: Int? = null,
         startFromBeginning: Boolean = false,
         maxStreamingBitrate: Int? = null,
@@ -139,21 +140,21 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
 
         val initialItem =
             when (itemKind) {
-                BaseItemKind.MOVIE -> {
+                FindroidItemKind.MOVIE -> {
                     seriesId = null
                     currentSeasonIndex = null
                     val movie = repository.getMovie(itemId)
                     items = movie.toPlaylist().toMutableList()
                     movie
                 }
-                BaseItemKind.VIDEO -> {
+                FindroidItemKind.VIDEO -> {
                     seriesId = null
                     currentSeasonIndex = null
                     val video = repository.getItem(itemId) ?: return null
                     items = video.toPlaylist().toMutableList()
                     video
                 }
-                BaseItemKind.SERIES -> {
+                FindroidItemKind.SERIES -> {
                     val nextUpEpisode = repository.getNextUp(itemId).firstOrNull()
 
                     val season =
@@ -189,7 +190,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
                     items = episodes.flatMap { it.toPlaylist() }.toMutableList()
                     episode
                 }
-                BaseItemKind.SEASON -> {
+                FindroidItemKind.SEASON -> {
                     val season = repository.getSeason(itemId)
                     seriesId = season.seriesId
                     currentSeasonIndex = season.indexNumber
@@ -213,7 +214,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
                     items = episodes.flatMap { it.toPlaylist() }.toMutableList()
                     episode
                 }
-                BaseItemKind.EPISODE -> {
+                FindroidItemKind.EPISODE -> {
                     val episode = repository.getEpisode(itemId)
                     hydratedEpisodeIds.add(episode.id)
                     seriesId = episode.seriesId
@@ -371,7 +372,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
      * Returns whether an episode exists before [currentItemId] in the active series playlist,
      * independent of whether its stream URL has finished resolving into the player queue.
      */
-    fun hasPreviousInPlaylist(currentItemId: UUID? = null): Boolean {
+    fun hasPreviousInPlaylist(currentItemId: Uuid? = null): Boolean {
         val (idx, boundarySeasonIdx) =
             synchronized(items) {
                 val resolved =
@@ -399,7 +400,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
      * Returns whether an episode exists after [currentItemId] in the active series playlist,
      * independent of whether its stream URL has finished resolving into the player queue.
      */
-    fun hasNextInPlaylist(currentItemId: UUID? = null): Boolean {
+    fun hasNextInPlaylist(currentItemId: Uuid? = null): Boolean {
         val (idx, lastIdx, boundarySeasonIdx) =
             synchronized(items) {
                 val resolved =
@@ -426,7 +427,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
      * lazily loading the preceding season if [anchorItemId] is at the start of the loaded items.
      */
     suspend fun getPreviousPlayerItemBefore(
-        anchorItemId: UUID,
+        anchorItemId: Uuid,
         maxStreamingBitrate: Int? = null,
         deviceProfile: DeviceProfile? = null,
         enableDirectPlay: Boolean = true,
@@ -456,7 +457,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
      * lazily loading the next season if [anchorItemId] is at the end of the loaded items.
      */
     suspend fun getNextPlayerItemAfter(
-        anchorItemId: UUID,
+        anchorItemId: Uuid,
         maxStreamingBitrate: Int? = null,
         deviceProfile: DeviceProfile? = null,
         enableDirectPlay: Boolean = true,
@@ -613,7 +614,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
      *
      * @param itemId Unique identifier of the target item in the playlist.
      */
-    fun setCurrentMediaItemIndex(itemId: UUID) {
+    fun setCurrentMediaItemIndex(itemId: Uuid) {
         val idx = items.indexOfFirst { it.id == itemId }
         if (idx >= 0) {
             currentItemIndex = idx
@@ -626,7 +627,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
 
     /** Resolves and builds a [PlayerItem] with explicit quality and device profile constraints. */
     suspend fun resolvePlayerItem(
-        itemId: UUID,
+        itemId: Uuid,
         mediaSourceIndex: Int? = null,
         playbackPosition: Long = 0L,
         maxStreamingBitrate: Int? = null,
@@ -690,7 +691,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
                             itemId = id,
                             includePath = true,
                             maxStreamingBitrate = maxStreamingBitrate,
-                            deviceProfile = deviceProfile,
+                            deviceProfile = deviceProfile?.let(::JvmDeviceProfile),
                             enableDirectPlay = enableDirectPlay,
                         )
                     } catch (e: Exception) {
@@ -722,7 +723,8 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
             if (mediaSource.type == FindroidSourceType.LOCAL && mediaSource.path.isNotBlank()) {
                 mediaSource.path
             } else if (
-                playMethod != PlayMethod.DIRECT_PLAY || !mediaSource.transcodingUrl.isNullOrBlank()
+                playMethod != FindroidPlayMethod.DIRECT_PLAY ||
+                    !mediaSource.transcodingUrl.isNullOrBlank()
             ) {
                 StreamUtils.buildStreamUrl(
                     baseUrl = repository.getBaseUrl(),
@@ -741,10 +743,10 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
             }
 
         val externalSubtitles =
-            if (playMethod != PlayMethod.DIRECT_PLAY) {
+            if (playMethod != FindroidPlayMethod.DIRECT_PLAY) {
                 mediaSource.mediaStreams
                     .filter { mediaStream ->
-                        mediaStream.type == MediaStreamType.SUBTITLE &&
+                        mediaStream.type == FindroidMediaStreamType.SUBTITLE &&
                             !mediaStream.path.isNullOrBlank()
                     }
                     .map { mediaStream ->
@@ -774,7 +776,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
                 mediaSource.mediaStreams
                     .filter { mediaStream ->
                         mediaStream.isExternal &&
-                            mediaStream.type == MediaStreamType.SUBTITLE &&
+                            mediaStream.type == FindroidMediaStreamType.SUBTITLE &&
                             !mediaStream.path.isNullOrBlank()
                     }
                     .map { mediaStream ->
@@ -915,7 +917,7 @@ class PlaylistManager internal constructor(private val repository: JellyfinRepos
 
     private fun FindroidImage.toPlayerImage() =
         PlayerImage(
-            uri = uri,
+            uri = uri?.let(android.net.Uri::parse),
             blurHash = blurHash,
         )
 

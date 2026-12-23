@@ -31,12 +31,12 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.presentation.film.components.CollectionGrid
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun CollectionScreen(
-    collectionId: UUID,
+    collectionId: Uuid,
     collectionName: String,
     onItemClick: (item: FindroidItem) -> Unit,
     navigateBack: () -> Unit,

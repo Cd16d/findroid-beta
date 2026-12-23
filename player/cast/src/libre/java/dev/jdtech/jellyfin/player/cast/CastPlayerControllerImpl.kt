@@ -5,10 +5,10 @@ import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.jellyfin.sdk.model.UUID
 
 class CastPlayerControllerImpl constructor() : GoogleCastPlayerDelegate {
     private val _currentItem = MutableStateFlow<CastMediaItem?>(null)
@@ -30,7 +30,7 @@ class CastPlayerControllerImpl constructor() : GoogleCastPlayerDelegate {
     override val autoResolvedQualityLabel: StateFlow<String?> =
         _autoResolvedQualityLabel.asStateFlow()
 
-    override fun playItem(itemId: UUID, itemKind: String, startFromBeginning: Boolean) {}
+    override fun playItem(itemId: Uuid, itemKind: String, startFromBeginning: Boolean) {}
 
     override fun play() {}
 
@@ -44,7 +44,7 @@ class CastPlayerControllerImpl constructor() : GoogleCastPlayerDelegate {
 
     override fun setVolume(volume: Float) {}
 
-    override fun setAudioTrack(track: Track?, itemId: UUID?) {}
+    override fun setAudioTrack(track: Track?, itemId: Uuid?) {}
 
     override fun setSubtitleTrack(track: Track?) {}
 

@@ -1,9 +1,9 @@
 package dev.jdtech.jellyfin.models
 
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 data class StorageTransferProgress(
-    val itemId: UUID,
+    val itemId: Uuid,
     val bytesTransferred: Long = 0L,
     val totalBytes: Long = 0L,
     val progress: Float = 0f,

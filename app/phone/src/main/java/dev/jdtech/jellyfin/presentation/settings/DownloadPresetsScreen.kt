@@ -79,7 +79,7 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
 import java.util.Locale
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -258,7 +258,7 @@ private fun DownloadPresetsScreenContent(
                         isNewPreset = true
                         presetToEdit =
                             DownloadQualityPreset(
-                                id = UUID.randomUUID().toString(),
+                                id = Uuid.random().toString(),
                                 name = UiText.DynamicString(""),
                                 maxBitrateBps = 4_500_000L,
                                 maxWidth = 1920,

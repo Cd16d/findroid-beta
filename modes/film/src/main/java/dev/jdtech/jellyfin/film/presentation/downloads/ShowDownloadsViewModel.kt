@@ -18,8 +18,8 @@ import dev.jdtech.jellyfin.models.toFindroidShow
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
-import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -75,11 +75,11 @@ constructor(
     private val _state = MutableStateFlow(ShowDownloadsState())
     val state = _state.asStateFlow()
 
-    private var currentSeriesId: UUID? = null
+    private var currentSeriesId: Uuid? = null
     private var lastCompletedCount = -1
     private var loadJob: Job? = null
-    private val deletionJobs = mutableMapOf<UUID, Job>()
-    private val pendingDeletions = mutableMapOf<UUID, suspend () -> Unit>()
+    private val deletionJobs = mutableMapOf<Uuid, Job>()
+    private val pendingDeletions = mutableMapOf<Uuid, suspend () -> Unit>()
 
     companion object {
         private const val KEY_SERIES_ID = "current_series_id"
@@ -93,7 +93,7 @@ constructor(
             savedStateHandle.get<String>(KEY_SERIES_ID)
                 ?: savedStateHandle.get<String>(KEY_ROUTE_SHOW_ID)
         val restoredSeriesId = restoredSeriesIdStr?.let {
-            runCatching { UUID.fromString(it) }.getOrNull()
+            runCatching { Uuid.parse(it) }.getOrNull()
         }
         if (restoredSeriesId != null) {
             currentSeriesId = restoredSeriesId
@@ -104,7 +104,7 @@ constructor(
         val restoredSelectedIds =
             savedStateHandle
                 .get<List<String>>(KEY_SELECTED_EPISODE_IDS)
-                ?.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?.mapNotNull { runCatching { Uuid.parse(it) }.getOrNull() }
                 ?.toSet() ?: emptySet()
 
         if (restoredSelectionMode || restoredSelectedIds.isNotEmpty()) {
@@ -165,7 +165,7 @@ constructor(
         }
     }
 
-    fun loadShow(seriesId: UUID, showLoading: Boolean = true) {
+    fun loadShow(seriesId: Uuid, showLoading: Boolean = true) {
         if (loadJob?.isActive == true && currentSeriesId == seriesId && _state.value.isLoading) {
             return
         }
@@ -290,7 +290,7 @@ constructor(
             }
     }
 
-    private suspend fun deleteMediaItem(episode: FindroidEpisode, currentUserId: UUID) {
+    private suspend fun deleteMediaItem(episode: FindroidEpisode, currentUserId: Uuid) {
         val source =
             episode.sources.firstOrNull { it.type == FindroidSourceType.LOCAL }
                 ?: episode.sources.firstOrNull()
@@ -316,7 +316,7 @@ constructor(
         }
     }
 
-    private fun startPendingDeletion(id: UUID, onCommit: suspend () -> Unit) {
+    private fun startPendingDeletion(id: Uuid, onCommit: suspend () -> Unit) {
         deletionJobs[id]?.cancel()
         pendingDeletions[id] = onCommit
         val currentMap = _state.value.pendingDeletionIds.toMutableMap()
@@ -353,7 +353,7 @@ constructor(
         deletionJobs[id] = job
     }
 
-    private fun undoDelete(id: UUID? = null) {
+    private fun undoDelete(id: Uuid? = null) {
         if (id != null) {
             deletionJobs[id]?.cancel()
             deletionJobs.remove(id)
@@ -400,7 +400,7 @@ constructor(
         }
     }
 
-    private fun toggleSelection(id: UUID) {
+    private fun toggleSelection(id: Uuid) {
         val current = _state.value.selectedEpisodeIds
         val updated = if (current.contains(id)) current - id else current + id
         val isSelection = updated.isNotEmpty()
@@ -414,7 +414,7 @@ constructor(
         }
     }
 
-    private fun toggleSeasonSelection(episodeIds: Set<UUID>) {
+    private fun toggleSeasonSelection(episodeIds: Set<Uuid>) {
         if (episodeIds.isEmpty()) return
         val current = _state.value.selectedEpisodeIds
         val allSelected = episodeIds.all { current.contains(it) }
@@ -497,7 +497,7 @@ constructor(
     }
 
     private suspend fun performMoveStorage(
-        id: UUID,
+        id: Uuid,
         episode: FindroidEpisode,
         targetStorageIndex: Int,
     ) {

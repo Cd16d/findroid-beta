@@ -8,9 +8,11 @@ import androidx.paging.filter
 import androidx.paging.map
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.models.FindroidVideoType
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
@@ -30,8 +32,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.VideoType
 import timber.log.Timber
 
 /**
@@ -64,11 +64,12 @@ constructor(
                     flowOf(PagingData.empty())
                 } else if (
                     params.selectedContentTypes.isNotEmpty() &&
-                        !params.selectedContentTypes.contains(BaseItemKind.MOVIE)
+                        !params.selectedContentTypes.contains(FindroidItemKind.MOVIE)
                 ) {
                     flowOf(PagingData.empty())
                 } else {
-                    createSearchPagingFlow(params, listOf(BaseItemKind.MOVIE)).map { pagingData ->
+                    createSearchPagingFlow(params, listOf(FindroidItemKind.MOVIE)).map { pagingData
+                        ->
                         pagingData.filter { it is FindroidMovie }.map { it as FindroidMovie }
                     }
                 }
@@ -82,8 +83,8 @@ constructor(
                     flowOf(PagingData.empty())
                 } else if (
                     params.selectedContentTypes.isNotEmpty() &&
-                        !params.selectedContentTypes.contains(BaseItemKind.SERIES) &&
-                        !params.selectedContentTypes.contains(BaseItemKind.SEASON)
+                        !params.selectedContentTypes.contains(FindroidItemKind.SERIES) &&
+                        !params.selectedContentTypes.contains(FindroidItemKind.SEASON)
                 ) {
                     flowOf(PagingData.empty())
                 } else {
@@ -92,12 +93,12 @@ constructor(
 
                     val includeTypes =
                         when {
-                            params.selectedContentTypes.contains(BaseItemKind.SEASON) ->
-                                listOf(BaseItemKind.SEASON)
-                            params.selectedContentTypes.contains(BaseItemKind.SERIES) ->
-                                listOf(BaseItemKind.SERIES)
-                            isSingleYearSelected -> listOf(BaseItemKind.SEASON)
-                            else -> listOf(BaseItemKind.SERIES)
+                            params.selectedContentTypes.contains(FindroidItemKind.SEASON) ->
+                                listOf(FindroidItemKind.SEASON)
+                            params.selectedContentTypes.contains(FindroidItemKind.SERIES) ->
+                                listOf(FindroidItemKind.SERIES)
+                            isSingleYearSelected -> listOf(FindroidItemKind.SEASON)
+                            else -> listOf(FindroidItemKind.SERIES)
                         }
 
                     createSearchPagingFlow(params, includeTypes).map { pagingData ->
@@ -114,11 +115,12 @@ constructor(
                     flowOf(PagingData.empty())
                 } else if (
                     params.selectedContentTypes.isNotEmpty() &&
-                        !params.selectedContentTypes.contains(BaseItemKind.EPISODE)
+                        !params.selectedContentTypes.contains(FindroidItemKind.EPISODE)
                 ) {
                     flowOf(PagingData.empty())
                 } else {
-                    createSearchPagingFlow(params, listOf(BaseItemKind.EPISODE)).map { pagingData ->
+                    createSearchPagingFlow(params, listOf(FindroidItemKind.EPISODE)).map {
+                        pagingData ->
                         pagingData
                             .filter { (it as? FindroidEpisode)?.missing != true }
                             .map { it as FindroidEpisode }
@@ -384,7 +386,7 @@ constructor(
 
     private fun createSearchPagingFlow(
         params: SearchQueryParams,
-        includeTypes: List<BaseItemKind>,
+        includeTypes: List<FindroidItemKind>,
     ): Flow<PagingData<FindroidItem>> {
         val seriesStatuses = params.selectedSeriesStatuses.toList().ifEmpty { null }
 
@@ -400,9 +402,10 @@ constructor(
         val is3D = true.takeIf { VideoQuality.THREE_D in params.selectedVideoQualities }
 
         val videoTypes = buildList {
-            if (VideoQuality.DVD in params.selectedVideoQualities) add(VideoType.DVD)
-            if (VideoQuality.BLU_RAY in params.selectedVideoQualities) add(VideoType.BLU_RAY)
-            if (VideoQuality.ISO in params.selectedVideoQualities) add(VideoType.ISO)
+            if (VideoQuality.DVD in params.selectedVideoQualities) add(FindroidVideoType.DVD)
+            if (VideoQuality.BLU_RAY in params.selectedVideoQualities)
+                add(FindroidVideoType.BLU_RAY)
+            if (VideoQuality.ISO in params.selectedVideoQualities) add(FindroidVideoType.ISO)
         }
             .ifEmpty { null }
 
@@ -415,7 +418,7 @@ constructor(
         val effectiveYears = params.effectiveYears
 
         val serverYears =
-            if (includeTypes.contains(BaseItemKind.SEASON) && includeTypes.size == 1) {
+            if (includeTypes.contains(FindroidItemKind.SEASON) && includeTypes.size == 1) {
                 null
             } else {
                 effectiveYears

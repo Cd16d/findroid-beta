@@ -5,11 +5,11 @@ import androidx.media3.common.C
 import androidx.media3.common.Tracks
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.player.core.R
 import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.domain.models.TrackDisplayInfo
 import java.util.Locale
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 /**
  * Utility object for formatting media track information such as codecs, channel layouts, languages,
@@ -242,8 +242,8 @@ object TrackFormatter {
             channelCount = stream.channels,
             type =
                 when (stream.type) {
-                    MediaStreamType.AUDIO -> C.TRACK_TYPE_AUDIO
-                    MediaStreamType.SUBTITLE -> C.TRACK_TYPE_TEXT
+                    FindroidMediaStreamType.AUDIO -> C.TRACK_TYPE_AUDIO
+                    FindroidMediaStreamType.SUBTITLE -> C.TRACK_TYPE_TEXT
                     else -> C.TRACK_TYPE_UNKNOWN
                 },
         )

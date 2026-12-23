@@ -55,13 +55,13 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.utils.format
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toOptimizedImageUri
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun MovieScreen(
-    movieId: UUID,
-    navigateToPlayer: (itemId: UUID) -> Unit,
+    movieId: Uuid,
+    navigateToPlayer: (itemId: Uuid) -> Unit,
     viewModel: MovieViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()

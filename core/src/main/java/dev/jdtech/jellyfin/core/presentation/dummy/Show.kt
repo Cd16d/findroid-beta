@@ -2,12 +2,12 @@ package dev.jdtech.jellyfin.core.presentation.dummy
 
 import dev.jdtech.jellyfin.models.FindroidImages
 import dev.jdtech.jellyfin.models.FindroidShow
-import java.time.LocalDateTime
-import java.util.UUID
+import kotlin.uuid.Uuid
+import kotlinx.datetime.LocalDateTime
 
 val dummyShow =
     FindroidShow(
-        id = UUID.randomUUID(),
+        id = Uuid.random(),
         name = "Attack on Titan",
         originalTitle = null,
         overview =

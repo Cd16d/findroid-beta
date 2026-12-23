@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -20,6 +19,7 @@ import dev.jdtech.jellyfin.core.presentation.dummy.dummyUser
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import org.jellyfin.sdk.model.api.ImageType
+import org.koin.compose.koinInject
 
 /**
  * Circular user profile icon button for TV header navigation.
@@ -30,9 +30,7 @@ import org.jellyfin.sdk.model.api.ImageType
  */
 @Composable
 fun ProfileButton(user: User?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val baseUrl =
-        if (LocalInspectionMode.current) "" else JellyfinApi.getInstance(context).api.baseUrl
+    val baseUrl = if (LocalInspectionMode.current) "" else koinInject<JellyfinApi>().api.baseUrl
     Surface(
         onClick = { onClick() },
         colors =

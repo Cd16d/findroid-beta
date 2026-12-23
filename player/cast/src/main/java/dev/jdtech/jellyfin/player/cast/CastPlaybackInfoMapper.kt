@@ -2,6 +2,8 @@ package dev.jdtech.jellyfin.player.cast
 
 import android.content.Context
 import android.net.Uri
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
+import dev.jdtech.jellyfin.models.FindroidTranscodingInfo
 import dev.jdtech.jellyfin.player.core.R as PlayerCoreR
 import dev.jdtech.jellyfin.player.core.domain.models.AudioStreamInfo
 import dev.jdtech.jellyfin.player.core.domain.models.MediaContentInfo
@@ -16,8 +18,6 @@ import java.util.Locale
 import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
-import org.jellyfin.sdk.model.api.PlayMethod
-import org.jellyfin.sdk.model.api.TranscodingInfo
 
 /** Maps Jellyfin media sources / remote session state into [PlaybackInfoData] for the overlay. */
 internal object CastPlaybackInfoMapper {
@@ -25,10 +25,10 @@ internal object CastPlaybackInfoMapper {
     fun fromMediaSource(
         context: Context,
         playerBackend: String,
-        playMethod: PlayMethod,
+        playMethod: FindroidPlayMethod,
         mediaSource: MediaSourceInfo?,
         selectedAudioStreamIndex: Int? = null,
-        transcodingInfo: TranscodingInfo? = null,
+        transcodingInfo: FindroidTranscodingInfo? = null,
     ): PlaybackInfoData {
         val streams = mediaSource?.mediaStreams.orEmpty()
         return fromStreams(
@@ -48,14 +48,14 @@ internal object CastPlaybackInfoMapper {
     fun fromStreams(
         context: Context,
         playerBackend: String,
-        playMethod: PlayMethod,
+        playMethod: FindroidPlayMethod,
         container: String?,
         sizeBytes: Long?,
         sourceBitrate: Int?,
         transcodingUrl: String?,
         streams: List<MediaStream>,
         selectedAudioStreamIndex: Int? = null,
-        transcodingInfo: TranscodingInfo? = null,
+        transcodingInfo: FindroidTranscodingInfo? = null,
         playbackStatus: String? = null,
         includeNerdStats: Boolean = false,
     ): PlaybackInfoData {
@@ -69,10 +69,12 @@ internal object CastPlaybackInfoMapper {
 
         val streamType =
             when (playMethod) {
-                PlayMethod.DIRECT_PLAY -> context.getString(PlayerCoreR.string.quality_direct_play)
-                PlayMethod.DIRECT_STREAM ->
+                FindroidPlayMethod.DIRECT_PLAY ->
+                    context.getString(PlayerCoreR.string.quality_direct_play)
+                FindroidPlayMethod.DIRECT_STREAM ->
                     context.getString(PlayerCoreR.string.play_method_direct_stream)
-                PlayMethod.TRANSCODE -> context.getString(PlayerCoreR.string.play_method_transcode)
+                FindroidPlayMethod.TRANSCODE ->
+                    context.getString(PlayerCoreR.string.play_method_transcode)
             }
 
         val videoRes =
@@ -187,41 +189,41 @@ internal object CastPlaybackInfoMapper {
 
     private fun buildTranscodeInfo(
         context: Context,
-        playMethod: PlayMethod,
+        playMethod: FindroidPlayMethod,
         transcodingUrl: String?,
-        transcodingInfo: TranscodingInfo?,
+        transcodingInfo: FindroidTranscodingInfo?,
         videoStream: MediaStream?,
     ): TranscodePlaybackInfo? {
-        if (playMethod == PlayMethod.DIRECT_PLAY && transcodingInfo == null) return null
+        if (playMethod == FindroidPlayMethod.DIRECT_PLAY && transcodingInfo == null) return null
 
         val uri = runCatching { transcodingUrl?.let { Uri.parse(it) } }.getOrNull()
         val videoCodec =
             transcodingInfo?.videoCodec?.uppercase(Locale.US)
                 ?: when (playMethod) {
-                    PlayMethod.TRANSCODE ->
+                    FindroidPlayMethod.TRANSCODE ->
                         uri?.getQueryParameter("VideoCodec")?.uppercase(Locale.US) ?: "H264"
-                    PlayMethod.DIRECT_STREAM ->
+                    FindroidPlayMethod.DIRECT_STREAM ->
                         context.getString(PlayerCoreR.string.playback_info_codec_copy)
-                    PlayMethod.DIRECT_PLAY -> null
+                    FindroidPlayMethod.DIRECT_PLAY -> null
                 }
 
         val audioCodec =
             transcodingInfo?.audioCodec?.uppercase(Locale.US)
                 ?: when (playMethod) {
-                    PlayMethod.TRANSCODE ->
+                    FindroidPlayMethod.TRANSCODE ->
                         uri?.getQueryParameter("AudioCodec")?.uppercase(Locale.US) ?: "AAC"
-                    PlayMethod.DIRECT_STREAM ->
+                    FindroidPlayMethod.DIRECT_STREAM ->
                         uri?.getQueryParameter("AudioCodec")
                             ?.takeIf { !it.equals("copy", ignoreCase = true) }
                             ?.uppercase(Locale.US)
                             ?: context.getString(PlayerCoreR.string.playback_info_codec_copy)
-                    PlayMethod.DIRECT_PLAY -> null
+                    FindroidPlayMethod.DIRECT_PLAY -> null
                 }
 
         val resolution =
             if (transcodingInfo?.width != null && transcodingInfo.height != null) {
                 "${transcodingInfo.width}x${transcodingInfo.height}"
-            } else if (playMethod == PlayMethod.TRANSCODE) {
+            } else if (playMethod == FindroidPlayMethod.TRANSCODE) {
                 val maxW = uri?.getQueryParameter("MaxWidth")?.toIntOrNull()
                 val maxH = uri?.getQueryParameter("MaxHeight")?.toIntOrNull()
                 val origW = videoStream?.width
@@ -239,17 +241,13 @@ internal object CastPlaybackInfoMapper {
             }
 
         val reasonKeys =
-            transcodingInfo
-                ?.transcodeReasons
-                ?.map { it.serialName }
-                .orEmpty()
-                .ifEmpty {
-                    uri?.getQueryParameter("TranscodeReasons")
-                        ?.split(",")
-                        ?.map { it.trim() }
-                        ?.filter { it.isNotEmpty() }
-                        .orEmpty()
-                }
+            transcodingInfo?.transcodeReasons.orEmpty().ifEmpty {
+                uri?.getQueryParameter("TranscodeReasons")
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty()
+            }
         val reasons = PlaybackInfoFormatter.parseTranscodeReasonKeys(context, reasonKeys)
 
         val bitrateText = transcodingInfo?.bitrate?.let { VideoQualityOption.formatBitrate(it) }

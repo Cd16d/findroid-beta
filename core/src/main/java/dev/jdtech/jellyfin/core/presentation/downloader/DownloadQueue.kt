@@ -29,10 +29,10 @@ import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
 import dev.jdtech.jellyfin.work.SyncWorker
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +102,7 @@ class DownloadQueue(
     }
 
     data class Entry(
-        val id: UUID,
+        val id: Uuid,
         val item: FindroidItem,
         val addedAt: Long,
         val state: EntryState,
@@ -215,7 +215,7 @@ class DownloadQueue(
             }
         }
 
-    fun cancel(id: UUID) {
+    fun cancel(id: Uuid) {
         scope.launch {
             var toCancel: Entry? = null
             mutex.withLock {
@@ -237,7 +237,7 @@ class DownloadQueue(
         }
     }
 
-    fun retry(id: UUID) {
+    fun retry(id: Uuid) {
         scope.launch {
             var updated = false
             mutex.withLock {
@@ -289,7 +289,7 @@ class DownloadQueue(
         }
     }
 
-    fun pause(id: UUID) {
+    fun pause(id: Uuid) {
         scope.launch {
             var dlIdToPause: Long? = null
             mutex.withLock {
@@ -325,7 +325,7 @@ class DownloadQueue(
         }
     }
 
-    fun resume(id: UUID) {
+    fun resume(id: Uuid) {
         scope.launch {
             var dlIdToResume: Long? = null
             mutex.withLock {
@@ -396,7 +396,7 @@ class DownloadQueue(
                 speedTrackers.keys.retainAll(activeDlIds)
             }
             if (active.isNotEmpty()) {
-                val updates = mutableMapOf<UUID, Entry>()
+                val updates = mutableMapOf<Uuid, Entry>()
                 val now = System.currentTimeMillis()
                 val dlIds = active.mapNotNull { it.downloadId }
                 val snapshots = downloader.getProgress(dlIds)
@@ -584,7 +584,7 @@ class DownloadQueue(
                             "Download failed for ${failed.item.name} (id=${failed.id}, retry=${failed.retryCount}/$MAX_AUTO_RETRIES): error=$err",
                         )
                     }
-                    val retryUpdates = mutableMapOf<UUID, Entry>()
+                    val retryUpdates = mutableMapOf<Uuid, Entry>()
                     for (failed in failedEntries) {
                         if (failed.retryCount < MAX_AUTO_RETRIES) {
                             val backoffMs =
@@ -805,7 +805,7 @@ class DownloadQueue(
         nm.notify(item.id.hashCode(), notification)
     }
 
-    private fun isStorageLimitReached(limitGb: Long): Boolean {
+    private suspend fun isStorageLimitReached(limitGb: Long): Boolean {
         if (limitGb <= 0) return false
         val totalDownloadedBytes =
             database.getAllSources().sumOf { s ->
@@ -909,7 +909,7 @@ class DownloadQueue(
             }
         }
 
-    suspend fun checkSmartDownloadOnWatched(completedItemId: UUID) =
+    suspend fun checkSmartDownloadOnWatched(completedItemId: Uuid) =
         withContext(ioDispatcher) {
             if (!appPreferences.getValue(appPreferences.smartDownloadNextEpisode))
                 return@withContext
@@ -932,7 +932,7 @@ class DownloadQueue(
             }
         }
 
-    suspend fun checkAutoDeleteWatched(completedItemId: UUID) =
+    suspend fun checkAutoDeleteWatched(completedItemId: Uuid) =
         withContext(ioDispatcher) {
             if (!appPreferences.getValue(appPreferences.autoDeleteWatched)) return@withContext
             try {

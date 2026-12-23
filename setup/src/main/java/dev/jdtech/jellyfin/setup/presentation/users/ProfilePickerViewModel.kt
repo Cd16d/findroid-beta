@@ -4,13 +4,14 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.getLocalAvatarFile
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageModel
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,7 +46,7 @@ data class ProfilePickerState(
 }
 
 sealed interface ProfilePickerEvent {
-    data class NavigateToHome(val selectedUserId: UUID) : ProfilePickerEvent
+    data class NavigateToHome(val selectedUserId: Uuid) : ProfilePickerEvent
 
     data class NavigateToLogin(val serverId: String) : ProfilePickerEvent
 
@@ -123,7 +124,7 @@ constructor(
             )
     }
 
-    fun selectUser(userId: UUID) {
+    fun selectUser(userId: Uuid) {
         viewModelScope.launch {
             val user = database.getUser(userId)
             if (user != null && user.isLocked) {
@@ -140,7 +141,7 @@ constructor(
         }
     }
 
-    fun confirmUserUnlocked(userId: UUID) {
+    fun confirmUserUnlocked(userId: Uuid) {
         viewModelScope.launch {
             accountSecurityManager.switchUnlockedUser(userId)
             if (setupRepository.setCurrentUser(userId)) {

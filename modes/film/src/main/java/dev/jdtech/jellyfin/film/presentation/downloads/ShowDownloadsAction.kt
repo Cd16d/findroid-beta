@@ -1,20 +1,20 @@
 package dev.jdtech.jellyfin.film.presentation.downloads
 
 import dev.jdtech.jellyfin.models.FindroidEpisode
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 sealed interface ShowDownloadsAction {
     data class DeleteEpisode(val episode: FindroidEpisode) : ShowDownloadsAction
 
     data class StageDeleteEpisode(val episode: FindroidEpisode) : ShowDownloadsAction
 
-    data class UndoDelete(val id: UUID? = null) : ShowDownloadsAction
+    data class UndoDelete(val id: Uuid? = null) : ShowDownloadsAction
 
     data object CommitPendingDeletions : ShowDownloadsAction
 
-    data class ToggleSelection(val id: UUID) : ShowDownloadsAction
+    data class ToggleSelection(val id: Uuid) : ShowDownloadsAction
 
-    data class ToggleSeasonSelection(val episodeIds: Set<UUID>) : ShowDownloadsAction
+    data class ToggleSeasonSelection(val episodeIds: Set<Uuid>) : ShowDownloadsAction
 
     data object SelectAll : ShowDownloadsAction
 
@@ -33,9 +33,9 @@ sealed interface ShowDownloadsAction {
 
     data class MoveSelected(val targetStorageIndex: Int) : ShowDownloadsAction
 
-    data class CancelDownload(val id: UUID) : ShowDownloadsAction
+    data class CancelDownload(val id: Uuid) : ShowDownloadsAction
 
-    data class PauseDownload(val id: UUID) : ShowDownloadsAction
+    data class PauseDownload(val id: Uuid) : ShowDownloadsAction
 
-    data class ResumeDownload(val id: UUID) : ShowDownloadsAction
+    data class ResumeDownload(val id: Uuid) : ShowDownloadsAction
 }

@@ -4,16 +4,18 @@ import android.content.Context
 import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
+import dev.jdtech.jellyfin.models.toJavaUuid
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.player.core.R
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.TimeoutException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -98,27 +100,27 @@ constructor(
             OutboundCommand
 
         data class SetNewQueue(
-            val itemIds: List<UUID>,
+            val itemIds: List<Uuid>,
             val playingItemPosition: Int,
             val startPositionMs: Long,
         ) : OutboundCommand
 
-        data class NextItem(val playlistItemId: UUID) : OutboundCommand
+        data class NextItem(val playlistItemId: Uuid) : OutboundCommand
 
-        data class PreviousItem(val playlistItemId: UUID) : OutboundCommand
+        data class PreviousItem(val playlistItemId: Uuid) : OutboundCommand
 
-        data class SetPlaylistItem(val playlistItemId: UUID) : OutboundCommand
+        data class SetPlaylistItem(val playlistItemId: Uuid) : OutboundCommand
 
         data class Buffering(
             val positionMs: Long,
             val isPlaying: Boolean,
-            val playlistItemId: UUID,
+            val playlistItemId: Uuid,
         ) : OutboundCommand
 
         data class Ready(
             val positionMs: Long,
             val isPlaying: Boolean,
-            val playlistItemId: UUID,
+            val playlistItemId: Uuid,
         ) : OutboundCommand
     }
 
@@ -161,16 +163,16 @@ constructor(
      * Authoritative desired room ID persisted across transient network/WebSocket drops and cleared
      * only on explicit leave, user/server switch, or confirmed server-side room destruction (404).
      */
-    @Volatile private var desiredGroupId: UUID? = null
+    @Volatile private var desiredGroupId: Uuid? = null
     @Volatile private var isLeavingGroup: Boolean = false
     @Volatile private var isPlayerAttached: Boolean = false
     @Volatile private var isDetachedFromPlayback: Boolean = false
     @Volatile private var hasUserManuallyExitedPlayback: Boolean = false
     @Volatile private var suppressAutoOpenOnInitialQueueUpdate: Boolean = false
-    @Volatile private var lastHandledQueuePlaylistItemId: UUID? = null
+    @Volatile private var lastHandledQueuePlaylistItemId: Uuid? = null
     @Volatile private var isAppBackgroundedFlag: Boolean = false
     @Volatile private var lastSentServerIgnoreWait: Boolean? = null
-    @Volatile private var lastLocallyInitiatedQueueItemId: UUID? = null
+    @Volatile private var lastLocallyInitiatedQueueItemId: Uuid? = null
     @Volatile private var lastLocallyInitiatedQueueAtElapsedMs: Long = 0L
     @Volatile private var lastLocalAction: Pair<SendCommandType, Long>? = null
     @Volatile private var lastGroupState: GroupStateType? = null
@@ -178,8 +180,8 @@ constructor(
     @Volatile private var suppressNextUnpauseNotificationUntilMs: Long = 0L
     @Volatile private var currentUsername: String? = null
     @Volatile private var isCurrentUserAdmin: Boolean = false
-    @Volatile private var capabilitiesPostedKey: Pair<String?, UUID?>? = null
-    @Volatile private var activeUserId: UUID? = jellyfinApi.userId
+    @Volatile private var capabilitiesPostedKey: Pair<String?, Uuid?>? = null
+    @Volatile private var activeUserId: Uuid? = jellyfinApi.userId
     @Volatile private var pendingPlayQueueUpdate: PlayQueueUpdate? = null
     @Volatile private var lastNotInGroupRecoveryElapsedMs: Long = 0L
     @Volatile private var lastRecoverySucceededAtElapsedMs: Long = 0L
@@ -456,7 +458,7 @@ constructor(
     }
 
     /** Returns the live expected position in milliseconds for the active group item. */
-    fun getLiveActiveGroupPositionMs(forItemId: UUID? = null): Long? {
+    fun getLiveActiveGroupPositionMs(forItemId: Uuid? = null): Long? {
         val media = _state.value.activeGroupMedia ?: return null
         if (forItemId != null && media.itemId != forItemId) return null
         return media.computeLivePositionMs(timeSync.nowPlaybackServerUtcMs())
@@ -470,13 +472,13 @@ constructor(
     }
 
     /** Marks [itemId] as an in-flight local queue launch before async resolution begins. */
-    fun markQueueStartInFlight(itemId: UUID) {
+    fun markQueueStartInFlight(itemId: Uuid) {
         lastLocallyInitiatedQueueItemId = itemId
         lastLocallyInitiatedQueueAtElapsedMs = SystemClock.elapsedRealtime()
     }
 
     /** Returns true if a local detail screen just initiated a queue launch for [itemId]. */
-    fun isQueueStartInFlightFor(itemId: UUID): Boolean =
+    fun isQueueStartInFlightFor(itemId: Uuid): Boolean =
         lastLocallyInitiatedQueueItemId == itemId &&
             (SystemClock.elapsedRealtime() - lastLocallyInitiatedQueueAtElapsedMs) <
                 LOCAL_QUEUE_LAUNCH_WINDOW_MS
@@ -485,7 +487,7 @@ constructor(
      * Consumes the locally initiated queue auto-unpause flag for [itemId] if still within the
      * launch window and not cancelled by an explicit user pause/seek.
      */
-    fun consumeInitiatedQueueAutoUnpause(itemId: UUID): Boolean {
+    fun consumeInitiatedQueueAutoUnpause(itemId: Uuid): Boolean {
         val matches = isQueueStartInFlightFor(itemId)
         if (matches) {
             lastLocallyInitiatedQueueItemId = null
@@ -605,7 +607,9 @@ constructor(
                             _state.update { current ->
                                 val matchingGroup =
                                     current.activeGroup?.let { active ->
-                                        groups.firstOrNull { it.groupId == active.groupId }
+                                        groups.firstOrNull {
+                                            it.groupId.toKotlinUuid() == active.groupId
+                                        }
                                     }
                                 if (matchingGroup != null) {
                                     val (resolvedGroup, resolvedParticipants) =
@@ -678,12 +682,12 @@ constructor(
             val versionBeforeRequest = participantEventVersion
             val dto =
                 try {
-                    jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId).content
+                    jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()).content
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     jellyfinApi.syncPlayApi.syncPlayGetGroups().content.firstOrNull {
-                        it.groupId == groupId
+                        it.groupId.toKotlinUuid() == groupId
                     }
                 } ?: return
             val syncedGroup = dto.toSyncPlayGroup()
@@ -735,13 +739,14 @@ constructor(
                             .syncPlayCreateGroup(NewGroupRequestDto(groupName = groupName.trim()))
                             .content
 
-                    desiredGroupId = created.groupId
+                    desiredGroupId = created.groupId.toKotlinUuid()
                     resetTransientFlags()
                     isDetachedFromPlayback = !isPlayerAttached
                     _state.update { current ->
                         val resolvedGroup =
-                            current.activeGroup?.takeIf { it.groupId == created.groupId }
-                                ?: created.toSyncPlayGroup()
+                            current.activeGroup?.takeIf {
+                                it.groupId == created.groupId.toKotlinUuid()
+                            } ?: created.toSyncPlayGroup()
                         current.copy(
                             activeGroup = resolvedGroup,
                             connectionStatus = SyncPlayConnectionStatus.CONNECTED,
@@ -780,7 +785,7 @@ constructor(
     }
 
     /** Joins an existing SyncPlay group after verifying the WebSocket is connected. */
-    suspend fun joinGroup(groupId: UUID): Result<Unit> {
+    suspend fun joinGroup(groupId: Uuid): Result<Unit> {
         val currentState = _state.value
         if (!currentState.canJoinGroup) {
             return Result.failure(IllegalStateException("SyncPlay is not available"))
@@ -796,7 +801,7 @@ constructor(
 
                     desiredGroupId = groupId
                     jellyfinApi.syncPlayApi.syncPlayJoinGroup(
-                        JoinGroupRequestDto(groupId = groupId),
+                        JoinGroupRequestDto(groupId = groupId.toJavaUuid()),
                     )
 
                     val joinedViaWs =
@@ -807,7 +812,7 @@ constructor(
                     if (!joinedViaWs) {
                         val fallbackGroup =
                             jellyfinApi.syncPlayApi
-                                .syncPlayGetGroup(groupId)
+                                .syncPlayGetGroup(groupId.toJavaUuid())
                                 .content
                                 .toSyncPlayGroup()
                         resetTransientFlags()
@@ -902,9 +907,9 @@ constructor(
     }
 
     suspend fun startPlaybackForItem(
-        itemId: UUID,
+        itemId: Uuid,
         startPositionMs: Long = 0L,
-        preloadedEpisodeIds: List<UUID>? = null,
+        preloadedEpisodeIds: List<Uuid>? = null,
     ) {
         if (!_state.value.isActive) return
         markQueueStartInFlight(itemId)
@@ -921,7 +926,7 @@ constructor(
     }
 
     suspend fun setNewQueue(
-        itemIds: List<UUID>,
+        itemIds: List<Uuid>,
         playingItemPosition: Int = 0,
         startPositionMs: Long = 0L,
     ) {
@@ -967,17 +972,17 @@ constructor(
         )
     }
 
-    suspend fun requestNextItem(playlistItemId: UUID? = _state.value.activePlaylistItemId) {
+    suspend fun requestNextItem(playlistItemId: Uuid? = _state.value.activePlaylistItemId) {
         if (!_state.value.isActive || playlistItemId == null) return
         outboundCommandChannel.send(OutboundCommand.NextItem(playlistItemId))
     }
 
-    suspend fun requestPreviousItem(playlistItemId: UUID? = _state.value.activePlaylistItemId) {
+    suspend fun requestPreviousItem(playlistItemId: Uuid? = _state.value.activePlaylistItemId) {
         if (!_state.value.isActive || playlistItemId == null) return
         outboundCommandChannel.send(OutboundCommand.PreviousItem(playlistItemId))
     }
 
-    suspend fun requestSetPlaylistItem(playlistItemId: UUID) {
+    suspend fun requestSetPlaylistItem(playlistItemId: Uuid) {
         if (!_state.value.isActive) return
         outboundCommandChannel.send(OutboundCommand.SetPlaylistItem(playlistItemId))
     }
@@ -985,7 +990,7 @@ constructor(
     suspend fun requestBuffering(
         positionMs: Long,
         isPlaying: Boolean,
-        playlistItemId: UUID,
+        playlistItemId: Uuid,
     ) {
         if (!_state.value.isActive) return
         outboundCommandChannel.send(
@@ -1000,7 +1005,7 @@ constructor(
     suspend fun requestReady(
         positionMs: Long,
         isPlaying: Boolean,
-        playlistItemId: UUID,
+        playlistItemId: Uuid,
     ) {
         if (!_state.value.isActive) return
         outboundCommandChannel.send(
@@ -1083,7 +1088,7 @@ constructor(
                     executeSyncPlayRequest("setNewQueue") {
                         jellyfinApi.syncPlayApi.syncPlaySetNewQueue(
                             PlayRequestDto(
-                                playingQueue = command.itemIds,
+                                playingQueue = command.itemIds.map { it.toJavaUuid() },
                                 playingItemPosition = command.playingItemPosition,
                                 startPositionTicks =
                                     command.startPositionMs.coerceAtLeast(0L) *
@@ -1108,21 +1113,25 @@ constructor(
             is OutboundCommand.NextItem -> {
                 executeSyncPlayRequest("nextItem") {
                     jellyfinApi.syncPlayApi.syncPlayNextItem(
-                        NextItemRequestDto(playlistItemId = command.playlistItemId),
+                        NextItemRequestDto(playlistItemId = command.playlistItemId.toJavaUuid()),
                     )
                 }
             }
             is OutboundCommand.PreviousItem -> {
                 executeSyncPlayRequest("previousItem") {
                     jellyfinApi.syncPlayApi.syncPlayPreviousItem(
-                        PreviousItemRequestDto(playlistItemId = command.playlistItemId),
+                        PreviousItemRequestDto(
+                            playlistItemId = command.playlistItemId.toJavaUuid(),
+                        ),
                     )
                 }
             }
             is OutboundCommand.SetPlaylistItem -> {
                 executeSyncPlayRequest("setPlaylistItem") {
                     jellyfinApi.syncPlayApi.syncPlaySetPlaylistItem(
-                        SetPlaylistItemRequestDto(playlistItemId = command.playlistItemId),
+                        SetPlaylistItemRequestDto(
+                            playlistItemId = command.playlistItemId.toJavaUuid(),
+                        ),
                     )
                 }
             }
@@ -1134,7 +1143,7 @@ constructor(
                             positionTicks =
                                 command.positionMs.coerceAtLeast(0L) * SYNCPLAY_TICKS_PER_MS,
                             isPlaying = command.isPlaying,
-                            playlistItemId = command.playlistItemId,
+                            playlistItemId = command.playlistItemId.toJavaUuid(),
                         ),
                     )
                 }
@@ -1150,7 +1159,7 @@ constructor(
                             positionTicks =
                                 command.positionMs.coerceAtLeast(0L) * SYNCPLAY_TICKS_PER_MS,
                             isPlaying = command.isPlaying,
-                            playlistItemId = command.playlistItemId,
+                            playlistItemId = command.playlistItemId.toJavaUuid(),
                         ),
                     )
                 }
@@ -1164,7 +1173,7 @@ constructor(
             isCurrentUserAdmin = user.policy?.isAdministrator == true
             queueManager.cacheUserAvatar(
                 username = user.name,
-                userId = user.id,
+                userId = user.id.toKotlinUuid(),
                 primaryImageTag = user.primaryImageTag,
             )
         }
@@ -1214,7 +1223,7 @@ constructor(
 
     private fun handleCommandEvent(command: SendCommand) {
         val activeGroupId = _state.value.activeGroup?.groupId ?: return
-        if (command.groupId != activeGroupId) return
+        if (command.groupId.toKotlinUuid() != activeGroupId) return
 
         clearCommandPending()
 
@@ -1298,7 +1307,7 @@ constructor(
         }
     }
 
-    private suspend fun recoverActiveSession(groupId: UUID, notifyOnSuccess: Boolean) {
+    private suspend fun recoverActiveSession(groupId: Uuid, notifyOnSuccess: Boolean) {
         recoveryMutex.withLock {
             if (desiredGroupId != groupId || serverConnectionManager.state.value.isOffline) {
                 return@withLock
@@ -1321,8 +1330,11 @@ constructor(
                 // Re-join ensures our newly reconnected WebSocket session is registered in the
                 // server's group participant roster and triggers fresh PlayQueue/State updates.
                 val versionBeforeRequest = participantEventVersion
-                jellyfinApi.syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
-                val refreshed = jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId).content
+                jellyfinApi.syncPlayApi.syncPlayJoinGroup(
+                    JoinGroupRequestDto(groupId = groupId.toJavaUuid()),
+                )
+                val refreshed =
+                    jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()).content
 
                 val syncedGroup = refreshed.toSyncPlayGroup()
                 lastRecoverySucceededAtElapsedMs = SystemClock.elapsedRealtime()
@@ -1439,10 +1451,16 @@ constructor(
             is SyncPlayGroupLeftUpdate -> {
                 val activeDesiredGroupId = desiredGroupId
                 val currentGroupId = _state.value.activeGroup?.groupId
-                if (activeDesiredGroupId != null && update.groupId != activeDesiredGroupId) {
+                if (
+                    activeDesiredGroupId != null &&
+                        update.groupId.toKotlinUuid() != activeDesiredGroupId
+                ) {
                     return
                 }
-                if (update.groupId != currentGroupId && update.groupId != activeDesiredGroupId) {
+                if (
+                    update.groupId.toKotlinUuid() != currentGroupId &&
+                        update.groupId.toKotlinUuid() != activeDesiredGroupId
+                ) {
                     return
                 }
                 desiredGroupId = null
@@ -1453,11 +1471,11 @@ constructor(
             }
             is SyncPlayUserJoinedUpdate -> {
                 val activeGroupId = _state.value.activeGroup?.groupId
-                if (activeGroupId == null || activeGroupId != update.groupId) return
+                if (activeGroupId == null || activeGroupId != update.groupId.toKotlinUuid()) return
                 participantEventVersion++
                 val updatedState = _state.updateAndGet { current ->
                     val group = current.activeGroup ?: return@updateAndGet current
-                    if (group.groupId != update.groupId) return@updateAndGet current
+                    if (group.groupId != update.groupId.toKotlinUuid()) return@updateAndGet current
                     val updatedParticipants = group.participants + update.data
                     current.copy(
                         activeGroup = group.copy(participants = updatedParticipants),
@@ -1469,7 +1487,7 @@ constructor(
                     )
                 }
                 val updatedGroup = updatedState.activeGroup
-                if (updatedGroup != null && updatedGroup.groupId == update.groupId) {
+                if (updatedGroup != null && updatedGroup.groupId == update.groupId.toKotlinUuid()) {
                     _notifications.tryEmit(SyncPlayNotification.UserJoined(update.data))
                     triggerAdminAvatarResolutionIfNeeded()
                     appScope.launch { refreshActiveGroup(probeMembership = false) }
@@ -1477,11 +1495,11 @@ constructor(
             }
             is SyncPlayUserLeftUpdate -> {
                 val activeGroupId = _state.value.activeGroup?.groupId
-                if (activeGroupId == null || activeGroupId != update.groupId) return
+                if (activeGroupId == null || activeGroupId != update.groupId.toKotlinUuid()) return
                 participantEventVersion++
                 val updatedState = _state.updateAndGet { current ->
                     val group = current.activeGroup ?: return@updateAndGet current
-                    if (group.groupId != update.groupId) return@updateAndGet current
+                    if (group.groupId != update.groupId.toKotlinUuid()) return@updateAndGet current
                     val indexToRemove =
                         group.participants.indexOfFirst {
                             it.equals(update.data, ignoreCase = true)
@@ -1502,14 +1520,14 @@ constructor(
                     )
                 }
                 val updatedGroup = updatedState.activeGroup
-                if (updatedGroup != null && updatedGroup.groupId == update.groupId) {
+                if (updatedGroup != null && updatedGroup.groupId == update.groupId.toKotlinUuid()) {
                     _notifications.tryEmit(SyncPlayNotification.UserLeft(update.data))
                     appScope.launch { refreshActiveGroup(probeMembership = false) }
                 }
             }
             is SyncPlayStateUpdate -> {
                 val activeGroupId = _state.value.activeGroup?.groupId
-                if (activeGroupId == null || activeGroupId != update.groupId) return
+                if (activeGroupId == null || activeGroupId != update.groupId.toKotlinUuid()) return
                 clearCommandPending()
                 val nowServerMs = timeSync.nowServerUtcMs()
                 lastGroupState = update.data.state
@@ -1545,7 +1563,7 @@ constructor(
                 }
                 _state.update { current ->
                     val group = current.activeGroup ?: return@update current
-                    if (group.groupId != update.groupId) return@update current
+                    if (group.groupId != update.groupId.toKotlinUuid()) return@update current
                     val updatedMedia =
                         queueManager.applyGroupStateToActiveMedia(
                             groupState = update.data.state,
@@ -1572,7 +1590,7 @@ constructor(
             }
             is SyncPlayPlayQueueUpdate -> {
                 val activeGroupId = _state.value.activeGroup?.groupId
-                if (activeGroupId == null || activeGroupId != update.groupId) return
+                if (activeGroupId == null || activeGroupId != update.groupId.toKotlinUuid()) return
                 clearCommandPending()
                 val queueUpdate = update.data
                 val previousMedia = _state.value.activeGroupMedia
@@ -1583,7 +1601,7 @@ constructor(
                     )
                 val updatedState = _state.updateAndGet { current ->
                     val group = current.activeGroup ?: return@updateAndGet current
-                    if (group.groupId != update.groupId) return@updateAndGet current
+                    if (group.groupId != update.groupId.toKotlinUuid()) return@updateAndGet current
                     val resolvedGroupState =
                         if (parsed.activeMedia != null && group.state == GroupStateType.IDLE) {
                             if (queueUpdate.isPlaying) {
@@ -1608,7 +1626,7 @@ constructor(
                         activeGroupMedia = parsed.activeMedia,
                     )
                 }
-                if (updatedState.activeGroup?.groupId != update.groupId) return
+                if (updatedState.activeGroup?.groupId != update.groupId.toKotlinUuid()) return
                 if (
                     parsed.activeMedia != null &&
                         (lastGroupState == null || lastGroupState == GroupStateType.IDLE)
@@ -1883,7 +1901,7 @@ constructor(
         appScope.launch { syncEffectiveIgnoreWaitNow() }
     }
 
-    private fun resyncMissingPlayQueueIfNeeded(groupId: UUID) {
+    private fun resyncMissingPlayQueueIfNeeded(groupId: Uuid) {
         if (desiredGroupId != groupId || isRecoveryInFlight) return
         if (serverConnectionManager.state.value.isOffline) return
         val current = _state.value
@@ -1905,7 +1923,9 @@ constructor(
                 return@launch
             }
             try {
-                jellyfinApi.syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId))
+                jellyfinApi.syncPlayApi.syncPlayJoinGroup(
+                    JoinGroupRequestDto(groupId = groupId.toJavaUuid()),
+                )
                 if (!isPlayerAttached || isAppBackgroundedFlag) {
                     lastSentServerIgnoreWait = null
                     syncEffectiveIgnoreWaitNow()
@@ -1931,7 +1951,7 @@ constructor(
         }
     }
 
-    private fun probeGroupMembership(groupId: UUID) {
+    private fun probeGroupMembership(groupId: Uuid) {
         if (desiredGroupId != groupId || isRecoveryInFlight) return
         if (serverConnectionManager.state.value.isOffline) return
         val now = SystemClock.elapsedRealtime()
@@ -2013,7 +2033,7 @@ constructor(
 
     private fun GroupInfoDto.toSyncPlayGroup(): SyncPlayGroup =
         SyncPlayGroup(
-            groupId = groupId,
+            groupId = groupId.toKotlinUuid(),
             groupName = groupName,
             state = state,
             participants = participants,

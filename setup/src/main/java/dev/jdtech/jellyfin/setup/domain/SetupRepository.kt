@@ -4,7 +4,7 @@ import dev.jdtech.jellyfin.models.BrandingInfo
 import dev.jdtech.jellyfin.models.Server
 import dev.jdtech.jellyfin.models.ServerWithAddresses
 import dev.jdtech.jellyfin.models.User
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 import org.jellyfin.sdk.model.api.QuickConnectResult
 import org.jellyfin.sdk.model.api.ServerDiscoveryInfo
@@ -42,11 +42,11 @@ interface SetupRepository {
 
     suspend fun getCurrentUser(): User?
 
-    suspend fun deleteUser(userId: UUID)
+    suspend fun deleteUser(userId: Uuid)
 
-    suspend fun setCurrentUser(userId: UUID): Boolean
+    suspend fun setCurrentUser(userId: Uuid): Boolean
 
-    suspend fun setCurrentAddress(addressId: UUID)
+    suspend fun setCurrentAddress(addressId: Uuid)
 
     fun getBaseUrl(): String
 }

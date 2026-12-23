@@ -47,19 +47,19 @@ import dev.jdtech.jellyfin.presentation.components.ItemCard
 import dev.jdtech.jellyfin.presentation.film.components.SortByDialog
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun LibraryScreen(
-    libraryId: UUID,
+    libraryId: Uuid,
     libraryName: String,
     libraryType: CollectionType,
-    navigateToLibrary: (libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit,
-    navigateToMovie: (itemId: UUID) -> Unit,
-    navigateToShow: (itemId: UUID) -> Unit,
+    navigateToLibrary: (libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit,
+    navigateToMovie: (itemId: Uuid) -> Unit,
+    navigateToShow: (itemId: Uuid) -> Unit,
     viewModel: LibraryViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()

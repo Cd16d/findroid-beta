@@ -3,10 +3,11 @@ package dev.jdtech.jellyfin.player.core.syncplay
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.repository.JellyfinRepository
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -32,7 +33,7 @@ constructor(
     )
 
     data class ActiveMediaDetails(
-        val itemId: UUID,
+        val itemId: Uuid,
         val itemTitle: String?,
         val seriesName: String?,
         val seasonNumber: Int?,
@@ -42,9 +43,9 @@ constructor(
         val imageBlurHash: String?,
     )
 
-    private val activeMediaCache = ConcurrentHashMap<UUID, ActiveMediaDetails>()
+    private val activeMediaCache = ConcurrentHashMap<Uuid, ActiveMediaDetails>()
     private val participantAvatarUrls = ConcurrentHashMap<String, String>()
-    @Volatile private var adminAvatarsLoadedKey: Pair<String?, UUID?>? = null
+    @Volatile private var adminAvatarsLoadedKey: Pair<String?, Uuid?>? = null
 
     private val jobLock = Any()
     private var titleResolveJob: Job? = null
@@ -57,8 +58,8 @@ constructor(
         val entries =
             update.playlist.map {
                 SyncPlayQueueEntry(
-                    itemId = it.itemId,
-                    playlistItemId = it.playlistItemId,
+                    itemId = it.itemId.toKotlinUuid(),
+                    playlistItemId = it.playlistItemId.toKotlinUuid(),
                 )
             }
         val anchor = update.toActiveQueueAnchor(SYNCPLAY_TICKS_PER_MS)
@@ -97,7 +98,7 @@ constructor(
         return when (command.command) {
             SendCommandType.UNPAUSE ->
                 currentMedia.copy(
-                    playlistItemId = command.playlistItemId,
+                    playlistItemId = command.playlistItemId.toKotlinUuid(),
                     groupPositionMs = cmdPosMs ?: currentMedia.computeLivePositionMs(nowServerMs),
                     anchorServerUtcMs = whenMs,
                     isGroupPlaying = true,
@@ -105,7 +106,7 @@ constructor(
             SendCommandType.PAUSE,
             SendCommandType.SEEK ->
                 currentMedia.copy(
-                    playlistItemId = command.playlistItemId,
+                    playlistItemId = command.playlistItemId.toKotlinUuid(),
                     groupPositionMs = cmdPosMs ?: currentMedia.computeLivePositionMs(nowServerMs),
                     anchorServerUtcMs = whenMs,
                     isGroupPlaying = false,
@@ -135,7 +136,7 @@ constructor(
     }
 
     fun resolveActiveMediaDetails(
-        itemId: UUID,
+        itemId: Uuid,
         onResolved: (ActiveMediaDetails) -> Unit,
     ) {
         synchronized(jobLock) {
@@ -186,9 +187,9 @@ constructor(
     }
 
     suspend fun resolvePlaybackQueueForItem(
-        itemId: UUID,
-        preloadedEpisodeIds: List<UUID>? = null,
-    ): Pair<List<UUID>, Int> {
+        itemId: Uuid,
+        preloadedEpisodeIds: List<Uuid>? = null,
+    ): Pair<List<Uuid>, Int> {
         if (!preloadedEpisodeIds.isNullOrEmpty()) {
             val idx = preloadedEpisodeIds.indexOf(itemId).takeIf { it >= 0 } ?: 0
             return preloadedEpisodeIds to idx
@@ -226,14 +227,14 @@ constructor(
         }
     }
 
-    fun buildUserAvatarUrl(userId: UUID, primaryImageTag: String?): String? {
+    fun buildUserAvatarUrl(userId: Uuid, primaryImageTag: String?): String? {
         if (primaryImageTag.isNullOrBlank()) return null
         val baseUrl = jellyfinApi.api.baseUrl?.takeIf { it.isNotBlank() } ?: return null
         val cleanBaseUrl = baseUrl.trimEnd('/')
         return "$cleanBaseUrl/Users/$userId/Images/Primary?tag=$primaryImageTag&maxWidth=128&maxHeight=128&quality=90"
     }
 
-    fun cacheUserAvatar(username: String?, userId: UUID, primaryImageTag: String?) {
+    fun cacheUserAvatar(username: String?, userId: Uuid, primaryImageTag: String?) {
         val key = username?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return
         val avatarUrl = buildUserAvatarUrl(userId = userId, primaryImageTag = primaryImageTag)
         if (avatarUrl != null) {
@@ -257,7 +258,7 @@ constructor(
                     for (user in users) {
                         cacheUserAvatar(
                             username = user.name,
-                            userId = user.id,
+                            userId = user.id.toKotlinUuid(),
                             primaryImageTag = user.primaryImageTag,
                         )
                     }

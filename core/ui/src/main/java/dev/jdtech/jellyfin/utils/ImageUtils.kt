@@ -30,6 +30,40 @@ import timber.log.Timber
  * - If remote (http/https), it appends resizing query parameters based on the target dimensions.
  */
 @Composable
+fun String?.toOptimizedImageUri(
+    widthDp: Dp? = null,
+    heightDp: Dp? = null,
+    quality: Int = 80,
+    imageType: ImageType? = null,
+): Uri? =
+    this?.let { raw -> remember(raw) { runCatching { Uri.parse(raw) }.getOrNull() } }
+        .toOptimizedImageUri(
+            widthDp = widthDp,
+            heightDp = heightDp,
+            quality = quality,
+            imageType = imageType,
+        )
+
+fun String?.toOptimizedImageUri(
+    context: Context,
+    targetWidthPx: Int?,
+    targetHeightPx: Int?,
+    quality: Int = 80,
+    imageType: ImageType? = null,
+): Uri? =
+    this?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        .toOptimizedImageUri(
+            context = context,
+            targetWidthPx = targetWidthPx,
+            targetHeightPx = targetHeightPx,
+            quality = quality,
+            imageType = imageType,
+        )
+
+fun String?.toCarouselBackdropUri(context: Context, quality: Int = 80): Uri? =
+    this?.let { runCatching { Uri.parse(it) }.getOrNull() }.toCarouselBackdropUri(context, quality)
+
+@Composable
 fun Uri?.toOptimizedImageUri(
     widthDp: Dp? = null,
     heightDp: Dp? = null,

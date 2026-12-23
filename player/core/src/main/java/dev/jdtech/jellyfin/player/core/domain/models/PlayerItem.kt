@@ -1,13 +1,13 @@
 package dev.jdtech.jellyfin.player.core.domain.models
 
 import android.os.Parcelable
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.parcelize.Parcelize
 
 @Parcelize
 data class PlayerItem(
     val name: String,
-    val itemId: UUID,
+    val itemId: Uuid,
     val partName: String? = null,
     val mediaType: PlayerMediaType = PlayerMediaType.UNKNOWN,
     val mediaSourceId: String,

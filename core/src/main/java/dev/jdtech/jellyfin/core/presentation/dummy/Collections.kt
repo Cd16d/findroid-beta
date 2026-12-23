@@ -3,11 +3,11 @@ package dev.jdtech.jellyfin.core.presentation.dummy
 import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidImages
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 private val dummyMoviesCollection =
     FindroidCollection(
-        id = UUID.randomUUID(),
+        id = Uuid.random(),
         name = "Movies",
         type = CollectionType.Movies,
         images = FindroidImages(),
@@ -15,7 +15,7 @@ private val dummyMoviesCollection =
 
 private val dummyShowsCollection =
     FindroidCollection(
-        id = UUID.randomUUID(),
+        id = Uuid.random(),
         name = "Shows",
         type = CollectionType.TvShows,
         images = FindroidImages(),

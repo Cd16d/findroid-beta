@@ -73,6 +73,7 @@ import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
@@ -84,7 +85,6 @@ import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import dev.jdtech.jellyfin.utils.DeviceCodecCapabilities
 import java.util.Locale
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 /** Bottom sheet UI for selecting download quality presets and options. */
 
@@ -137,7 +137,7 @@ fun DownloadPresetBottomSheet(
         }
     val audioStreams =
         remember(source) {
-            source?.mediaStreams?.filter { it.type == MediaStreamType.AUDIO } ?: emptyList()
+            source?.mediaStreams?.filter { it.type == FindroidMediaStreamType.AUDIO } ?: emptyList()
         }
     val effectiveHasExternalAudio =
         remember(hasExternalAudio, audioStreams) {
@@ -167,7 +167,9 @@ fun DownloadPresetBottomSheet(
             }
         }
     val originalVideoStream =
-        remember(source) { source?.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO } }
+        remember(source) {
+            source?.mediaStreams?.firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
+        }
 
     val isOriginalSupported =
         remember(originalVideoStream) {
@@ -754,7 +756,7 @@ private fun DownloadPresetBottomSheetPreview() {
                             title = "Italian (Default)",
                             displayTitle = "Italian - Dolby Digital 5.1 (Default)",
                             language = "ita",
-                            type = MediaStreamType.AUDIO,
+                            type = FindroidMediaStreamType.AUDIO,
                             codec = "ac3",
                             isExternal = false,
                             path = null,
@@ -770,7 +772,7 @@ private fun DownloadPresetBottomSheetPreview() {
                             title = "English Commentary",
                             displayTitle = "English - Stereo (Commentary)",
                             language = "eng",
-                            type = MediaStreamType.AUDIO,
+                            type = FindroidMediaStreamType.AUDIO,
                             codec = "aac",
                             isExternal = true,
                             path = null,

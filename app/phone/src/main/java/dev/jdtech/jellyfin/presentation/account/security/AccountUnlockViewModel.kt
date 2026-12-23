@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jdtech.jellyfin.account.UserAccountRepository
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.getLocalAvatarFile
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageModel
@@ -12,7 +13,7 @@ import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.security.UnlockVerifyResult
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -40,9 +41,9 @@ data class AccountUnlockState(
 )
 
 sealed interface AccountUnlockEvent {
-    data class Unlocked(val userId: UUID) : AccountUnlockEvent
+    data class Unlocked(val userId: Uuid) : AccountUnlockEvent
 
-    data class AccountRemoved(val userId: UUID) : AccountUnlockEvent
+    data class AccountRemoved(val userId: Uuid) : AccountUnlockEvent
 }
 
 class AccountUnlockViewModel
@@ -63,7 +64,7 @@ constructor(
 
     private var userJob: Job? = null
     private var countdownJob: Job? = null
-    private var initializedUserId: UUID? = null
+    private var initializedUserId: Uuid? = null
 
     init {
         viewModelScope.launch {

@@ -24,7 +24,7 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.utils.StorageUtils
 import dev.jdtech.jellyfin.utils.Downloader
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -167,12 +167,12 @@ constructor(
         }
     }
 
-    private suspend fun fetchDownloadedMovies(currentUserId: UUID): List<FindroidMovie> {
+    private suspend fun fetchDownloadedMovies(currentUserId: Uuid): List<FindroidMovie> {
         val moviesDto = database.getDownloadedMoviesByUser(currentUserId)
         return moviesDto.map { it.toFindroidMovie(database, currentUserId) }
     }
 
-    private suspend fun fetchDownloadedShows(currentUserId: UUID): List<DownloadedShowItem> {
+    private suspend fun fetchDownloadedShows(currentUserId: Uuid): List<DownloadedShowItem> {
         val showsDto = database.getDownloadedShowsByUser(currentUserId)
         val showItems = mutableListOf<DownloadedShowItem>()
         for (showDto in showsDto) {
@@ -272,10 +272,10 @@ constructor(
         )
     }
 
-    private val deletionJobs = mutableMapOf<UUID, Job>()
-    private val pendingDeletions = mutableMapOf<UUID, suspend () -> Unit>()
+    private val deletionJobs = mutableMapOf<Uuid, Job>()
+    private val pendingDeletions = mutableMapOf<Uuid, suspend () -> Unit>()
 
-    private suspend fun deleteMediaItem(item: FindroidItem, currentUserId: UUID) {
+    private suspend fun deleteMediaItem(item: FindroidItem, currentUserId: Uuid) {
         val source =
             item.sources.firstOrNull { it.type == FindroidSourceType.LOCAL }
                 ?: item.sources.firstOrNull()
@@ -340,7 +340,7 @@ constructor(
         }
     }
 
-    private fun startPendingDeletion(id: UUID, onCommit: suspend () -> Unit) {
+    private fun startPendingDeletion(id: Uuid, onCommit: suspend () -> Unit) {
         deletionJobs[id]?.cancel()
         pendingDeletions[id] = onCommit
         val currentMap = _state.value.pendingDeletionIds.toMutableMap()
@@ -370,7 +370,7 @@ constructor(
         deletionJobs[id] = job
     }
 
-    private fun undoDelete(id: UUID? = null) {
+    private fun undoDelete(id: Uuid? = null) {
         if (id != null) {
             deletionJobs[id]?.cancel()
             deletionJobs.remove(id)
@@ -412,7 +412,7 @@ constructor(
         }
     }
 
-    private fun pauseDownload(id: UUID) {
+    private fun pauseDownload(id: Uuid) {
         downloadQueue.pause(id)
         val queued =
             downloadQueue.entries.value.filter {
@@ -423,7 +423,7 @@ constructor(
         }
     }
 
-    private fun resumeDownload(id: UUID) {
+    private fun resumeDownload(id: Uuid) {
         downloadQueue.resume(id)
         val queued =
             downloadQueue.entries.value.filter {
@@ -434,7 +434,7 @@ constructor(
         }
     }
 
-    private fun toggleSelection(id: UUID) {
+    private fun toggleSelection(id: Uuid) {
         val current = _state.value.selectedItemIds
         val updated = if (current.contains(id)) current - id else current + id
         _state.update {
@@ -520,7 +520,7 @@ constructor(
     }
 
     private suspend fun performMoveStorage(
-        id: UUID,
+        id: Uuid,
         item: FindroidItem,
         targetStorageIndex: Int,
     ) {
@@ -553,7 +553,7 @@ constructor(
         }
     }
 
-    private fun moveItemStorage(id: UUID, targetStorageIndex: Int) {
+    private fun moveItemStorage(id: Uuid, targetStorageIndex: Int) {
         viewModelScope.launch {
             val movie = _state.value.movies.firstOrNull { it.id == id }
             val showItem = _state.value.shows.firstOrNull { it.show.id == id }

@@ -5,6 +5,10 @@ import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocket
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.network.ServerConnectionState
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
@@ -18,7 +22,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,13 +35,9 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.operations.DeviceApi
 import org.jellyfin.sdk.api.operations.SessionApi
 import org.jellyfin.sdk.model.api.BaseItemDto
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceInfoDto
-import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.MediaStream
-import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.OutboundWebSocketMessage
-import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlayerStateInfo
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.SessionInfoDto
@@ -59,7 +59,7 @@ class JellyfinSessionControllerTest {
     private lateinit var sessionChanges: MutableSharedFlow<Unit>
     private lateinit var connectionState: MutableStateFlow<ServerConnectionState>
 
-    private val ownUserId: UUID = UUID.fromString("00000000-0000-0000-0000-000000000001")
+    private val ownUserId: Uuid = Uuid.parse("00000000-0000-0000-0000-000000000001")
 
     private lateinit var context: Context
     private lateinit var jellyfinApi: JellyfinApi
@@ -149,8 +149,8 @@ class JellyfinSessionControllerTest {
         client: String,
         supportsRemoteControl: Boolean = true,
         isActive: Boolean = true,
-        supportedCommands: List<GeneralCommandType> = emptyList(),
-        userId: UUID = ownUserId,
+        supportedCommands: List<FindroidRemoteCommand> = emptyList(),
+        userId: Uuid = ownUserId,
         applicationVersion: String = "1.2.0",
         remoteEndPoint: String? = null,
     ): SessionInfoDto =
@@ -194,12 +194,12 @@ class JellyfinSessionControllerTest {
                 client = "Findroid TV",
                 supportedCommands =
                     listOf(
-                        GeneralCommandType.MOVE_UP,
-                        GeneralCommandType.MOVE_DOWN,
-                        GeneralCommandType.MOVE_LEFT,
-                        GeneralCommandType.MOVE_RIGHT,
-                        GeneralCommandType.SELECT,
-                        GeneralCommandType.BACK,
+                        FindroidRemoteCommand.MOVE_UP,
+                        FindroidRemoteCommand.MOVE_DOWN,
+                        FindroidRemoteCommand.MOVE_LEFT,
+                        FindroidRemoteCommand.MOVE_RIGHT,
+                        FindroidRemoteCommand.SELECT,
+                        FindroidRemoteCommand.BACK,
                     ),
             )
         val webSession =
@@ -208,7 +208,7 @@ class JellyfinSessionControllerTest {
                 deviceId = "web-1",
                 deviceName = "Chrome",
                 client = "Jellyfin Web",
-                supportedCommands = listOf(GeneralCommandType.DISPLAY_MESSAGE),
+                supportedCommands = listOf(FindroidRemoteCommand.DISPLAY_MESSAGE),
             )
 
         controller.handleSessionsSnapshot(
@@ -346,12 +346,12 @@ class JellyfinSessionControllerTest {
                     client = "Findroid Beta",
                     supportedCommands =
                         listOf(
-                            GeneralCommandType.MOVE_UP,
-                            GeneralCommandType.MOVE_DOWN,
-                            GeneralCommandType.MOVE_LEFT,
-                            GeneralCommandType.MOVE_RIGHT,
-                            GeneralCommandType.SELECT,
-                            GeneralCommandType.BACK,
+                            FindroidRemoteCommand.MOVE_UP,
+                            FindroidRemoteCommand.MOVE_DOWN,
+                            FindroidRemoteCommand.MOVE_LEFT,
+                            FindroidRemoteCommand.MOVE_RIGHT,
+                            FindroidRemoteCommand.SELECT,
+                            FindroidRemoteCommand.BACK,
                         ),
                 )
             val otherClient =
@@ -405,12 +405,12 @@ class JellyfinSessionControllerTest {
                 client = "Findroid TV",
                 supportedCommands =
                     listOf(
-                        GeneralCommandType.MOVE_UP,
-                        GeneralCommandType.MOVE_DOWN,
-                        GeneralCommandType.MOVE_LEFT,
-                        GeneralCommandType.MOVE_RIGHT,
-                        GeneralCommandType.SELECT,
-                        GeneralCommandType.BACK,
+                        FindroidRemoteCommand.MOVE_UP,
+                        FindroidRemoteCommand.MOVE_DOWN,
+                        FindroidRemoteCommand.MOVE_LEFT,
+                        FindroidRemoteCommand.MOVE_RIGHT,
+                        FindroidRemoteCommand.SELECT,
+                        FindroidRemoteCommand.BACK,
                     ),
             )
 
@@ -430,7 +430,7 @@ class JellyfinSessionControllerTest {
 
     @Test
     fun `setVolume holds optimistic volume across stale snapshots until confirmed`() {
-        val itemUuid = UUID.fromString("00000000-0000-0000-0000-000000000099")
+        val itemUuid = Uuid.parse("00000000-0000-0000-0000-000000000099")
         fun playingSession(volumePercent: Int): SessionInfoDto =
             mockk(relaxed = true) {
                 every { id } returns "s-tv"
@@ -439,12 +439,12 @@ class JellyfinSessionControllerTest {
                 every { client } returns "Findroid TV"
                 every { supportsRemoteControl } returns true
                 every { isActive } returns true
-                every { supportedCommands } returns listOf(GeneralCommandType.SET_VOLUME)
+                every { supportedCommands } returns listOf(FindroidRemoteCommand.SET_VOLUME)
                 every { userId } returns ownUserId
                 every { nowPlayingItem } returns
                     mockk<BaseItemDto>(relaxed = true) {
                         every { id } returns itemUuid
-                        every { type } returns BaseItemKind.MOVIE
+                        every { type } returns FindroidItemKind.MOVIE
                         every { runTimeTicks } returns 1_000_000_000L
                         every { mediaStreams } returns emptyList()
                     }
@@ -453,7 +453,7 @@ class JellyfinSessionControllerTest {
                         every { isPaused } returns false
                         every { positionTicks } returns 10_000_000L
                         every { volumeLevel } returns volumePercent
-                        every { playMethod } returns PlayMethod.DIRECT_PLAY
+                        every { playMethod } returns FindroidPlayMethod.DIRECT_PLAY
                     }
             }
 
@@ -487,7 +487,7 @@ class JellyfinSessionControllerTest {
                 deviceId = "tv-1",
                 deviceName = "Shield TV",
                 client = "Findroid TV",
-                supportedCommands = listOf(GeneralCommandType.SET_VOLUME),
+                supportedCommands = listOf(FindroidRemoteCommand.SET_VOLUME),
             )
 
         controller.handleSessionsSnapshot(listOf(idleSession))
@@ -504,29 +504,29 @@ class JellyfinSessionControllerTest {
 
     @Test
     fun `setAudioTrack and setSubtitleTrack hold selection across stale snapshots until confirmed`() {
-        val itemUuid = UUID.fromString("00000000-0000-0000-0000-000000000077")
+        val itemUuid = Uuid.parse("00000000-0000-0000-0000-000000000077")
         val streams =
             listOf(
                 mockk<MediaStream>(relaxed = true) {
-                    every { type } returns MediaStreamType.AUDIO
+                    every { type } returns FindroidMediaStreamType.AUDIO
                     every { index } returns 1
                     every { title } returns "English"
                     every { isDefault } returns true
                 },
                 mockk<MediaStream>(relaxed = true) {
-                    every { type } returns MediaStreamType.AUDIO
+                    every { type } returns FindroidMediaStreamType.AUDIO
                     every { index } returns 2
                     every { title } returns "Italian"
                     every { isDefault } returns false
                 },
                 mockk<MediaStream>(relaxed = true) {
-                    every { type } returns MediaStreamType.SUBTITLE
+                    every { type } returns FindroidMediaStreamType.SUBTITLE
                     every { index } returns 3
                     every { title } returns "English Sub"
                     every { isDefault } returns false
                 },
                 mockk<MediaStream>(relaxed = true) {
-                    every { type } returns MediaStreamType.SUBTITLE
+                    every { type } returns FindroidMediaStreamType.SUBTITLE
                     every { index } returns 4
                     every { title } returns "Italian Sub"
                     every { isDefault } returns false
@@ -543,14 +543,14 @@ class JellyfinSessionControllerTest {
                 every { isActive } returns true
                 every { supportedCommands } returns
                     listOf(
-                        GeneralCommandType.SET_AUDIO_STREAM_INDEX,
-                        GeneralCommandType.SET_SUBTITLE_STREAM_INDEX,
+                        FindroidRemoteCommand.SET_AUDIO_STREAM_INDEX,
+                        FindroidRemoteCommand.SET_SUBTITLE_STREAM_INDEX,
                     )
                 every { userId } returns ownUserId
                 every { nowPlayingItem } returns
                     mockk<BaseItemDto>(relaxed = true) {
                         every { id } returns itemUuid
-                        every { type } returns BaseItemKind.MOVIE
+                        every { type } returns FindroidItemKind.MOVIE
                         every { runTimeTicks } returns 1_000_000_000L
                         every { mediaStreams } returns streams
                     }
@@ -560,7 +560,7 @@ class JellyfinSessionControllerTest {
                         every { positionTicks } returns 10_000_000L
                         every { audioStreamIndex } returns audioIdx
                         every { subtitleStreamIndex } returns subIdx
-                        every { playMethod } returns PlayMethod.DIRECT_PLAY
+                        every { playMethod } returns FindroidPlayMethod.DIRECT_PLAY
                     }
             }
 

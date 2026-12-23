@@ -3,7 +3,7 @@ package dev.jdtech.jellyfin.film.presentation.downloads
 import dev.jdtech.jellyfin.core.presentation.downloader.DownloadQueue
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.StorageTransferProgress
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 data class DownloadsState(
     val isLoading: Boolean = false,
@@ -20,11 +20,11 @@ data class DownloadsState(
     val freeFraction: Float = 1f,
     val hasSdCard: Boolean = false,
     val displayExtraInfo: Boolean = false,
-    val selectedItemIds: Set<UUID> = emptySet(),
+    val selectedItemIds: Set<Uuid> = emptySet(),
     val isSelectionMode: Boolean = false,
-    val pendingDeletionIds: Map<UUID, Int> = emptyMap(),
+    val pendingDeletionIds: Map<Uuid, Int> = emptyMap(),
     val isSmartDownloadsActive: Boolean = false,
-    val activeTransfers: Map<UUID, StorageTransferProgress> = emptyMap(),
+    val activeTransfers: Map<Uuid, StorageTransferProgress> = emptyMap(),
     val error: Exception? = null,
 ) {
     val isEmpty: Boolean

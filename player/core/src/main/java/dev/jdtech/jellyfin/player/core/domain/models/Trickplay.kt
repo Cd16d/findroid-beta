@@ -5,9 +5,9 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -34,7 +34,7 @@ data class TrickplayFrame(
  * frames via GPU Canvas clipping without slicing hundreds of separate Bitmaps.
  */
 class Trickplay(
-    val itemId: UUID,
+    val itemId: Uuid,
     val info: TrickplayInfo,
     val mediaSourceId: String? = null,
     private val repository: JellyfinRepository? = null,
@@ -240,7 +240,7 @@ class Trickplay(
     private fun writeAtomically(targetFile: File, data: ByteArray) {
         val parent = targetFile.parentFile ?: return
         if (!parent.exists()) parent.mkdirs()
-        val tmpFile = File(parent, "${targetFile.name}.${UUID.randomUUID()}.tmp")
+        val tmpFile = File(parent, "${targetFile.name}.${Uuid.random()}.tmp")
         try {
             tmpFile.writeBytes(data)
             if (targetFile.exists()) targetFile.delete()

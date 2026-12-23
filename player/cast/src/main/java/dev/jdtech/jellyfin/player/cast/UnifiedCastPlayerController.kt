@@ -1,11 +1,14 @@
 package dev.jdtech.jellyfin.player.cast
 
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
+import dev.jdtech.jellyfin.models.toSdk
 import dev.jdtech.jellyfin.player.cast.models.CastMediaItem
 import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.cast.models.DeviceSource
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -14,8 +17,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-import org.jellyfin.sdk.model.UUID
-import org.jellyfin.sdk.model.api.GeneralCommandType
 
 /**
  * Routes playback, track, quality, and remote navigation operations to either
@@ -94,7 +95,7 @@ constructor(
             }
             .stateIn(appScope, SharingStarted.Eagerly, null)
 
-    override fun playItem(itemId: UUID, itemKind: String, startFromBeginning: Boolean) {
+    override fun playItem(itemId: Uuid, itemKind: String, startFromBeginning: Boolean) {
         if (isJellyfinActive) {
             jellyfinSessionController.playItem(itemId, itemKind, startFromBeginning)
         } else {
@@ -148,7 +149,7 @@ constructor(
         }
     }
 
-    override fun setAudioTrack(track: Track?, itemId: UUID?) {
+    override fun setAudioTrack(track: Track?, itemId: Uuid?) {
         if (isJellyfinActive) {
             jellyfinSessionController.setAudioTrack(track)
         } else {
@@ -176,9 +177,9 @@ constructor(
         }
     }
 
-    override fun sendRemoteCommand(command: GeneralCommandType) {
+    override fun sendRemoteCommand(command: FindroidRemoteCommand) {
         if (isJellyfinActive) {
-            jellyfinSessionController.sendRemoteCommand(command)
+            command.toSdk()?.let { jellyfinSessionController.sendRemoteCommand(it) }
         }
     }
 

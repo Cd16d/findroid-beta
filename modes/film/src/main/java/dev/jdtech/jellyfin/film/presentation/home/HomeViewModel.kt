@@ -7,6 +7,7 @@ import dev.jdtech.jellyfin.cache.CachedHomeView
 import dev.jdtech.jellyfin.cache.HomeCacheSnapshot
 import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.getLocalAvatarFile
 import dev.jdtech.jellyfin.cache.toCachedHomeItem
 import dev.jdtech.jellyfin.cache.toFindroidItem
 import dev.jdtech.jellyfin.core.R as CoreR
@@ -34,7 +35,7 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.prefetchCarouselImages
 import dev.jdtech.jellyfin.utils.toView
 import java.io.IOException
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,16 +69,16 @@ constructor(
     private val userAvatarStore: UserAvatarStore,
     private val serverConnectionManager: ServerConnectionManager,
 ) : ViewModel() {
-    private val uuidSuggestions = UUID.fromString("31e47044-9b79-4bb0-99d0-0e477ed65420")
-    private val uuidContinueWatching = UUID.fromString("44845958-8326-4e83-beb4-c4f42e9eeb95")
-    private val uuidNextUp = UUID.fromString("18bfced5-f237-4d42-aa72-d9d7fed19279")
-    private val uuidOfflineDownloads = UUID.fromString("92f0467e-724a-40b4-8a42-9c81f6e33f2e")
+    private val uuidSuggestions = Uuid.parse("31e47044-9b79-4bb0-99d0-0e477ed65420")
+    private val uuidContinueWatching = Uuid.parse("44845958-8326-4e83-beb4-c4f42e9eeb95")
+    private val uuidNextUp = Uuid.parse("18bfced5-f237-4d42-aa72-d9d7fed19279")
+    private val uuidOfflineDownloads = Uuid.parse("92f0467e-724a-40b4-8a42-9c81f6e33f2e")
 
     private val uiTextContinueWatching = UiText.StringResource(FilmR.string.continue_watching)
     private val uiTextNextUp = UiText.StringResource(FilmR.string.next_up)
     private val uiTextDownloads = UiText.StringResource(CoreR.string.title_download)
 
-    private data class HomeSessionKey(val serverId: String, val userId: UUID)
+    private data class HomeSessionKey(val serverId: String, val userId: Uuid)
 
     private val initialOffline = serverConnectionManager.state.value.isOffline
     private val initialSnapshot =
@@ -94,7 +95,7 @@ constructor(
     private var lastObservedUrl: String? = serverConnectionManager.state.value.activeAddressUrl
 
     private var activeSession: HomeSessionKey? = initialSnapshot?.let { snapshot ->
-        runCatching { UUID.fromString(snapshot.userId) }
+        runCatching { Uuid.parse(snapshot.userId) }
             .getOrNull()
             ?.let { uid -> HomeSessionKey(snapshot.serverId, uid) }
     }
@@ -511,7 +512,7 @@ constructor(
         return false
     }
 
-    private fun launchBackgroundBufferRefill(serverId: String, userId: UUID) {
+    private fun launchBackgroundBufferRefill(serverId: String, userId: Uuid) {
         val targetSession = HomeSessionKey(serverId, userId)
         bufferRefillJob?.cancel()
         bufferRefillJob =
@@ -579,7 +580,7 @@ constructor(
     }
 
     private fun HomeCacheSnapshot.toHomeState(isLoading: Boolean = false): HomeState {
-        val parsedUserId = runCatching { UUID.fromString(userId) }.getOrNull()
+        val parsedUserId = runCatching { Uuid.parse(userId) }.getOrNull()
         val showSuggestions = appPreferences.getValue(appPreferences.homeSuggestions)
         val showContinue = appPreferences.getValue(appPreferences.homeContinueWatching)
         val showNextUp = appPreferences.getValue(appPreferences.homeNextUp)
@@ -626,7 +627,7 @@ constructor(
                 views
                     .mapNotNull { cachedView ->
                         val parsedViewId =
-                            runCatching { UUID.fromString(cachedView.id) }.getOrNull()
+                            runCatching { Uuid.parse(cachedView.id) }.getOrNull()
                                 ?: return@mapNotNull null
                         val items = cachedView.items.mapNotNull { it.toFindroidItem() }
                         if (items.isEmpty()) return@mapNotNull null
@@ -737,15 +738,14 @@ constructor(
         // Filter user library views down to only supported collection types (e.g. movies, tv shows)
         val supportedViews =
             repository.getUserViews().filter { view ->
-                CollectionType.fromString(view.collectionType?.serialName) in
-                    CollectionType.supported
+                view.collectionType in CollectionType.supported
             }
         // Concurrently fetch latest media items for each supported library view
         return coroutineScope {
             supportedViews
                 .map { view ->
                     async {
-                        val latest = repository.getLatestMedia(view.id)
+                        val latest = repository.getLatestMedia(Uuid.parse(view.id))
                         view to latest
                     }
                 }
@@ -799,7 +799,7 @@ constructor(
         }
     }
 
-    private fun updateItemFavoriteInState(itemId: UUID, favorite: Boolean) {
+    private fun updateItemFavoriteInState(itemId: Uuid, favorite: Boolean) {
         _state.update { current ->
             current.copy(
                 suggestionsSection =
@@ -863,5 +863,5 @@ constructor(
             else -> this
         }
 
-    suspend fun getShow(showId: UUID): FindroidShow = repository.getShow(showId)
+    suspend fun getShow(showId: Uuid): FindroidShow = repository.getShow(showId)
 }

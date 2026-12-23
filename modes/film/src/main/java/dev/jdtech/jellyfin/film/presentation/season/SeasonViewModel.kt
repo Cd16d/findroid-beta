@@ -2,14 +2,14 @@ package dev.jdtech.jellyfin.film.presentation.season
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.jdtech.jellyfin.models.FindroidItemField
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.ItemFields
 
 class SeasonViewModel
 constructor(
@@ -19,7 +19,7 @@ constructor(
     private val _state = MutableStateFlow(SeasonState())
     val state = _state.asStateFlow()
 
-    lateinit var seasonId: UUID
+    lateinit var seasonId: Uuid
 
     init {
         viewModelScope.launch {
@@ -29,7 +29,7 @@ constructor(
         }
     }
 
-    fun loadSeason(seasonId: UUID) {
+    fun loadSeason(seasonId: Uuid) {
         this.seasonId = seasonId
         viewModelScope.launch {
             try {
@@ -41,9 +41,9 @@ constructor(
                         // MediaSources and CanDownload are necessary for season download logic
                         fields =
                             listOf(
-                                ItemFields.OVERVIEW,
-                                ItemFields.CAN_DOWNLOAD,
-                                ItemFields.MEDIA_SOURCES,
+                                FindroidItemField.OVERVIEW,
+                                FindroidItemField.CAN_DOWNLOAD,
+                                FindroidItemField.MEDIA_SOURCES,
                             ),
                     )
                 val hideEpisodeSpoilers =

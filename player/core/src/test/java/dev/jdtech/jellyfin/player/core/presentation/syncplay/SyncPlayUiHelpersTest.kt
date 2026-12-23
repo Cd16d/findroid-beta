@@ -7,7 +7,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayActiveGroupMedia
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,11 +59,11 @@ class SyncPlayUiHelpersTest {
 
     @Test
     fun `indicator flags reflect reconnecting, disconnected, and playing room states`() {
-        val groupId = UUID.randomUUID()
+        val groupId = Uuid.random()
         val activeMedia =
             SyncPlayActiveGroupMedia(
-                itemId = UUID.randomUUID(),
-                playlistItemId = UUID.randomUUID(),
+                itemId = Uuid.random(),
+                playlistItemId = Uuid.random(),
             )
         val waitingWhileConnected =
             SyncPlayState(

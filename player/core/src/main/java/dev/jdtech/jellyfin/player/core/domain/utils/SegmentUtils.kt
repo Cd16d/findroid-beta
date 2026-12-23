@@ -4,7 +4,7 @@ import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.models.FindroidSegmentType
 import dev.jdtech.jellyfin.player.core.R
 import dev.jdtech.jellyfin.repository.JellyfinRepository
-import java.util.UUID
+import kotlin.uuid.Uuid
 import timber.log.Timber
 
 /** Utility functions for handling media segments like intros and outros. */
@@ -19,7 +19,7 @@ object SegmentUtils {
      * @return A list of [FindroidSegment] objects, or an empty list if fetching fails.
      */
     suspend fun getSegments(
-        itemId: UUID,
+        itemId: Uuid,
         repository: JellyfinRepository,
         colorResolver: ((FindroidSegmentType) -> Long?)? = null,
     ): List<FindroidSegment> {

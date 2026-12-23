@@ -56,7 +56,7 @@ import dev.jdtech.jellyfin.presentation.player.PlayerScreen
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.GroupStateType
@@ -217,7 +217,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val extras = intent.extras
         val itemId =
-            extras?.getString("itemId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            extras?.getString("itemId")?.let { runCatching { Uuid.parse(it) }.getOrNull() }
                 ?: run {
                     finish()
                     return
@@ -395,7 +395,7 @@ class PlayerActivity : AppCompatActivity() {
         releaseMediaSession()
         mediaSession =
             MediaSession.Builder(this, viewModel.mediaSessionPlayer)
-                .setId("findroid_player_${UUID.randomUUID()}")
+                .setId("findroid_player_${Uuid.random()}")
                 .build()
     }
 
@@ -459,8 +459,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val extras = intent.extras ?: return
         val itemId =
-            extras.getString("itemId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-                ?: return
+            extras.getString("itemId")?.let { runCatching { Uuid.parse(it) }.getOrNull() } ?: return
         val itemKind = extras.getString("itemKind")
         val startFromBeginning = extras.getBoolean("startFromBeginning", false)
         val startPositionMs = extras.getLong("startPositionMs", -1L).takeIf { it >= 0L }

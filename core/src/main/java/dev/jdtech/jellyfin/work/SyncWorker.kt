@@ -3,9 +3,10 @@ package dev.jdtech.jellyfin.work
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.api.createAndroidJellyfinApi
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.toJavaUuid
 import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import okhttp3.OkHttpClient
@@ -24,8 +25,8 @@ class SyncWorker(
 
     override suspend fun doWork(): Result {
         val jellyfinApi =
-            JellyfinApi(
-                androidContext = context.applicationContext,
+            createAndroidJellyfinApi(
+                context = context.applicationContext,
                 requestTimeout = appPreferences.getValue(appPreferences.requestTimeout),
                 connectTimeout = appPreferences.getValue(appPreferences.connectTimeout),
                 socketTimeout = appPreferences.getValue(appPreferences.socketTimeout),
@@ -53,8 +54,8 @@ class SyncWorker(
                 for (userData in pendingUserData) {
                     try {
                         jellyfinApi.userDataApi.updateItemUserData(
-                            itemId = userData.itemId,
-                            userId = user.id,
+                            itemId = userData.itemId.toJavaUuid(),
+                            userId = user.id.toJavaUuid(),
                             data =
                                 UpdateUserItemDataDto(
                                     playbackPositionTicks = userData.playbackPositionTicks,

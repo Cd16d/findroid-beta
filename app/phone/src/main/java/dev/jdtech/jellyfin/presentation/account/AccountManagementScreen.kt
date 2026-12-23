@@ -92,8 +92,8 @@ import dev.jdtech.jellyfin.presentation.utils.plus
 import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.io.File
-import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
@@ -106,7 +106,7 @@ private enum class PendingPinVerification {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountManagementScreen(
-    userId: UUID,
+    userId: Uuid,
     navigateBack: () -> Unit,
     viewModel: AccountManagementViewModel = koinViewModel(),
 ) {
