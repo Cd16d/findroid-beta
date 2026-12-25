@@ -73,7 +73,13 @@ import dev.jdtech.jellyfin.desktop.resources.player_aspect_fit
 import dev.jdtech.jellyfin.desktop.resources.player_aspect_stretch
 import dev.jdtech.jellyfin.desktop.resources.player_speed_format
 import dev.jdtech.jellyfin.desktop.resources.settings_about_desc
+import dev.jdtech.jellyfin.desktop.resources.settings_about_github
 import dev.jdtech.jellyfin.desktop.resources.settings_about_version
+import dev.jdtech.jellyfin.desktop.resources.settings_about_weblate
+import dev.jdtech.jellyfin.desktop.resources.settings_ambient_mode
+import dev.jdtech.jellyfin.desktop.resources.settings_ambient_mode_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_app_language
+import dev.jdtech.jellyfin.desktop.resources.settings_app_language_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_audio_lang
 import dev.jdtech.jellyfin.desktop.resources.settings_auto_play_next
 import dev.jdtech.jellyfin.desktop.resources.settings_auto_play_next_sub
@@ -112,14 +118,32 @@ import dev.jdtech.jellyfin.desktop.resources.settings_dl_ask_preset
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_ask_preset_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_auto_delete
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_auto_delete_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_dl_default_preset
+import dev.jdtech.jellyfin.desktop.resources.settings_dl_external_audio
+import dev.jdtech.jellyfin.desktop.resources.settings_dl_external_audio_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_dl_manage_presets
+import dev.jdtech.jellyfin.desktop.resources.settings_dl_manage_presets_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_max_concurrent
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_smart_count
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_smart_next
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_smart_next_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_dl_storage_limit
 import dev.jdtech.jellyfin.desktop.resources.settings_downloads_dir
+import dev.jdtech.jellyfin.desktop.resources.settings_downloads_open_folder
 import dev.jdtech.jellyfin.desktop.resources.settings_extra_info
 import dev.jdtech.jellyfin.desktop.resources.settings_extra_info_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_chapter
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_chapter_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_quick_speed
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_quick_speed_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_seek
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_seek_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_trickplay
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_trickplay_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_vb
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_vb_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_zoom
+import dev.jdtech.jellyfin.desktop.resources.settings_gesture_zoom_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_group_about
 import dev.jdtech.jellyfin.desktop.resources.settings_group_appearance
 import dev.jdtech.jellyfin.desktop.resources.settings_group_cache
@@ -134,6 +158,7 @@ import dev.jdtech.jellyfin.desktop.resources.settings_group_playback
 import dev.jdtech.jellyfin.desktop.resources.settings_group_profiles
 import dev.jdtech.jellyfin.desktop.resources.settings_group_seeking
 import dev.jdtech.jellyfin.desktop.resources.settings_group_segment_actions
+import dev.jdtech.jellyfin.desktop.resources.settings_group_segment_colors
 import dev.jdtech.jellyfin.desktop.resources.settings_group_segments
 import dev.jdtech.jellyfin.desktop.resources.settings_group_syncplay_correction
 import dev.jdtech.jellyfin.desktop.resources.settings_group_timeouts
@@ -149,8 +174,11 @@ import dev.jdtech.jellyfin.desktop.resources.settings_home_next_up_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_home_suggestions
 import dev.jdtech.jellyfin.desktop.resources.settings_home_suggestions_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_image_cache
+import dev.jdtech.jellyfin.desktop.resources.settings_image_cache_clear
+import dev.jdtech.jellyfin.desktop.resources.settings_image_cache_cleared
 import dev.jdtech.jellyfin.desktop.resources.settings_image_cache_size
 import dev.jdtech.jellyfin.desktop.resources.settings_image_cache_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_image_cache_used
 import dev.jdtech.jellyfin.desktop.resources.settings_lang_de
 import dev.jdtech.jellyfin.desktop.resources.settings_lang_default
 import dev.jdtech.jellyfin.desktop.resources.settings_lang_en
@@ -160,14 +188,19 @@ import dev.jdtech.jellyfin.desktop.resources.settings_lang_it
 import dev.jdtech.jellyfin.desktop.resources.settings_lang_ja
 import dev.jdtech.jellyfin.desktop.resources.settings_lang_ko
 import dev.jdtech.jellyfin.desktop.resources.settings_lang_pt
+import dev.jdtech.jellyfin.desktop.resources.settings_lang_system
 import dev.jdtech.jellyfin.desktop.resources.settings_lang_zh
 import dev.jdtech.jellyfin.desktop.resources.settings_manage_servers
 import dev.jdtech.jellyfin.desktop.resources.settings_manage_users
 import dev.jdtech.jellyfin.desktop.resources.settings_max_bitrate
+import dev.jdtech.jellyfin.desktop.resources.settings_mpv_conf_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_mpv_conf_title
 import dev.jdtech.jellyfin.desktop.resources.settings_mpv_hwdec
 import dev.jdtech.jellyfin.desktop.resources.settings_mpv_hwdec_auto_copy
 import dev.jdtech.jellyfin.desktop.resources.settings_mpv_hwdec_auto_safe
 import dev.jdtech.jellyfin.desktop.resources.settings_mpv_hwdec_no
+import dev.jdtech.jellyfin.desktop.resources.settings_mpv_input_conf_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_mpv_input_conf_title
 import dev.jdtech.jellyfin.desktop.resources.settings_no_matches
 import dev.jdtech.jellyfin.desktop.resources.settings_open_logs_folder
 import dev.jdtech.jellyfin.desktop.resources.settings_open_logs_folder_sub
@@ -194,6 +227,7 @@ import dev.jdtech.jellyfin.desktop.resources.settings_seg_action_button
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_action_none
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_auto_mode
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_button_duration
+import dev.jdtech.jellyfin.desktop.resources.settings_seg_color_label
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_commercial
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_intro
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_mode_always
@@ -208,8 +242,14 @@ import dev.jdtech.jellyfin.desktop.resources.settings_sp_auto_open_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_enable_correction
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_enable_correction_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_extra_offset
+import dev.jdtech.jellyfin.desktop.resources.settings_sp_max_speed_delay
+import dev.jdtech.jellyfin.desktop.resources.settings_sp_min_skip_delay
+import dev.jdtech.jellyfin.desktop.resources.settings_sp_min_speed_delay
+import dev.jdtech.jellyfin.desktop.resources.settings_sp_reset_defaults
+import dev.jdtech.jellyfin.desktop.resources.settings_sp_reset_defaults_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_skip_to_sync
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_skip_to_sync_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_sp_speed_duration
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_speed_to_sync
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_speed_to_sync_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_subtitle_lang
@@ -227,15 +267,18 @@ import dev.jdtech.jellyfin.desktop.resources.settings_unit_mbps
 import dev.jdtech.jellyfin.desktop.resources.settings_unit_ms
 import dev.jdtech.jellyfin.desktop.resources.settings_unit_seconds
 import dev.jdtech.jellyfin.desktop.resources.window_close
+import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.AppPreferences.SegmentAction
+import dev.jdtech.jellyfin.settings.domain.Constants
 import dev.jdtech.jellyfin.settings.domain.Constants.MediaSegmentType
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMediaSegmentsAutoSkip
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.settings.domain.Constants.Theme
 import java.awt.Desktop
 import java.io.File
+import java.util.Locale
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -330,6 +373,9 @@ fun DesktopSettingsModal(
     modifier: Modifier = Modifier,
     onManageUsers: () -> Unit = {},
     logsDir: String = "",
+    configDir: String = "",
+    cacheDir: String = "",
+    onOpenUrl: (String) -> Unit = {},
 ) {
     AnimatedVisibility(
         visible = isOpen,
@@ -379,6 +425,9 @@ fun DesktopSettingsModal(
                     onClose = onClose,
                     initialCategory = initialCategory,
                     logsDir = logsDir,
+                    configDir = configDir,
+                    cacheDir = cacheDir,
+                    onOpenUrl = onOpenUrl,
                 )
             }
         }
@@ -396,9 +445,16 @@ private fun DesktopSettingsContent(
     initialCategory: DesktopSettingsCategory,
     initialSearchQuery: String = "",
     logsDir: String = "",
+    configDir: String = "",
+    cacheDir: String = "",
+    onOpenUrl: (String) -> Unit = {},
 ) {
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var searchText by remember(initialSearchQuery) { mutableStateOf(initialSearchQuery) }
+    var editingConfigFile by remember { mutableStateOf<Pair<String, File>?>(null) }
+    var showPresetsDialog by remember { mutableStateOf(false) }
+    var cacheRefreshToken by remember { mutableStateOf(0) }
+    var cacheClearedNotice by remember { mutableStateOf(false) }
 
     // Observe all persisted preferences reactively
     val themeValue by
@@ -417,6 +473,7 @@ private fun DesktopSettingsContent(
     val profilePicker by
         appPreferences.observe(appPreferences.showProfilePickerOnStartup).collectAsState(true)
 
+    val appLanguage by appPreferences.observe(appPreferences.appLanguage).collectAsState(null)
     val audioLang by
         appPreferences.observe(appPreferences.preferredAudioLanguage).collectAsState(null)
     val subtitleLang by
@@ -434,6 +491,8 @@ private fun DesktopSettingsContent(
         appPreferences.observe(appPreferences.playerPlaybackSpeed).collectAsState(1.0f)
     val dialogueClarity by
         appPreferences.observe(appPreferences.playerDialogueClarityDefault).collectAsState(false)
+    val ambientMode by
+        appPreferences.observe(appPreferences.playerAmbientMode).collectAsState(false)
     val chapterMarkers by
         appPreferences.observe(appPreferences.playerChapterMarkers).collectAsState(true)
     val controlsTimeout by
@@ -443,10 +502,34 @@ private fun DesktopSettingsContent(
     val seekForwardMs by
         appPreferences.observe(appPreferences.playerSeekForwardInc).collectAsState(15_000L)
     val playerGestures by appPreferences.observe(appPreferences.playerGestures).collectAsState(true)
+    val gestureVB by appPreferences.observe(appPreferences.playerGesturesVB).collectAsState(true)
+    val gestureSeek by
+        appPreferences.observe(appPreferences.playerGesturesSeek).collectAsState(true)
+    val gestureZoom by
+        appPreferences.observe(appPreferences.playerGesturesZoom).collectAsState(true)
+    val gestureChapterSkip by
+        appPreferences.observe(appPreferences.playerGesturesChapterSkip).collectAsState(true)
+    val gestureQuickSpeed by
+        appPreferences.observe(appPreferences.playerGesturesQuickSpeed).collectAsState(true)
+    val gestureTrickplay by
+        appPreferences.observe(appPreferences.playerGesturesSeekTrickplay).collectAsState(true)
     val playerTrickplay by
         appPreferences.observe(appPreferences.playerTrickplay).collectAsState(true)
     val mpvHwdec by
         appPreferences.observe(appPreferences.playerMpvHwdec).collectAsState("auto-copy")
+
+    val segColorIntro by
+        appPreferences.observe(appPreferences.prefSegmentColorIntro).collectAsState(0xFF4CAF50L)
+    val segColorOutro by
+        appPreferences.observe(appPreferences.prefSegmentColorOutro).collectAsState(0xFFFF9800L)
+    val segColorRecap by
+        appPreferences.observe(appPreferences.prefSegmentColorRecap).collectAsState(0xFF2196F3L)
+    val segColorPreview by
+        appPreferences.observe(appPreferences.prefSegmentColorPreview).collectAsState(0xFF9C27B0L)
+    val segColorCommercial by
+        appPreferences
+            .observe(appPreferences.prefSegmentColorCommercial)
+            .collectAsState(0xFF795548L)
 
     val autoSkipTypes by
         appPreferences
@@ -489,6 +572,22 @@ private fun DesktopSettingsContent(
         appPreferences.observe(appPreferences.syncPlayEnableSkipToSync).collectAsState(true)
     val spExtraOffsetMs by
         appPreferences.observe(appPreferences.syncPlayExtraTimeOffsetMs).collectAsState(0L)
+    val spMinSpeedDelayMs by
+        appPreferences
+            .observe(appPreferences.syncPlayMinDelaySpeedToSyncMs)
+            .collectAsState(Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SPEED_TO_SYNC_MS)
+    val spMaxSpeedDelayMs by
+        appPreferences
+            .observe(appPreferences.syncPlayMaxDelaySpeedToSyncMs)
+            .collectAsState(Constants.SYNCPLAY_DEFAULT_MAX_DELAY_SPEED_TO_SYNC_MS)
+    val spSpeedDurationMs by
+        appPreferences
+            .observe(appPreferences.syncPlaySpeedToSyncDurationMs)
+            .collectAsState(Constants.SYNCPLAY_DEFAULT_SPEED_TO_SYNC_DURATION_MS)
+    val spMinSkipDelayMs by
+        appPreferences
+            .observe(appPreferences.syncPlayMinDelaySkipToSyncMs)
+            .collectAsState(Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SKIP_TO_SYNC_MS)
 
     val dlSmartNext by
         appPreferences.observe(appPreferences.smartDownloadNextEpisode).collectAsState(true)
@@ -500,6 +599,14 @@ private fun DesktopSettingsContent(
         appPreferences.observe(appPreferences.autoDeleteWatched).collectAsState(false)
     val dlAskPreset by
         appPreferences.observe(appPreferences.askPresetBeforeDownload).collectAsState(true)
+    val dlExternalAudio by
+        appPreferences.observe(appPreferences.downloadExternalAudio).collectAsState(false)
+    val dlDefaultPresetId by
+        appPreferences
+            .observe(appPreferences.defaultTranscodePresetId)
+            .collectAsState("1080p_balanced")
+    val customPresetsJson by
+        appPreferences.observe(appPreferences.customTranscodePresetsJson).collectAsState("")
     val dlMaxConcurrent by
         appPreferences.observe(appPreferences.maxConcurrentDownloads).collectAsState(1)
 
@@ -528,6 +635,7 @@ private fun DesktopSettingsContent(
     val groupSeeking = stringResource(Res.string.settings_group_seeking)
     val groupMpv = stringResource(Res.string.settings_group_mpv)
     val groupSegmentActions = stringResource(Res.string.settings_group_segment_actions)
+    val groupSegmentColors = stringResource(Res.string.settings_group_segment_colors)
     val groupSegments = stringResource(Res.string.settings_group_segments)
     val groupTranscoding = stringResource(Res.string.settings_group_transcoding)
     val groupSyncPlayCorrection = stringResource(Res.string.settings_group_syncplay_correction)
@@ -537,6 +645,20 @@ private fun DesktopSettingsContent(
     val groupTimeouts = stringResource(Res.string.settings_group_timeouts)
     val groupCache = stringResource(Res.string.settings_group_cache)
     val groupAbout = stringResource(Res.string.settings_group_about)
+
+    val appLangOptions: List<Pair<String?, String>> =
+        listOf(
+            null to stringResource(Res.string.settings_lang_system),
+            "en" to stringResource(Res.string.settings_lang_en),
+            "it" to stringResource(Res.string.settings_lang_it),
+            "es" to stringResource(Res.string.settings_lang_es),
+            "fr" to stringResource(Res.string.settings_lang_fr),
+            "de" to stringResource(Res.string.settings_lang_de),
+            "pt" to stringResource(Res.string.settings_lang_pt),
+            "ja" to stringResource(Res.string.settings_lang_ja),
+            "ko" to stringResource(Res.string.settings_lang_ko),
+            "zh" to stringResource(Res.string.settings_lang_zh),
+        )
 
     val langOptions: List<Pair<String?, String>> =
         listOf(
@@ -588,6 +710,8 @@ private fun DesktopSettingsContent(
     val profilePickerTitle = stringResource(Res.string.settings_profile_picker)
     val profilePickerSub = stringResource(Res.string.settings_profile_picker_sub)
 
+    val appLangTitle = stringResource(Res.string.settings_app_language)
+    val appLangSub = stringResource(Res.string.settings_app_language_sub)
     val audioLangTitle = stringResource(Res.string.settings_audio_lang)
     val subtitleLangTitle = stringResource(Res.string.settings_subtitle_lang)
 
@@ -602,6 +726,8 @@ private fun DesktopSettingsContent(
     val defaultSpeedTitle = stringResource(Res.string.settings_default_speed)
     val dialogueTitle = stringResource(Res.string.settings_dialogue_clarity)
     val dialogueSub = stringResource(Res.string.settings_dialogue_clarity_sub)
+    val ambientModeTitle = stringResource(Res.string.settings_ambient_mode)
+    val ambientModeSub = stringResource(Res.string.settings_ambient_mode_sub)
     val chapterMarkersTitle = stringResource(Res.string.settings_chapter_markers)
     val chapterMarkersSub = stringResource(Res.string.settings_chapter_markers_sub)
     val controlsTimeoutTitle = stringResource(Res.string.settings_controls_timeout)
@@ -609,12 +735,28 @@ private fun DesktopSettingsContent(
     val seekForwardTitle = stringResource(Res.string.settings_seek_forward)
     val gesturesTitle = stringResource(Res.string.settings_player_gestures)
     val gesturesSub = stringResource(Res.string.settings_player_gestures_sub)
+    val gestureVbTitle = stringResource(Res.string.settings_gesture_vb)
+    val gestureVbSub = stringResource(Res.string.settings_gesture_vb_sub)
+    val gestureSeekTitle = stringResource(Res.string.settings_gesture_seek)
+    val gestureSeekSub = stringResource(Res.string.settings_gesture_seek_sub)
+    val gestureZoomTitle = stringResource(Res.string.settings_gesture_zoom)
+    val gestureZoomSub = stringResource(Res.string.settings_gesture_zoom_sub)
+    val gestureChapterTitle = stringResource(Res.string.settings_gesture_chapter)
+    val gestureChapterSub = stringResource(Res.string.settings_gesture_chapter_sub)
+    val gestureQuickSpeedTitle = stringResource(Res.string.settings_gesture_quick_speed)
+    val gestureQuickSpeedSub = stringResource(Res.string.settings_gesture_quick_speed_sub)
+    val gestureTrickplayTitle = stringResource(Res.string.settings_gesture_trickplay)
+    val gestureTrickplaySub = stringResource(Res.string.settings_gesture_trickplay_sub)
     val trickplayTitle = stringResource(Res.string.settings_trickplay)
     val trickplaySub = stringResource(Res.string.settings_trickplay_sub)
     val mpvHwdecTitle = stringResource(Res.string.settings_mpv_hwdec)
     val hwdecAutoCopy = stringResource(Res.string.settings_mpv_hwdec_auto_copy)
     val hwdecAutoSafe = stringResource(Res.string.settings_mpv_hwdec_auto_safe)
     val hwdecNo = stringResource(Res.string.settings_mpv_hwdec_no)
+    val mpvConfTitle = stringResource(Res.string.settings_mpv_conf_title)
+    val mpvConfSub = stringResource(Res.string.settings_mpv_conf_sub)
+    val mpvInputConfTitle = stringResource(Res.string.settings_mpv_input_conf_title)
+    val mpvInputConfSub = stringResource(Res.string.settings_mpv_input_conf_sub)
 
     val segIntroTitle = stringResource(Res.string.settings_seg_intro)
     val segOutroTitle = stringResource(Res.string.settings_seg_outro)
@@ -648,8 +790,15 @@ private fun DesktopSettingsContent(
     val spSkipTitle = stringResource(Res.string.settings_sp_skip_to_sync)
     val spSkipSub = stringResource(Res.string.settings_sp_skip_to_sync_sub)
     val spOffsetTitle = stringResource(Res.string.settings_sp_extra_offset)
+    val spMinSpeedDelayTitle = stringResource(Res.string.settings_sp_min_speed_delay)
+    val spMaxSpeedDelayTitle = stringResource(Res.string.settings_sp_max_speed_delay)
+    val spSpeedDurationTitle = stringResource(Res.string.settings_sp_speed_duration)
+    val spMinSkipDelayTitle = stringResource(Res.string.settings_sp_min_skip_delay)
+    val spResetTitle = stringResource(Res.string.settings_sp_reset_defaults)
+    val spResetSub = stringResource(Res.string.settings_sp_reset_defaults_sub)
 
     val downloadsDirTitle = stringResource(Res.string.settings_downloads_dir)
+    val downloadsOpenFolderLabel = stringResource(Res.string.settings_downloads_open_folder)
     val dlSmartNextTitle = stringResource(Res.string.settings_dl_smart_next)
     val dlSmartNextSub = stringResource(Res.string.settings_dl_smart_next_sub)
     val dlSmartCountTitle = stringResource(Res.string.settings_dl_smart_count)
@@ -658,7 +807,21 @@ private fun DesktopSettingsContent(
     val dlAutoDeleteSub = stringResource(Res.string.settings_dl_auto_delete_sub)
     val dlAskPresetTitle = stringResource(Res.string.settings_dl_ask_preset)
     val dlAskPresetSub = stringResource(Res.string.settings_dl_ask_preset_sub)
+    val dlExternalAudioTitle = stringResource(Res.string.settings_dl_external_audio)
+    val dlExternalAudioSub = stringResource(Res.string.settings_dl_external_audio_sub)
+    val dlDefaultPresetTitle = stringResource(Res.string.settings_dl_default_preset)
+    val dlManagePresetsTitle = stringResource(Res.string.settings_dl_manage_presets)
+    val dlManagePresetsSub = stringResource(Res.string.settings_dl_manage_presets_sub)
     val dlMaxConcurrentTitle = stringResource(Res.string.settings_dl_max_concurrent)
+
+    val loadedPresets =
+        remember(customPresetsJson) { DownloadQualityPresets.loadPresets(appPreferences) }
+    val imageCacheDir =
+        remember(cacheDir) { if (cacheDir.isNotBlank()) File(cacheDir, "image_cache") else null }
+    val imageCacheBytes =
+        remember(imageCacheDir, cacheRefreshToken) {
+            imageCacheDir?.let(::computeDirectorySizeBytes) ?: 0L
+        }
 
     val manageServersTitle = stringResource(Res.string.settings_manage_servers)
     val manageUsersTitle = stringResource(Res.string.settings_manage_users)
@@ -675,6 +838,10 @@ private fun DesktopSettingsContent(
     val aboutDesc = stringResource(Res.string.settings_about_desc)
     val openLogsFolderTitle = stringResource(Res.string.settings_open_logs_folder)
     val openLogsFolderSub = stringResource(Res.string.settings_open_logs_folder_sub)
+    val imageCacheClearLabel = stringResource(Res.string.settings_image_cache_clear)
+    val imageCacheClearedText = stringResource(Res.string.settings_image_cache_cleared)
+    val aboutGithubLabel = stringResource(Res.string.settings_about_github)
+    val aboutWeblateLabel = stringResource(Res.string.settings_about_weblate)
 
     val allEntries: List<SettingEntry> =
         listOf(
@@ -837,6 +1004,28 @@ private fun DesktopSettingsContent(
 
             // LANGUAGE
             SettingEntry(
+                id = "app_language",
+                category = DesktopSettingsCategory.LANGUAGE,
+                groupTitle = groupGeneral,
+                title = appLangTitle,
+                subtitle = appLangSub,
+                keywords = "app language locale ui translation display",
+            ) {
+                SettingsDropdownRow(
+                    label = appLangTitle,
+                    selectedValue =
+                        appLangOptions.firstOrNull { it.first == appLanguage }?.second
+                            ?: appLangOptions.first().second,
+                    options = appLangOptions,
+                    onSelect = { tag ->
+                        appPreferences.setValue(appPreferences.appLanguage, tag)
+                        if (!tag.isNullOrBlank()) {
+                            Locale.setDefault(Locale.forLanguageTag(tag))
+                        }
+                    },
+                )
+            },
+            SettingEntry(
                 id = "audio_lang",
                 category = DesktopSettingsCategory.LANGUAGE,
                 groupTitle = groupGeneral,
@@ -985,6 +1174,23 @@ private fun DesktopSettingsContent(
                 )
             },
             SettingEntry(
+                id = "ambient_mode",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupPlayback,
+                title = ambientModeTitle,
+                subtitle = ambientModeSub,
+                keywords = "ambient mode glow blur lighting player background",
+            ) {
+                SettingsSwitchRow(
+                    title = ambientModeTitle,
+                    subtitle = ambientModeSub,
+                    checked = ambientMode,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.playerAmbientMode, it)
+                    },
+                )
+            },
+            SettingEntry(
                 id = "chapter_markers",
                 category = DesktopSettingsCategory.PLAYER,
                 groupTitle = groupPlayback,
@@ -1086,6 +1292,114 @@ private fun DesktopSettingsContent(
                 )
             },
             SettingEntry(
+                id = "gesture_vb",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupSeeking,
+                title = gestureVbTitle,
+                subtitle = gestureVbSub,
+                keywords = "gesture volume brightness vertical swipe drag",
+            ) {
+                SettingsSwitchRow(
+                    title = gestureVbTitle,
+                    subtitle = gestureVbSub,
+                    checked = gestureVB,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.playerGesturesVB, it)
+                    },
+                    enabled = playerGestures,
+                )
+            },
+            SettingEntry(
+                id = "gesture_seek",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupSeeking,
+                title = gestureSeekTitle,
+                subtitle = gestureSeekSub,
+                keywords = "gesture double tap seek skip left right",
+            ) {
+                SettingsSwitchRow(
+                    title = gestureSeekTitle,
+                    subtitle = gestureSeekSub,
+                    checked = gestureSeek,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.playerGesturesSeek, it)
+                    },
+                    enabled = playerGestures,
+                )
+            },
+            SettingEntry(
+                id = "gesture_zoom",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupSeeking,
+                title = gestureZoomTitle,
+                subtitle = gestureZoomSub,
+                keywords = "gesture pinch zoom crop fit aspect",
+            ) {
+                SettingsSwitchRow(
+                    title = gestureZoomTitle,
+                    subtitle = gestureZoomSub,
+                    checked = gestureZoom,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.playerGesturesZoom, it)
+                    },
+                    enabled = playerGestures,
+                )
+            },
+            SettingEntry(
+                id = "gesture_chapter",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupSeeking,
+                title = gestureChapterTitle,
+                subtitle = gestureChapterSub,
+                keywords = "gesture chapter skip shortcut",
+            ) {
+                SettingsSwitchRow(
+                    title = gestureChapterTitle,
+                    subtitle = gestureChapterSub,
+                    checked = gestureChapterSkip,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.playerGesturesChapterSkip, it)
+                    },
+                    enabled = playerGestures,
+                )
+            },
+            SettingEntry(
+                id = "gesture_quick_speed",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupSeeking,
+                title = gestureQuickSpeedTitle,
+                subtitle = gestureQuickSpeedSub,
+                keywords = "gesture hold press speed 2x fast",
+            ) {
+                SettingsSwitchRow(
+                    title = gestureQuickSpeedTitle,
+                    subtitle = gestureQuickSpeedSub,
+                    checked = gestureQuickSpeed,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.playerGesturesQuickSpeed, it)
+                    },
+                    enabled = playerGestures,
+                )
+            },
+            SettingEntry(
+                id = "gesture_trickplay",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupSeeking,
+                title = gestureTrickplayTitle,
+                subtitle = gestureTrickplaySub,
+                keywords = "gesture trickplay scrub preview thumbnail",
+            ) {
+                SettingsSwitchRow(
+                    title = gestureTrickplayTitle,
+                    subtitle = gestureTrickplaySub,
+                    checked = gestureTrickplay,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.playerGesturesSeekTrickplay, it)
+                    },
+                    enabled = playerGestures && playerTrickplay,
+                )
+            },
+            SettingEntry(
                 id = "trickplay",
                 category = DesktopSettingsCategory.PLAYER,
                 groupTitle = groupSeeking,
@@ -1125,6 +1439,43 @@ private fun DesktopSettingsContent(
                             "no" to hwdecNo,
                         ),
                     onSelect = { appPreferences.setValue(appPreferences.playerMpvHwdec, it) },
+                )
+            },
+            SettingEntry(
+                id = "mpv_conf",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupMpv,
+                title = mpvConfTitle,
+                subtitle = mpvConfSub,
+                keywords = "mpv.conf config file editor advanced libmpv",
+            ) {
+                SettingsActionRow(
+                    title = mpvConfTitle,
+                    buttonLabel = mpvConfTitle,
+                    onClick = {
+                        if (configDir.isNotBlank()) {
+                            editingConfigFile = mpvConfTitle to File(configDir, "mpv/mpv.conf")
+                        }
+                    },
+                )
+            },
+            SettingEntry(
+                id = "mpv_input_conf",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupMpv,
+                title = mpvInputConfTitle,
+                subtitle = mpvInputConfSub,
+                keywords = "input.conf keybindings shortcuts editor libmpv",
+            ) {
+                SettingsActionRow(
+                    title = mpvInputConfTitle,
+                    buttonLabel = mpvInputConfTitle,
+                    onClick = {
+                        if (configDir.isNotBlank()) {
+                            editingConfigFile =
+                                mpvInputConfTitle to File(configDir, "mpv/input.conf")
+                        }
+                    },
                 )
             },
 
@@ -1299,6 +1650,86 @@ private fun DesktopSettingsContent(
                             appPreferences.playerMediaSegmentsNextEpisodeThreshold,
                             ((secs + 1L).coerceAtMost(15L)) * 1000L,
                         )
+                    },
+                )
+            },
+            SettingEntry(
+                id = "seg_color_intro",
+                category = DesktopSettingsCategory.SEGMENTS,
+                groupTitle = groupSegmentColors,
+                title = stringResource(Res.string.settings_seg_color_label, segIntroTitle),
+                subtitle = null,
+                keywords = "segment intro color marker timeline seekbar",
+            ) {
+                DesktopSegmentColorRow(
+                    label = stringResource(Res.string.settings_seg_color_label, segIntroTitle),
+                    selectedColorArgb = segColorIntro,
+                    onSelectColor = {
+                        appPreferences.setSegmentColor(MediaSegmentType.INTRO.name, it)
+                    },
+                )
+            },
+            SettingEntry(
+                id = "seg_color_outro",
+                category = DesktopSettingsCategory.SEGMENTS,
+                groupTitle = groupSegmentColors,
+                title = stringResource(Res.string.settings_seg_color_label, segOutroTitle),
+                subtitle = null,
+                keywords = "segment outro credits color marker timeline seekbar",
+            ) {
+                DesktopSegmentColorRow(
+                    label = stringResource(Res.string.settings_seg_color_label, segOutroTitle),
+                    selectedColorArgb = segColorOutro,
+                    onSelectColor = {
+                        appPreferences.setSegmentColor(MediaSegmentType.OUTRO.name, it)
+                    },
+                )
+            },
+            SettingEntry(
+                id = "seg_color_recap",
+                category = DesktopSettingsCategory.SEGMENTS,
+                groupTitle = groupSegmentColors,
+                title = stringResource(Res.string.settings_seg_color_label, segRecapTitle),
+                subtitle = null,
+                keywords = "segment recap color marker timeline seekbar",
+            ) {
+                DesktopSegmentColorRow(
+                    label = stringResource(Res.string.settings_seg_color_label, segRecapTitle),
+                    selectedColorArgb = segColorRecap,
+                    onSelectColor = {
+                        appPreferences.setSegmentColor(MediaSegmentType.RECAP.name, it)
+                    },
+                )
+            },
+            SettingEntry(
+                id = "seg_color_preview",
+                category = DesktopSettingsCategory.SEGMENTS,
+                groupTitle = groupSegmentColors,
+                title = stringResource(Res.string.settings_seg_color_label, segPreviewTitle),
+                subtitle = null,
+                keywords = "segment preview color marker timeline seekbar",
+            ) {
+                DesktopSegmentColorRow(
+                    label = stringResource(Res.string.settings_seg_color_label, segPreviewTitle),
+                    selectedColorArgb = segColorPreview,
+                    onSelectColor = {
+                        appPreferences.setSegmentColor(MediaSegmentType.PREVIEW.name, it)
+                    },
+                )
+            },
+            SettingEntry(
+                id = "seg_color_commercial",
+                category = DesktopSettingsCategory.SEGMENTS,
+                groupTitle = groupSegmentColors,
+                title = stringResource(Res.string.settings_seg_color_label, segCommercialTitle),
+                subtitle = null,
+                keywords = "segment commercial color marker timeline seekbar",
+            ) {
+                DesktopSegmentColorRow(
+                    label = stringResource(Res.string.settings_seg_color_label, segCommercialTitle),
+                    selectedColorArgb = segColorCommercial,
+                    onSelectColor = {
+                        appPreferences.setSegmentColor(MediaSegmentType.COMMERCIAL.name, it)
                     },
                 )
             },
@@ -1478,6 +1909,162 @@ private fun DesktopSettingsContent(
                     },
                 )
             },
+            SettingEntry(
+                id = "sp_min_speed_delay",
+                category = DesktopSettingsCategory.SYNCPLAY,
+                groupTitle = groupSyncPlayCorrection,
+                title = spMinSpeedDelayTitle,
+                subtitle = null,
+                keywords = "syncplay min delay speed sync ms",
+            ) {
+                SettingsStepperRow(
+                    label = spMinSpeedDelayTitle,
+                    valueText = stringResource(Res.string.settings_unit_ms, spMinSpeedDelayMs),
+                    canDecrement = spMinSpeedDelayMs > 5L,
+                    canIncrement = spMinSpeedDelayMs < 500L,
+                    onDecrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMinDelaySpeedToSyncMs,
+                            (spMinSpeedDelayMs - 5L).coerceAtLeast(5L),
+                        )
+                    },
+                    onIncrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMinDelaySpeedToSyncMs,
+                            (spMinSpeedDelayMs + 5L).coerceAtMost(500L),
+                        )
+                    },
+                )
+            },
+            SettingEntry(
+                id = "sp_max_speed_delay",
+                category = DesktopSettingsCategory.SYNCPLAY,
+                groupTitle = groupSyncPlayCorrection,
+                title = spMaxSpeedDelayTitle,
+                subtitle = null,
+                keywords = "syncplay max delay speed sync ms",
+            ) {
+                SettingsStepperRow(
+                    label = spMaxSpeedDelayTitle,
+                    valueText = stringResource(Res.string.settings_unit_ms, spMaxSpeedDelayMs),
+                    canDecrement = spMaxSpeedDelayMs > 500L,
+                    canIncrement = spMaxSpeedDelayMs < 10_000L,
+                    onDecrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMaxDelaySpeedToSyncMs,
+                            (spMaxSpeedDelayMs - 250L).coerceAtLeast(500L),
+                        )
+                    },
+                    onIncrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMaxDelaySpeedToSyncMs,
+                            (spMaxSpeedDelayMs + 250L).coerceAtMost(10_000L),
+                        )
+                    },
+                )
+            },
+            SettingEntry(
+                id = "sp_speed_duration",
+                category = DesktopSettingsCategory.SYNCPLAY,
+                groupTitle = groupSyncPlayCorrection,
+                title = spSpeedDurationTitle,
+                subtitle = null,
+                keywords = "syncplay speed duration ms",
+            ) {
+                SettingsStepperRow(
+                    label = spSpeedDurationTitle,
+                    valueText = stringResource(Res.string.settings_unit_ms, spSpeedDurationMs),
+                    canDecrement = spSpeedDurationMs > 250L,
+                    canIncrement = spSpeedDurationMs < 5_000L,
+                    onDecrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlaySpeedToSyncDurationMs,
+                            (spSpeedDurationMs - 250L).coerceAtLeast(250L),
+                        )
+                    },
+                    onIncrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlaySpeedToSyncDurationMs,
+                            (spSpeedDurationMs + 250L).coerceAtMost(5_000L),
+                        )
+                    },
+                )
+            },
+            SettingEntry(
+                id = "sp_min_skip_delay",
+                category = DesktopSettingsCategory.SYNCPLAY,
+                groupTitle = groupSyncPlayCorrection,
+                title = spMinSkipDelayTitle,
+                subtitle = null,
+                keywords = "syncplay min delay skip seek ms",
+            ) {
+                SettingsStepperRow(
+                    label = spMinSkipDelayTitle,
+                    valueText = stringResource(Res.string.settings_unit_ms, spMinSkipDelayMs),
+                    canDecrement = spMinSkipDelayMs > 100L,
+                    canIncrement = spMinSkipDelayMs < 5_000L,
+                    onDecrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMinDelaySkipToSyncMs,
+                            (spMinSkipDelayMs - 100L).coerceAtLeast(100L),
+                        )
+                    },
+                    onIncrement = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMinDelaySkipToSyncMs,
+                            (spMinSkipDelayMs + 100L).coerceAtMost(5_000L),
+                        )
+                    },
+                )
+            },
+            SettingEntry(
+                id = "sp_reset_defaults",
+                category = DesktopSettingsCategory.SYNCPLAY,
+                groupTitle = groupSyncPlayCorrection,
+                title = spResetTitle,
+                subtitle = spResetSub,
+                keywords = "syncplay reset defaults restore thresholds",
+            ) {
+                SettingsActionRow(
+                    title = spResetTitle,
+                    buttonLabel = spResetTitle,
+                    onClick = {
+                        appPreferences.setValue(
+                            appPreferences.syncPlayEnableSyncCorrection,
+                            Constants.SYNCPLAY_DEFAULT_ENABLE_SYNC_CORRECTION,
+                        )
+                        appPreferences.setValue(
+                            appPreferences.syncPlayEnableSpeedToSync,
+                            Constants.SYNCPLAY_DEFAULT_ENABLE_SPEED_TO_SYNC,
+                        )
+                        appPreferences.setValue(
+                            appPreferences.syncPlayEnableSkipToSync,
+                            Constants.SYNCPLAY_DEFAULT_ENABLE_SKIP_TO_SYNC,
+                        )
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMinDelaySpeedToSyncMs,
+                            Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SPEED_TO_SYNC_MS,
+                        )
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMaxDelaySpeedToSyncMs,
+                            Constants.SYNCPLAY_DEFAULT_MAX_DELAY_SPEED_TO_SYNC_MS,
+                        )
+                        appPreferences.setValue(
+                            appPreferences.syncPlaySpeedToSyncDurationMs,
+                            Constants.SYNCPLAY_DEFAULT_SPEED_TO_SYNC_DURATION_MS,
+                        )
+                        appPreferences.setValue(
+                            appPreferences.syncPlayMinDelaySkipToSyncMs,
+                            Constants.SYNCPLAY_DEFAULT_MIN_DELAY_SKIP_TO_SYNC_MS,
+                        )
+                        appPreferences.setValue(
+                            appPreferences.syncPlayExtraTimeOffsetMs,
+                            Constants.SYNCPLAY_DEFAULT_EXTRA_TIME_OFFSET_MS,
+                        )
+                        Logger.i(SETTINGS_LOG_TAG, "Reset SyncPlay settings to defaults")
+                    },
+                )
+            },
 
             // DOWNLOADS
             SettingEntry(
@@ -1486,23 +2073,52 @@ private fun DesktopSettingsContent(
                 groupTitle = groupDlStorage,
                 title = downloadsDirTitle,
                 subtitle = downloadsDir,
-                keywords = "downloads folder path directory storage offline",
+                keywords = "downloads folder path directory storage offline open",
             ) {
-                Column(
+                Row(
                     modifier =
                         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = downloadsDirTitle,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = downloadsDir,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = downloadsDirTitle,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = downloadsDir,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (downloadsDir.isNotBlank()) {
+                                val dir = File(downloadsDir).apply { mkdirs() }
+                                runCatching {
+                                    if (Desktop.isDesktopSupported()) {
+                                        Desktop.getDesktop().open(dir)
+                                    }
+                                }
+                                    .onFailure {
+                                        Logger.w(
+                                            SETTINGS_LOG_TAG,
+                                            "Failed to open downloads dir: ${dir.absolutePath}",
+                                            it,
+                                        )
+                                    }
+                            }
+                        },
+                        enabled = downloadsDir.isNotBlank(),
+                        shape = CircleShape,
+                    ) {
+                        Text(downloadsOpenFolderLabel)
+                    }
                 }
             },
             SettingEntry(
@@ -1635,6 +2251,58 @@ private fun DesktopSettingsContent(
                     onCheckedChange = {
                         appPreferences.setValue(appPreferences.askPresetBeforeDownload, it)
                     },
+                )
+            },
+            SettingEntry(
+                id = "dl_external_audio",
+                category = DesktopSettingsCategory.DOWNLOADS,
+                groupTitle = groupDlSmart,
+                title = dlExternalAudioTitle,
+                subtitle = dlExternalAudioSub,
+                keywords = "download external audio secondary track offline",
+            ) {
+                SettingsSwitchRow(
+                    title = dlExternalAudioTitle,
+                    subtitle = dlExternalAudioSub,
+                    checked = dlExternalAudio,
+                    onCheckedChange = {
+                        appPreferences.setValue(appPreferences.downloadExternalAudio, it)
+                    },
+                )
+            },
+            SettingEntry(
+                id = "dl_default_preset",
+                category = DesktopSettingsCategory.DOWNLOADS,
+                groupTitle = groupDlSmart,
+                title = dlDefaultPresetTitle,
+                subtitle = null,
+                keywords = "download default quality preset transcode bitrate",
+            ) {
+                val presetOptions = loadedPresets.map { it.id to presetDisplayName(it) }
+                val selectedLabel =
+                    presetOptions.firstOrNull { it.first == dlDefaultPresetId }?.second
+                        ?: presetOptions.firstOrNull()?.second.orEmpty()
+                SettingsDropdownRow(
+                    label = dlDefaultPresetTitle,
+                    selectedValue = selectedLabel,
+                    options = presetOptions,
+                    onSelect = {
+                        appPreferences.setValue(appPreferences.defaultTranscodePresetId, it)
+                    },
+                )
+            },
+            SettingEntry(
+                id = "dl_manage_presets",
+                category = DesktopSettingsCategory.DOWNLOADS,
+                groupTitle = groupDlSmart,
+                title = dlManagePresetsTitle,
+                subtitle = dlManagePresetsSub,
+                keywords = "download presets custom create delete transcode quality",
+            ) {
+                SettingsActionRow(
+                    title = dlManagePresetsTitle,
+                    buttonLabel = dlManagePresetsTitle,
+                    onClick = { showPresetsDialog = true },
                 )
             },
 
@@ -1821,6 +2489,57 @@ private fun DesktopSettingsContent(
                 )
             },
             SettingEntry(
+                id = "image_cache_clear",
+                category = DesktopSettingsCategory.ABOUT,
+                groupTitle = groupCache,
+                title = imageCacheClearLabel,
+                subtitle =
+                    stringResource(
+                        Res.string.settings_image_cache_used,
+                        formatBytesHuman(imageCacheBytes),
+                    ),
+                keywords = "clear cache delete free space disk images",
+            ) {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text =
+                                if (cacheClearedNotice) imageCacheClearedText
+                                else {
+                                    stringResource(
+                                        Res.string.settings_image_cache_used,
+                                        formatBytesHuman(imageCacheBytes),
+                                    )
+                                },
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            imageCacheDir?.let { dir ->
+                                val freed = clearDirectoryContents(dir)
+                                Logger.i(
+                                    SETTINGS_LOG_TAG,
+                                    "Cleared image cache (${formatBytesHuman(freed)})",
+                                )
+                                cacheRefreshToken++
+                                cacheClearedNotice = true
+                            }
+                        },
+                        enabled = imageCacheDir != null,
+                        shape = CircleShape,
+                    ) {
+                        Text(imageCacheClearLabel)
+                    }
+                }
+            },
+            SettingEntry(
                 id = "about_version",
                 category = DesktopSettingsCategory.ABOUT,
                 groupTitle = groupAbout,
@@ -1916,6 +2635,34 @@ private fun DesktopSettingsContent(
                         Text(openLogsFolderTitle)
                     }
                 }
+            },
+            SettingEntry(
+                id = "about_github",
+                category = DesktopSettingsCategory.ABOUT,
+                groupTitle = groupAbout,
+                title = aboutGithubLabel,
+                subtitle = "github.com/jarnedemeulemeester/findroid",
+                keywords = "github source code repository issues",
+            ) {
+                SettingsActionRow(
+                    title = aboutGithubLabel,
+                    buttonLabel = aboutGithubLabel,
+                    onClick = { onOpenUrl("https://github.com/jarnedemeulemeester/findroid") },
+                )
+            },
+            SettingEntry(
+                id = "about_weblate",
+                category = DesktopSettingsCategory.ABOUT,
+                groupTitle = groupAbout,
+                title = aboutWeblateLabel,
+                subtitle = "weblate.jdtech.dev",
+                keywords = "weblate translations localize language",
+            ) {
+                SettingsActionRow(
+                    title = aboutWeblateLabel,
+                    buttonLabel = aboutWeblateLabel,
+                    onClick = { onOpenUrl("https://weblate.jdtech.dev") },
+                )
             },
         )
 
@@ -2170,6 +2917,21 @@ private fun DesktopSettingsContent(
             }
         }
     }
+
+    editingConfigFile?.let { (title, file) ->
+        DesktopConfigFileEditorDialog(
+            title = title,
+            file = file,
+            onDismiss = { editingConfigFile = null },
+        )
+    }
+
+    if (showPresetsDialog) {
+        DesktopDownloadPresetsDialog(
+            appPreferences = appPreferences,
+            onDismiss = { showPresetsDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -2208,11 +2970,12 @@ private fun SettingsSwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .clickable { onCheckedChange(!checked) }
+                .clickable(enabled = enabled) { onCheckedChange(!checked) }
                 .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2229,7 +2992,7 @@ private fun SettingsSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -2399,6 +3162,24 @@ private fun DesktopSettingsModalAboutPreview() {
                 onClose = {},
                 initialCategory = DesktopSettingsCategory.ABOUT,
                 logsDir = "C:\\Users\\Demo\\AppData\\Local\\Findroid\\cache\\logs",
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopSettingsModalSegmentsPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface(modifier = Modifier.size(960.dp, 680.dp)) {
+            DesktopSettingsContent(
+                appPreferences = remember { AppPreferences.inMemory() },
+                downloadsDir = "C:\\Users\\Demo\\Downloads\\Findroid",
+                versionName = "1.2.1",
+                onManageServers = {},
+                onManageUsers = {},
+                onClose = {},
+                initialCategory = DesktopSettingsCategory.SEGMENTS,
             )
         }
     }

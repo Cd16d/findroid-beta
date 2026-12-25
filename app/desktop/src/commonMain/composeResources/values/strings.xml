@@ -513,4 +513,88 @@
     <string name="account_sign_out_confirm_desc">Your account and local PIN settings will be removed from this computer.</string>
     <string name="account_public_users_title">Public users on this server</string>
     <string name="account_manage_tooltip">Manage account</string>
+
+    <!-- Phase 2: Settings Parity -->
+    <string name="settings_app_language">App language</string>
+    <string name="settings_app_language_sub">Restart the app to apply everywhere</string>
+    <string name="settings_lang_system">System default</string>
+
+    <string name="settings_ambient_mode">Ambient mode</string>
+    <string name="settings_ambient_mode_sub">Add subtle blurred lighting behind the video player</string>
+    <string name="settings_gesture_vb">Volume &amp; brightness swipe</string>
+    <string name="settings_gesture_vb_sub">Vertical drag on touchscreens to adjust volume</string>
+    <string name="settings_gesture_seek">Double-tap seek</string>
+    <string name="settings_gesture_seek_sub">Double-tap left or right edges to skip backward/forward</string>
+    <string name="settings_gesture_zoom">Pinch to zoom</string>
+    <string name="settings_gesture_zoom_sub">Pinch gesture to switch between Fit and Crop modes</string>
+    <string name="settings_gesture_chapter">Chapter skip gesture</string>
+    <string name="settings_gesture_chapter_sub">Skip chapters quickly using gesture shortcuts</string>
+    <string name="settings_gesture_quick_speed">Hold for 2× speed</string>
+    <string name="settings_gesture_quick_speed_sub">Press and hold on the video to play at double speed</string>
+    <string name="settings_gesture_trickplay">Show trickplay on seek gesture</string>
+    <string name="settings_gesture_trickplay_sub">Display preview frames while dragging horizontally</string>
+
+    <string name="settings_mpv_conf_title">Edit mpv.conf</string>
+    <string name="settings_mpv_conf_sub">Advanced libmpv configuration overrides</string>
+    <string name="settings_mpv_input_conf_title">Edit input.conf</string>
+    <string name="settings_mpv_input_conf_sub">Custom libmpv keyboard and mouse bindings</string>
+    <string name="settings_file_edit_save">Save</string>
+    <string name="settings_file_edit_saved">Saved</string>
+    <string name="settings_file_edit_placeholder"># Enter mpv configuration options here…</string>
+    <string name="settings_file_edit_open_folder">Open folder</string>
+
+    <string name="settings_group_segment_colors">Segment Colors</string>
+    <string name="settings_seg_color_label">%1$s color</string>
+
+    <string name="settings_sp_min_speed_delay">Min delay for speed-to-sync</string>
+    <string name="settings_sp_max_speed_delay">Max delay for speed-to-sync</string>
+    <string name="settings_sp_speed_duration">Speed-to-sync duration</string>
+    <string name="settings_sp_min_skip_delay">Min delay for skip-to-sync</string>
+    <string name="settings_sp_reset_defaults">Reset SyncPlay defaults</string>
+    <string name="settings_sp_reset_defaults_sub">Restore all synchronization thresholds to recommended values</string>
+
+    <string name="settings_downloads_open_folder">Open folder</string>
+    <string name="settings_dl_external_audio">Download external audio</string>
+    <string name="settings_dl_external_audio_sub">Include secondary audio tracks for offline playback</string>
+    <string name="settings_dl_default_preset">Default quality preset</string>
+    <string name="settings_dl_manage_presets">Manage quality presets</string>
+    <string name="settings_dl_manage_presets_sub">Create, delete, or reset download transcoding presets</string>
+    <string name="settings_dl_presets_title">Download quality presets</string>
+    <string name="settings_dl_preset_add">Add custom preset</string>
+    <string name="settings_dl_preset_reset">Reset defaults</string>
+    <string name="settings_dl_preset_name">Preset name</string>
+    <string name="settings_dl_preset_resolution">Resolution</string>
+    <string name="settings_dl_preset_bitrate_mbps">Video bitrate (Mbps)</string>
+    <string name="settings_dl_preset_audio_kbps">Audio bitrate (kbps)</string>
+    <string name="settings_dl_preset_save">Add</string>
+    <string name="settings_dl_preset_delete">Delete</string>
+    <string name="settings_dl_preset_original">Original</string>
+    <string name="settings_dl_preset_1080p_high">1080p High</string>
+    <string name="settings_dl_preset_1080p_balanced">1080p Balanced</string>
+    <string name="settings_dl_preset_720p_mobile">720p Mobile</string>
+    <string name="settings_dl_preset_480p_data_saver">480p Data Saver</string>
+
+    <string name="settings_image_cache_used">Cache used: %1$s</string>
+    <string name="settings_image_cache_clear">Clear cache</string>
+    <string name="settings_image_cache_cleared">Image cache cleared</string>
+    <string name="settings_about_github">GitHub</string>
+    <string name="settings_about_weblate">Translations (Weblate)</string>
+
+    <string name="server_network_title">Server network</string>
+    <string name="server_network_auto_switch">Auto-switch addresses</string>
+    <string name="server_network_auto_switch_sub">Automatically pick the fastest reachable endpoint</string>
+    <string name="server_network_local_section">Local (LAN) address</string>
+    <string name="server_network_local_hint">http://192.168.1.10:8096</string>
+    <string name="server_network_external_section">External addresses</string>
+    <string name="server_network_add_external">Add external address</string>
+    <string name="server_network_test">Test</string>
+    <string name="server_network_refresh_all">Refresh all</string>
+    <string name="server_network_status_reachable">Reachable</string>
+    <string name="server_network_status_unreachable">Unreachable</string>
+    <string name="server_network_status_checking">Checking…</string>
+    <string name="server_network_active_badge">Active</string>
+    <string name="server_network_move_up">Move up</string>
+    <string name="server_network_move_down">Move down</string>
+    <string name="server_network_save">Save</string>
+    <string name="server_network_clear">Clear</string>
 </resources>

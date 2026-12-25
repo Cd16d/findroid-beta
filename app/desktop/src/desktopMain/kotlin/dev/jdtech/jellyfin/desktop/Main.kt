@@ -116,6 +116,7 @@ import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.awt.event.WindowStateListener
 import java.net.URI
+import java.util.Locale
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -125,6 +126,18 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 private const val MAIN_LOG_TAG = "DesktopMain"
+
+private fun openExternalUrl(url: String) {
+    runCatching {
+        if (Desktop.isDesktopSupported()) {
+            Desktop.getDesktop().browse(URI(url))
+            Logger.d(MAIN_LOG_TAG, "Opened external URL: $url")
+        } else {
+            Logger.w(MAIN_LOG_TAG, "Desktop API not supported; cannot open URL: $url")
+        }
+    }
+        .onFailure { Logger.w(MAIN_LOG_TAG, "Failed to open external URL: $url", it) }
+}
 
 fun main() {
     val startupPaths = DesktopPlatformPaths()
@@ -169,6 +182,15 @@ fun main() {
         ) {
             val appPreferences: AppPreferences = koinInject()
             val platformPaths: PlatformPaths = koinInject()
+
+            remember(appPreferences) {
+                val savedLang = appPreferences.getValue(appPreferences.appLanguage)
+                if (!savedLang.isNullOrBlank()) {
+                    Locale.setDefault(Locale.forLanguageTag(savedLang))
+                    Logger.d(MAIN_LOG_TAG, "Applied saved app language: $savedLang")
+                }
+                true
+            }
 
             setSingletonImageLoaderFactory { context ->
                 val cacheEnabled = appPreferences.getValue(appPreferences.imageCache)
@@ -1361,26 +1383,7 @@ private fun ApplicationScope.DesktopRoot() {
                                 appState.settingsCategory = DesktopSettingsCategory.ABOUT
                                 appState.isSettingsOpen = true
                             },
-                            onOpenUrl = { url ->
-                                runCatching {
-                                    if (Desktop.isDesktopSupported()) {
-                                        Desktop.getDesktop().browse(URI(url))
-                                        Logger.d(MAIN_LOG_TAG, "Opened external URL: $url")
-                                    } else {
-                                        Logger.w(
-                                            MAIN_LOG_TAG,
-                                            "Desktop API not supported; cannot open URL: $url",
-                                        )
-                                    }
-                                }
-                                    .onFailure {
-                                        Logger.w(
-                                            MAIN_LOG_TAG,
-                                            "Failed to open external URL: $url",
-                                            it,
-                                        )
-                                    }
-                            },
+                            onOpenUrl = { url -> openExternalUrl(url) },
                         )
 
                         // Centered two-pane modal Settings dialog (with Metrolist live search)
@@ -1394,6 +1397,9 @@ private fun ApplicationScope.DesktopRoot() {
                             onClose = { appState.isSettingsOpen = false },
                             initialCategory = appState.settingsCategory,
                             logsDir = DesktopLogging.getActiveLogsDirectory().absolutePath,
+                            configDir = platformPaths.configDir.toString(),
+                            cacheDir = platformPaths.cacheDir.toString(),
+                            onOpenUrl = { url -> openExternalUrl(url) },
                         )
 
                         if (appState.isSyncPlayOpen) {

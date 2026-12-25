@@ -110,6 +110,7 @@ class AppPreferences(
     val currentServer = Preference<String?>("pref_current_server", null)
 
     // Language
+    val appLanguage = Preference<String?>("pref_app_language", null)
     val preferredAudioLanguage = Preference<String?>("pref_audio_language", null)
     val preferredSubtitleLanguage = Preference<String?>("pref_subtitle_language", null)
 

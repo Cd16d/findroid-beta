@@ -14,6 +14,7 @@ import dev.jdtech.jellyfin.player.core.controller.PlayerController
 import dev.jdtech.jellyfin.player.core.controller.PlayerState
 import dev.jdtech.jellyfin.player.core.controller.PlayerTrackInfo
 import dev.jdtech.jellyfin.repository.JellyfinRepository
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +72,7 @@ class DesktopMpvPlayerController(
     private val repository: JellyfinRepository,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val libraryLoader: () -> Result<MpvNativeLibrary> = { MpvNativeLoader.load() },
+    private val mpvConfigDir: File? = null,
 ) : PlayerController {
     private val _state = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
@@ -177,6 +179,19 @@ class DesktopMpvPlayerController(
                     TAG,
                     "mpv_set_option_string(hwdec=$desiredHwdec) failed: ${lib.mpv_error_string(hwdecRc) ?: hwdecRc}",
                 )
+            }
+            val configOpts = resolveMpvConfigOptions(mpvConfigDir)
+            if (configOpts.isNotEmpty()) {
+                for ((key, value) in configOpts) {
+                    val rc = lib.mpv_set_option_string(handle, key, value)
+                    if (rc < 0) {
+                        Logger.w(
+                            TAG,
+                            "mpv_set_option_string($key=$value) failed: ${lib.mpv_error_string(rc) ?: rc}",
+                        )
+                    }
+                }
+                Logger.i(TAG, "Loaded user mpv config directory: ${mpvConfigDir?.absolutePath}")
             }
 
             val initCode = lib.mpv_initialize(handle)
@@ -1089,6 +1104,24 @@ class DesktopMpvPlayerController(
                 "sub-auto" to "fuzzy",
                 "ytdl" to "no",
             )
+
+        /**
+         * Returns `libmpv` options enabling user `mpv.conf` / `input.conf` loading when [dir]
+         * contains at least one non-empty config file.
+         */
+        fun resolveMpvConfigOptions(dir: File?): List<Pair<String, String>> {
+            if (dir == null || !dir.isDirectory) return emptyList()
+            val mpvConf = File(dir, "mpv.conf")
+            val inputConf = File(dir, "input.conf")
+            val hasConfig =
+                (mpvConf.isFile && mpvConf.length() > 0L) ||
+                    (inputConf.isFile && inputConf.length() > 0L)
+            return if (hasConfig) {
+                listOf("config" to "yes", "config-dir" to dir.absolutePath)
+            } else {
+                emptyList()
+            }
+        }
 
         /**
          * Clamps viewport pixel dimensions cleanly up to `1920x1080` preserving aspect ratio and

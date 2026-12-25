@@ -141,6 +141,29 @@ class DesktopMpvPlayerControllerTest {
     }
 
     @Test
+    fun `resolveMpvConfigOptions enables config-dir only when non-empty conf file exists`() {
+        assertTrue(DesktopMpvPlayerController.resolveMpvConfigOptions(null).isEmpty())
+
+        val tempDir =
+            File(System.getProperty("java.io.tmpdir"), "findroid-mpv-conf-${Uuid.random()}")
+        try {
+            tempDir.mkdirs()
+            assertTrue(DesktopMpvPlayerController.resolveMpvConfigOptions(tempDir).isEmpty())
+
+            val mpvConf = File(tempDir, "mpv.conf")
+            mpvConf.writeText("")
+            assertTrue(DesktopMpvPlayerController.resolveMpvConfigOptions(tempDir).isEmpty())
+
+            mpvConf.writeText("sub-font-size=48\n")
+            val opts = DesktopMpvPlayerController.resolveMpvConfigOptions(tempDir).toMap()
+            assertEquals("yes", opts["config"])
+            assertEquals(tempDir.absolutePath, opts["config-dir"])
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `libmpv software render context initializes and frees cleanly`() {
         val candidates =
             listOf(
