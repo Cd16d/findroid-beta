@@ -1,6 +1,7 @@
 package dev.jdtech.jellyfin.player.core.remote
 
 import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.toDomain
 import dev.jdtech.jellyfin.models.toJavaUuid
@@ -437,13 +438,28 @@ class SharedJellyfinSessionController(
                 item.productionYear?.toString()
             }
 
+        val blurHash =
+            artTag?.let { item.imageBlurHashes?.get(ImageType.PRIMARY)?.get(it) }
+                ?: backdropTag?.let { item.imageBlurHashes?.get(ImageType.BACKDROP)?.get(it) }
+        val episodeInfo =
+            if (item.parentIndexNumber != null && item.indexNumber != null) {
+                "S${item.parentIndexNumber.toString().padStart(2, '0')}:E${item.indexNumber.toString().padStart(2, '0')}"
+            } else null
+        val itemKind = item.type.toDomain()
+        val aspectRatio =
+            if (itemKind == FindroidItemKind.MOVIE && artworkUrl != null) 2f / 3f else 16f / 9f
+
         return RemoteMediaSummary(
             itemId = itemId,
             title = item.name.orEmpty(),
             subtitle = subtitle,
-            itemKind = item.type.toDomain(),
+            itemKind = itemKind,
             artworkUrl = artworkUrl,
             backdropUrl = backdropUrl,
+            blurHash = blurHash,
+            seriesName = item.seriesName,
+            episodeInfo = episodeInfo,
+            aspectRatio = aspectRatio,
             mediaSourceId = playState?.mediaSourceId,
             playMethod =
                 playState?.playMethod?.toDomain()

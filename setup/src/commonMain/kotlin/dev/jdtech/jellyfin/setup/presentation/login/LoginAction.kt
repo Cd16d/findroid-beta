@@ -7,5 +7,7 @@ sealed interface LoginAction {
 
     data object OnQuickConnectClick : LoginAction
 
+    data object OnRefreshQuickConnect : LoginAction
+
     data object OnBackClick : LoginAction
 }

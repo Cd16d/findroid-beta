@@ -84,10 +84,10 @@ class LoginViewModel(private val repository: SetupRepository) : ViewModel() {
         }
     }
 
-    private fun quickConnect() {
+    private fun quickConnect(forceRestart: Boolean = false) {
         if (quickConnectJob?.isActive == true) {
             quickConnectJob?.cancel()
-            return
+            if (!forceRestart) return
         }
         quickConnectJob = viewModelScope.launch {
             try {
@@ -103,6 +103,8 @@ class LoginViewModel(private val repository: SetupRepository) : ViewModel() {
 
                 _state.emit(_state.value.copy(quickConnectCode = null))
                 eventsChannel.send(LoginEvent.Success)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 _state.emit(_state.value.copy(quickConnectCode = null))
             }
@@ -112,7 +114,8 @@ class LoginViewModel(private val repository: SetupRepository) : ViewModel() {
     fun onAction(action: LoginAction) {
         when (action) {
             is LoginAction.OnLoginClick -> login(action.username, action.password)
-            is LoginAction.OnQuickConnectClick -> quickConnect()
+            is LoginAction.OnQuickConnectClick -> quickConnect(forceRestart = false)
+            is LoginAction.OnRefreshQuickConnect -> quickConnect(forceRestart = true)
             else -> Unit
         }
     }

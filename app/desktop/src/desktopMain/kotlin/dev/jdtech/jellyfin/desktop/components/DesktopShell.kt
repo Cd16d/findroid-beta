@@ -4,6 +4,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -44,6 +49,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,10 +71,11 @@ import dev.jdtech.jellyfin.desktop.resources.ic_heart
 import dev.jdtech.jellyfin.desktop.resources.ic_home
 import dev.jdtech.jellyfin.desktop.resources.ic_library
 import dev.jdtech.jellyfin.desktop.resources.ic_minus
-import dev.jdtech.jellyfin.desktop.resources.ic_monitor
 import dev.jdtech.jellyfin.desktop.resources.ic_rotate
 import dev.jdtech.jellyfin.desktop.resources.ic_search
 import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
+import dev.jdtech.jellyfin.desktop.resources.ic_window_maximize
+import dev.jdtech.jellyfin.desktop.resources.ic_window_restore
 import dev.jdtech.jellyfin.desktop.resources.ic_x
 import dev.jdtech.jellyfin.desktop.resources.nav_back
 import dev.jdtech.jellyfin.desktop.resources.nav_downloads
@@ -104,14 +111,148 @@ private enum class SidebarItem(
     LIBRARIES(DesktopRoute.Libraries, Res.string.nav_library, Res.drawable.ic_library),
     FAVORITES(DesktopRoute.Favorites, Res.string.nav_favorites, Res.drawable.ic_heart),
     DOWNLOADS(DesktopRoute.Downloads, Res.string.nav_downloads, Res.drawable.ic_download),
-    SYNCPLAY(DesktopRoute.SyncPlay, Res.string.nav_syncplay, Res.drawable.ic_syncplay),
+}
+
+private val WindowCloseHoverColor = Color(0xFFE81123)
+
+/**
+ * Reusable frameless desktop window title bar with draggable area, optional back button or custom
+ * leading content, and the 3 standard window controls in top-right (Minimize, Maximize/Restore,
+ * Close with subtle red hover highlight).
+ */
+@Composable
+fun DesktopWindowTitleBar(
+    windowScope: WindowScope?,
+    isMaximized: Boolean,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onCloseWindow: () -> Unit,
+    showBack: Boolean = false,
+    onBack: () -> Unit = {},
+    leadingContent: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val barContent: @Composable () -> Unit = {
+        Row(
+            modifier = modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (leadingContent != null) {
+                    leadingContent()
+                } else if (showBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_arrow_left),
+                            contentDescription = stringResource(Res.string.nav_back),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(
+                modifier =
+                    Modifier.weight(1f).fillMaxHeight().pointerInput(onToggleMaximize) {
+                        detectTapGestures(onDoubleTap = { onToggleMaximize() })
+                    },
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                WindowControlButton(
+                    iconRes = Res.drawable.ic_minus,
+                    contentDescription = stringResource(Res.string.window_minimize),
+                    iconSize = 16.dp,
+                    onClick = onMinimize,
+                )
+                WindowControlButton(
+                    iconRes =
+                        if (isMaximized) Res.drawable.ic_window_restore
+                        else Res.drawable.ic_window_maximize,
+                    contentDescription =
+                        stringResource(
+                            if (isMaximized) Res.string.window_restore
+                            else Res.string.window_maximize,
+                        ),
+                    iconSize = 15.dp,
+                    onClick = onToggleMaximize,
+                )
+                WindowControlButton(
+                    iconRes = Res.drawable.ic_x,
+                    contentDescription = stringResource(Res.string.window_close),
+                    iconSize = 17.dp,
+                    isCloseButton = true,
+                    onClick = onCloseWindow,
+                )
+            }
+        }
+    }
+
+    if (windowScope != null) {
+        windowScope.WindowDraggableArea(modifier = Modifier.fillMaxWidth()) { barContent() }
+    } else {
+        barContent()
+    }
+}
+
+@Composable
+private fun WindowControlButton(
+    iconRes: DrawableResource,
+    contentDescription: String,
+    iconSize: androidx.compose.ui.unit.Dp,
+    isCloseButton: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val containerColor =
+        when {
+            isCloseButton && isHovered -> WindowCloseHoverColor.copy(alpha = 0.9f)
+            isHovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+            else -> Color.Transparent
+        }
+    val contentTint =
+        when {
+            isCloseButton && isHovered -> Color.White
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+    Box(
+        modifier =
+            Modifier.size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(containerColor)
+                .hoverable(interactionSource)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = contentTint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
 }
 
 /**
- * Outer desktop window frame implementing the inspected mockup layout and all user constraints:
- * - Integrated borderless header row with draggable area, nav arrows, centered `Ctrl+K` search pill
- *   with history popover, remote device button, and matching window controls (`—`, `□`, `×`).
- * - Collapsible left navigation rail with bottom-left profile avatar.
+ * Outer desktop window frame implementing the integrated borderless layout:
+ * - Draggable title bar with nav arrows, centered `Ctrl+K` search pill with history popover, and
+ *   standard window controls (`—`, `□`/`❐`, `×`).
+ * - Collapsible left navigation rail with `[Home, Library, Favorites, Downloads]` and bottom-left
+ *   stack: active SyncPlay pill (only when active), Cast/Remote device button, and user avatar.
  * - Rounded inset content card reaching the bottom edge (NO persistent bottom player bar).
  */
 @Composable
@@ -143,6 +284,9 @@ fun DesktopShell(
     onToggleSidebar: () -> Unit,
     onNavigate: (DesktopRoute) -> Unit,
     onAvatarClick: () -> Unit,
+    isSyncPlayActive: Boolean = false,
+    syncPlayLabel: String? = null,
+    onOpenSyncPlay: () -> Unit = {},
     sidePanel: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -152,113 +296,49 @@ fun DesktopShell(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Integrated draggable header row
-            val headerContent: @Composable () -> Unit = {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    // Left navigation arrows + refresh
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            DesktopWindowTitleBar(
+                windowScope = windowScope,
+                isMaximized = isMaximized,
+                onMinimize = onMinimize,
+                onToggleMaximize = onToggleMaximize,
+                onCloseWindow = onCloseWindow,
+                leadingContent = {
+                    IconButton(
+                        onClick = onBack,
+                        enabled = canGoBack,
+                        modifier = Modifier.size(34.dp),
                     ) {
-                        IconButton(
-                            onClick = onBack,
-                            enabled = canGoBack,
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_arrow_left),
-                                contentDescription = stringResource(Res.string.nav_back),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = onForward,
-                            enabled = canGoForward,
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_arrow_right),
-                                contentDescription = stringResource(Res.string.nav_forward),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_rotate),
-                                contentDescription = stringResource(Res.string.nav_refresh),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_arrow_left),
+                            contentDescription = stringResource(Res.string.nav_back),
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
-
-                    // Centered search pill spacer (actual interactive pill floats in zIndex
-                    // overlay)
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    // Right remote device button + integrated window controls on same row
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    IconButton(
+                        onClick = onForward,
+                        enabled = canGoForward,
+                        modifier = Modifier.size(34.dp),
                     ) {
-                        IconButton(
-                            onClick = onOpenRemoteDevices,
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_cast),
-                                contentDescription = stringResource(Res.string.remote_devices),
-                                tint =
-                                    if (isRemoteConnected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        IconButton(onClick = onMinimize, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_minus),
-                                contentDescription = stringResource(Res.string.window_minimize),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        IconButton(onClick = onToggleMaximize, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_monitor),
-                                contentDescription =
-                                    stringResource(
-                                        if (isMaximized) Res.string.window_restore
-                                        else Res.string.window_maximize,
-                                    ),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        IconButton(onClick = onCloseWindow, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_x),
-                                contentDescription = stringResource(Res.string.window_close),
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_arrow_right),
+                            contentDescription = stringResource(Res.string.nav_forward),
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
-                }
-            }
-
-            if (windowScope != null) {
-                windowScope.WindowDraggableArea(modifier = Modifier.fillMaxWidth()) {
-                    headerContent()
-                }
-            } else {
-                headerContent()
-            }
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_rotate),
+                            contentDescription = stringResource(Res.string.nav_refresh),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                },
+            )
 
             // Main body: collapsible sidebar + rounded inset content card (+ optional remote
             // sidepanel)
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                // Collapsible sidebar rail with bottom-left profile avatar
+                // Collapsible sidebar rail with bottom-left stack
                 Column(
                     modifier =
                         Modifier.width(railWidth)
@@ -298,7 +378,6 @@ fun DesktopShell(
                                             currentRoute is DesktopRoute.Collection
                                     SidebarItem.FAVORITES -> currentRoute is DesktopRoute.Favorites
                                     SidebarItem.DOWNLOADS -> currentRoute is DesktopRoute.Downloads
-                                    SidebarItem.SYNCPLAY -> currentRoute is DesktopRoute.SyncPlay
                                 }
                             Surface(
                                 onClick = { onNavigate(item.route) },
@@ -345,32 +424,145 @@ fun DesktopShell(
                         }
                     }
 
-                    // Bottom-left profile avatar anchored inside sidebar rail
-                    Row(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .padding(bottom = 10.dp, start = 4.dp, end = 4.dp)
-                                .clickable(onClick = onAvatarClick),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement =
-                            if (isSidebarExpanded) Arrangement.Start else Arrangement.Center,
+                    // Bottom-left stack (bottom-to-top): User Avatar -> Cast -> active SyncPlay
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        UserAvatar(
-                            name = userName,
-                            imageUrl = userImageUrl,
-                            size = 36.dp,
-                            contentDescription = stringResource(Res.string.account_menu_open),
-                            onClick = onAvatarClick,
-                        )
-                        if (isSidebarExpanded && userName.isNotBlank()) {
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = userName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        if (isSyncPlayActive) {
+                            val label = syncPlayLabel ?: stringResource(Res.string.nav_syncplay)
+                            Surface(
+                                onClick = onOpenSyncPlay,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                            ) {
+                                Row(
+                                    modifier =
+                                        Modifier.fillMaxSize()
+                                            .padding(
+                                                horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
+                                            ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement =
+                                        if (isSidebarExpanded) Arrangement.Start
+                                        else Arrangement.Center,
+                                ) {
+                                    Box {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_syncplay),
+                                            contentDescription = label,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        if (!isSidebarExpanded) {
+                                            Box(
+                                                modifier =
+                                                    Modifier.size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            MaterialTheme.colorScheme.primary,
+                                                        )
+                                                        .align(Alignment.TopEnd),
+                                            )
+                                        }
+                                    }
+                                    if (isSidebarExpanded) {
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Box(
+                                            modifier =
+                                                Modifier.size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenRemoteDevices,
+                            shape = CircleShape,
+                            color =
+                                if (isRemoteConnected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                        ) {
+                            Row(
+                                modifier =
+                                    Modifier.fillMaxSize()
+                                        .padding(
+                                            horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
+                                        ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    if (isSidebarExpanded) Arrangement.Start
+                                    else Arrangement.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_cast),
+                                    contentDescription = stringResource(Res.string.remote_devices),
+                                    tint =
+                                        if (isRemoteConnected)
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                if (isSidebarExpanded) {
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = stringResource(Res.string.remote_devices),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight =
+                                            if (isRemoteConnected) FontWeight.SemiBold
+                                            else FontWeight.Medium,
+                                        color =
+                                            if (isRemoteConnected)
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onAvatarClick)
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                if (isSidebarExpanded) Arrangement.Start else Arrangement.Center,
+                        ) {
+                            UserAvatar(
+                                name = userName,
+                                imageUrl = userImageUrl,
+                                size = 36.dp,
+                                contentDescription = stringResource(Res.string.account_menu_open),
+                                onClick = onAvatarClick,
                             )
+                            if (isSidebarExpanded && userName.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = userName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -615,6 +807,51 @@ private fun DesktopShellPreview() {
             isMaximized = false,
             isSidebarExpanded = true,
             isRemoteConnected = false,
+            userName = "David",
+            userImageUrl = null,
+            searchQuery = "",
+            searchHistory = listOf("Inception", "Severance"),
+            isSearchPopoverOpen = false,
+            searchFocusRequester = remember { FocusRequester() },
+            onBack = {},
+            onForward = {},
+            onRefresh = {},
+            onSearchQueryChange = {},
+            onSearchPopoverOpenChange = {},
+            onSubmitSearch = {},
+            onRemoveSearchHistory = {},
+            onOpenRemoteDevices = {},
+            onMinimize = {},
+            onToggleMaximize = {},
+            onCloseWindow = {},
+            onToggleSidebar = {},
+            onNavigate = {},
+            onAvatarClick = {},
+        ) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+                Text(
+                    stringResource(Res.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopShellActiveSyncPlayAndCastPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        DesktopShell(
+            windowScope = null,
+            currentRoute = DesktopRoute.Home,
+            canGoBack = true,
+            canGoForward = false,
+            isMaximized = true,
+            isSidebarExpanded = true,
+            isRemoteConnected = true,
+            isSyncPlayActive = true,
+            syncPlayLabel = "Movie Night (3)",
             userName = "David",
             userImageUrl = null,
             searchQuery = "",

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.components.DesktopHeroBanner
 import dev.jdtech.jellyfin.desktop.components.DesktopLoadingState
 import dev.jdtech.jellyfin.desktop.components.DesktopMediaCard
@@ -66,7 +64,6 @@ import dev.jdtech.jellyfin.desktop.resources.home_latest_in
 import dev.jdtech.jellyfin.desktop.resources.home_next_up
 import dev.jdtech.jellyfin.desktop.resources.ic_pause
 import dev.jdtech.jellyfin.desktop.resources.ic_play
-import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
 import dev.jdtech.jellyfin.desktop.resources.ic_trash
 import dev.jdtech.jellyfin.desktop.resources.library_empty
 import dev.jdtech.jellyfin.desktop.resources.library_title
@@ -77,8 +74,6 @@ import dev.jdtech.jellyfin.desktop.resources.sort_date_added
 import dev.jdtech.jellyfin.desktop.resources.sort_name
 import dev.jdtech.jellyfin.desktop.resources.sort_premiere_date
 import dev.jdtech.jellyfin.desktop.resources.sort_rating
-import dev.jdtech.jellyfin.desktop.resources.syncplay_description
-import dev.jdtech.jellyfin.desktop.resources.syncplay_title
 import dev.jdtech.jellyfin.film.presentation.home.HomeViewModel
 import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -92,7 +87,6 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -666,41 +660,5 @@ fun DesktopDownloadsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun DesktopSyncPlayScreen() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            painter = painterResource(Res.drawable.ic_syncplay),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(56.dp),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = stringResource(Res.string.syncplay_title),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(Res.string.syncplay_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Preview
-@Composable
-private fun DesktopSyncPlayPreview() {
-    SharedFindroidTheme(darkTheme = true) {
-        Surface(modifier = Modifier.size(640.dp, 400.dp)) { DesktopSyncPlayScreen() }
     }
 }

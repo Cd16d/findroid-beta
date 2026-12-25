@@ -216,12 +216,18 @@ compose.desktop {
 
             windows {
                 menuGroup = "Findroid"
+                menu = true
+                shortcut = true
+                dirChooser = true
                 perUserInstall = true
                 upgradeUuid = "a6a871b2-2f0f-4f63-91b7-8d2e1e0f4b91"
+                iconFile.set(project.file("packaging/findroid.ico"))
             }
 
             linux {
                 packageName = "findroid"
+                shortcut = true
+                iconFile.set(rootProject.file("core/src/androidMain/ic_launcher-playstore.png"))
                 debMaintainer = "findroid@users.noreply.github.com"
                 modules(
                     "java.instrument",

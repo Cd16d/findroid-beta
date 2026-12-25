@@ -1,5 +1,7 @@
 package dev.jdtech.jellyfin.desktop.di
 
+import dev.jdtech.jellyfin.desktop.syncplay.DesktopSyncPlayController
+import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
 import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import org.koin.dsl.module
 
@@ -11,6 +13,14 @@ val desktopAppModule = module {
             versionName = System.getProperty("findroid.version", "1.2.1"),
             isProprietary = false,
             isDebug = false,
+        )
+    }
+
+    single {
+        DesktopSyncPlayController(
+            jellyfinApi = get(),
+            connectionMonitor = get(),
+            scope = get(ApplicationScopeQualifier),
         )
     }
 }

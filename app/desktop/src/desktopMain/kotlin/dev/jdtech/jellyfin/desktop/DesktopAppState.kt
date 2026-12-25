@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.jdtech.jellyfin.desktop.components.DesktopSettingsCategory
 import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -34,8 +35,6 @@ sealed interface DesktopRoute {
 
     data object Downloads : DesktopRoute
 
-    data object SyncPlay : DesktopRoute
-
     data class Search(val query: String) : DesktopRoute
 
     data class Movie(val itemId: Uuid) : DesktopRoute
@@ -50,7 +49,7 @@ sealed interface DesktopRoute {
 
     data class Player(val request: MediaPlaybackRequest) : DesktopRoute
 
-    // Setup routes
+    // Setup routes (rendered on a separate full-window root without sidebar or search bar)
     data object SetupServers : DesktopRoute
 
     data object SetupAddServer : DesktopRoute
@@ -61,6 +60,13 @@ sealed interface DesktopRoute {
 
     data object SetupLogin : DesktopRoute
 }
+
+fun DesktopRoute.isSetupRoute(): Boolean =
+    this is DesktopRoute.SetupAddServer ||
+        this is DesktopRoute.SetupServers ||
+        this is DesktopRoute.SetupServerAddresses ||
+        this is DesktopRoute.SetupUsers ||
+        this is DesktopRoute.SetupLogin
 
 /** Browser-style navigation + shell overlay state for `:app:desktop`. */
 @Stable
@@ -80,6 +86,8 @@ class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
     var isSidebarExpanded by mutableStateOf(true)
     var isAccountMenuOpen by mutableStateOf(false)
     var isSettingsOpen by mutableStateOf(false)
+    var settingsCategory by mutableStateOf(DesktopSettingsCategory.APPEARANCE)
+    var isSyncPlayOpen by mutableStateOf(false)
     var isRemotePickerOpen by mutableStateOf(false)
     var isSearchPopoverOpen by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
