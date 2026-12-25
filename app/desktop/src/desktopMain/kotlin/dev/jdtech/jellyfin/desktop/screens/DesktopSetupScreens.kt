@@ -62,7 +62,10 @@ import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
+import dev.jdtech.jellyfin.desktop.components.DesktopAccountUnlockOverlay
 import dev.jdtech.jellyfin.desktop.resources.Res
+import dev.jdtech.jellyfin.desktop.resources.account_manage_tooltip
+import dev.jdtech.jellyfin.desktop.resources.account_public_users_title
 import dev.jdtech.jellyfin.desktop.resources.ic_arrow_left
 import dev.jdtech.jellyfin.desktop.resources.ic_eye
 import dev.jdtech.jellyfin.desktop.resources.ic_eye_off
@@ -73,6 +76,7 @@ import dev.jdtech.jellyfin.desktop.resources.ic_rotate_ccw
 import dev.jdtech.jellyfin.desktop.resources.ic_server
 import dev.jdtech.jellyfin.desktop.resources.ic_trash
 import dev.jdtech.jellyfin.desktop.resources.ic_user
+import dev.jdtech.jellyfin.desktop.resources.ic_user_settings
 import dev.jdtech.jellyfin.desktop.resources.setup_add_server
 import dev.jdtech.jellyfin.desktop.resources.setup_add_user
 import dev.jdtech.jellyfin.desktop.resources.setup_addresses_title
@@ -98,6 +102,7 @@ import dev.jdtech.jellyfin.desktop.resources.setup_username_label
 import dev.jdtech.jellyfin.desktop.resources.setup_users_title
 import dev.jdtech.jellyfin.desktop.resources.setup_welcome_subtitle
 import dev.jdtech.jellyfin.desktop.resources.setup_welcome_title
+import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.asString
 import dev.jdtech.jellyfin.setup.presentation.addresses.ServerAddressesAction
 import dev.jdtech.jellyfin.setup.presentation.addresses.ServerAddressesViewModel
@@ -402,6 +407,7 @@ fun DesktopLoginScreen(
     onSuccess: () -> Unit,
     onChangeServer: () -> Unit,
     onBack: (() -> Unit)? = null,
+    prefilledUsername: String = "",
     viewModel: LoginViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -424,6 +430,7 @@ fun DesktopLoginScreen(
 
     DesktopLoginContent(
         state = state,
+        prefilledUsername = prefilledUsername,
         onLogin = { username, password ->
             viewModel.onAction(LoginAction.OnLoginClick(username.trim(), password))
         },
@@ -440,8 +447,9 @@ private fun DesktopLoginContent(
     onRefreshQuickConnect: () -> Unit,
     onChangeServer: () -> Unit,
     onBack: (() -> Unit)? = null,
+    prefilledUsername: String = "",
 ) {
-    var username by remember { mutableStateOf("") }
+    var username by remember(prefilledUsername) { mutableStateOf(prefilledUsername) }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
@@ -967,30 +975,64 @@ fun DesktopUsersScreen(
     onAddUser: () -> Unit,
     onChangeServer: () -> Unit,
     onBack: (() -> Unit)? = null,
+    onManageUser: (kotlin.uuid.Uuid) -> Unit = {},
+    onPublicUserClick: (String) -> Unit = {},
     viewModel: UsersViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    var pendingUnlockUser by remember { mutableStateOf<User?>(null) }
+
     LaunchedEffect(Unit) {
         viewModel.loadUsers(includePublicUsers = true)
         viewModel.events.collect { event ->
-            if (event is UsersEvent.NavigateToHome) onNavigateHome()
+            when (event) {
+                UsersEvent.NavigateToHome -> onNavigateHome()
+                is UsersEvent.RequireUnlock -> pendingUnlockUser = event.user
+            }
         }
     }
-    DesktopUsersContent(
-        users = state.users.map { Triple(it.id, it.name, it.isLocked) },
-        onSelectUser = { id -> viewModel.onAction(UsersAction.OnUserClick(id)) },
-        onDeleteUser = { id -> viewModel.onAction(UsersAction.OnDeleteUser(id)) },
-        onAddUser = onAddUser,
-        onChangeServer = onChangeServer,
-        onBack = onBack,
-    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        DesktopUsersContent(
+            users = state.users,
+            publicUsers = state.publicUsers,
+            avatarModels = state.avatarModels,
+            onSelectUser = { id -> viewModel.onAction(UsersAction.OnUserClick(id)) },
+            onManageUser = onManageUser,
+            onDeleteUser = { id -> viewModel.onAction(UsersAction.OnDeleteUser(id)) },
+            onPublicUserClick = onPublicUserClick,
+            onAddUser = onAddUser,
+            onChangeServer = onChangeServer,
+            onBack = onBack,
+        )
+
+        pendingUnlockUser?.let { target ->
+            DesktopAccountUnlockOverlay(
+                user = target,
+                isDismissible = true,
+                onUnlocked = { unlockedId ->
+                    pendingUnlockUser = null
+                    viewModel.confirmUserUnlocked(unlockedId)
+                },
+                onAccountRemoved = {
+                    pendingUnlockUser = null
+                    viewModel.loadUsers(includePublicUsers = true)
+                },
+                onDismiss = { pendingUnlockUser = null },
+            )
+        }
+    }
 }
 
 @Composable
 private fun DesktopUsersContent(
-    users: List<Triple<kotlin.uuid.Uuid, String, Boolean>>,
+    users: List<User>,
+    publicUsers: List<User> = emptyList(),
+    avatarModels: Map<kotlin.uuid.Uuid, Any?> = emptyMap(),
     onSelectUser: (kotlin.uuid.Uuid) -> Unit,
+    onManageUser: (kotlin.uuid.Uuid) -> Unit = {},
     onDeleteUser: (kotlin.uuid.Uuid) -> Unit,
+    onPublicUserClick: (String) -> Unit = {},
     onAddUser: () -> Unit,
     onChangeServer: () -> Unit,
     onBack: (() -> Unit)? = null,
@@ -1004,9 +1046,9 @@ private fun DesktopUsersContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                users.forEachIndexed { index, (id, name, isLocked) ->
+                users.forEachIndexed { index, user ->
                     Surface(
-                        onClick = { onSelectUser(id) },
+                        onClick = { onSelectUser(user.id) },
                         shape = CentralShapes.getGroupShape(index, users.size),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
@@ -1016,20 +1058,74 @@ private fun DesktopUsersContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            UserAvatar(name = name, size = 40.dp, isLocked = isLocked)
+                            UserAvatar(
+                                name = user.name,
+                                imageUrl = avatarModels[user.id],
+                                size = 40.dp,
+                                isLocked = user.isLocked,
+                            )
                             Text(
-                                text = name,
+                                text = user.name,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            IconButton(onClick = { onDeleteUser(id) }) {
+                            IconButton(onClick = { onManageUser(user.id) }) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_user_settings),
+                                    contentDescription =
+                                        stringResource(Res.string.account_manage_tooltip),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(onClick = { onDeleteUser(user.id) }) {
                                 Icon(
                                     painter = painterResource(Res.drawable.ic_trash),
                                     contentDescription = stringResource(Res.string.setup_remove),
                                     modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (publicUsers.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.account_public_users_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 4.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    publicUsers.forEachIndexed { index, user ->
+                        Surface(
+                            onClick = { onPublicUserClick(user.name) },
+                            shape = CentralShapes.getGroupShape(index, publicUsers.size),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                UserAvatar(
+                                    name = user.name,
+                                    imageUrl = avatarModels[user.id],
+                                    size = 36.dp,
+                                )
+                                Text(
+                                    text = user.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -1138,8 +1234,19 @@ private fun DesktopUsersPreview() {
         DesktopUsersContent(
             users =
                 listOf(
-                    Triple(kotlin.uuid.Uuid.random(), "David", false),
-                    Triple(kotlin.uuid.Uuid.random(), "Alice", true),
+                    User(id = kotlin.uuid.Uuid.random(), name = "David", serverId = "s1"),
+                    User(
+                        id = kotlin.uuid.Uuid.random(),
+                        name = "Alice",
+                        serverId = "s1",
+                        lockType = "PIN",
+                        lockHash = "h",
+                        lockSalt = "s",
+                    ),
+                ),
+            publicUsers =
+                listOf(
+                    User(id = kotlin.uuid.Uuid.random(), name = "Guest", serverId = "s1"),
                 ),
             onSelectUser = {},
             onDeleteUser = {},

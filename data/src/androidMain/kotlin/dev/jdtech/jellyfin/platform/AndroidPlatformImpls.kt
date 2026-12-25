@@ -48,29 +48,33 @@ class AndroidPlatformDeviceInfo(context: Context) : PlatformDeviceInfo {
         get() = listOfNotNull(Locale.getDefault().toLanguageTag().takeIf { it.isNotBlank() })
 }
 
-/** [AppLogger] delegating to [Timber]. */
+/** [AppLogger] delegating to [Timber] with mandatory secret/token sanitization. */
 object TimberAppLogger : AppLogger {
     override fun d(tag: String, message: String) {
-        Timber.tag(tag).d("%s", message)
+        Timber.tag(tag).d("%s", LogSanitizer.sanitizeMessage(message))
     }
 
     override fun i(tag: String, message: String) {
-        Timber.tag(tag).i("%s", message)
+        Timber.tag(tag).i("%s", LogSanitizer.sanitizeMessage(message))
     }
 
     override fun w(tag: String, message: String, throwable: Throwable?) {
-        if (throwable != null) {
-            Timber.tag(tag).w(throwable, "%s", message)
+        val safeMessage = LogSanitizer.sanitizeMessage(message)
+        val safeThrowable = LogSanitizer.sanitizeThrowable(throwable)
+        if (safeThrowable != null) {
+            Timber.tag(tag).w(safeThrowable, "%s", safeMessage)
         } else {
-            Timber.tag(tag).w("%s", message)
+            Timber.tag(tag).w("%s", safeMessage)
         }
     }
 
     override fun e(tag: String, message: String, throwable: Throwable?) {
-        if (throwable != null) {
-            Timber.tag(tag).e(throwable, "%s", message)
+        val safeMessage = LogSanitizer.sanitizeMessage(message)
+        val safeThrowable = LogSanitizer.sanitizeThrowable(throwable)
+        if (safeThrowable != null) {
+            Timber.tag(tag).e(safeThrowable, "%s", safeMessage)
         } else {
-            Timber.tag(tag).e("%s", message)
+            Timber.tag(tag).e("%s", safeMessage)
         }
     }
 }

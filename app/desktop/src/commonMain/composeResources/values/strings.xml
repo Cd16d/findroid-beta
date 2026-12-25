@@ -442,4 +442,75 @@
     <string name="settings_unit_mb">%1$d MB</string>
     <string name="settings_unit_gb">%1$d GB</string>
     <string name="settings_unit_mbps">%1$d Mbps</string>
+
+    <!-- Who's Watching / Profile Picker -->
+    <string name="profile_picker_title">Who\'s watching?</string>
+    <string name="profile_picker_manage">Manage profiles</string>
+    <string name="profile_picker_add_account">Add account</string>
+    <string name="profile_picker_switch_server">Switch server</string>
+    <string name="profile_picker_users_count">%1$d profiles</string>
+    <string name="profile_picker_current">Active</string>
+
+    <!-- Account PIN Unlock & Setup -->
+    <string name="pin_enter_title">Enter PIN for %1$s</string>
+    <string name="pin_enter_subtitle">Enter your 4-digit account PIN to unlock</string>
+    <string name="pin_enter_new">Enter a new 4-digit PIN</string>
+    <string name="pin_confirm_new">Confirm your new PIN</string>
+    <string name="pin_mismatch_error">PINs do not match. Try again.</string>
+    <string name="pin_wrong_attempts_remaining">Incorrect PIN. %1$d attempts remaining.</string>
+    <string name="pin_locked_out_seconds">Too many attempts. Try again in %1$ds.</string>
+    <string name="pin_forgot">Forgot PIN?</string>
+    <string name="pin_forgot_title">Reset account PIN</string>
+    <string name="pin_forgot_desc">Enter your Jellyfin password for %1$s to verify your identity and remove the local PIN lock.</string>
+    <string name="pin_forgot_offline">You are offline. Connect to your server to verify your Jellyfin password, or remove this account from this device.</string>
+    <string name="pin_verify_password">Verify &amp; unlock</string>
+    <string name="pin_wrong_password">Incorrect password</string>
+    <string name="pin_network_error">Could not reach the server. Please try again.</string>
+    <string name="pin_remove_account">Remove account from device</string>
+    <string name="pin_remove_account_confirm_title">Remove %1$s?</string>
+    <string name="pin_remove_account_confirm_desc">This signs out %1$s from this computer. You can sign back in later with your Jellyfin credentials.</string>
+    <string name="pin_switch_profile">Switch profile</string>
+    <string name="pin_clear">Clear</string>
+    <string name="pin_backspace">Backspace</string>
+
+    <!-- Account Management -->
+    <string name="account_manage_title">Manage account</string>
+    <string name="account_photo_change">Change photo</string>
+    <string name="account_photo_remove">Remove photo</string>
+    <string name="account_photo_remove_confirm_title">Remove profile photo?</string>
+    <string name="account_photo_remove_confirm_desc">Your account avatar will revert to the default initial badge.</string>
+    <string name="account_photo_updated">Profile photo updated</string>
+    <string name="account_photo_removed">Profile photo removed</string>
+    <string name="account_photo_update_failed">Failed to update profile photo</string>
+    <string name="account_photo_select_title">Select Profile Image</string>
+    <string name="account_security_section">Security</string>
+    <string name="account_pin_lock">Account PIN lock</string>
+    <string name="account_pin_lock_enabled_sub">Require a 4-digit PIN when opening or switching to this account</string>
+    <string name="account_pin_lock_disabled_sub">Protect this account with a local 4-digit PIN</string>
+    <string name="account_pin_change">Change PIN</string>
+    <string name="account_lock_timeout">Auto-lock after leaving app</string>
+    <string name="account_lock_timeout_immediate">Immediately</string>
+    <string name="account_lock_timeout_1m">After 1 minute</string>
+    <string name="account_lock_timeout_5m">After 5 minutes</string>
+    <string name="account_lock_timeout_never">Never</string>
+    <string name="account_password_section">Password</string>
+    <string name="account_password_change">Change Jellyfin password</string>
+    <string name="account_password_change_sub">Verify your current password and choose a new one</string>
+    <string name="account_password_current_label">Current password</string>
+    <string name="account_password_new_label">New password</string>
+    <string name="account_password_confirm_label">Confirm new password</string>
+    <string name="account_password_verify_btn">Continue</string>
+    <string name="account_password_update_btn">Update password</string>
+    <string name="account_password_incorrect">Current password is incorrect</string>
+    <string name="account_password_verify_failed">Could not verify password. Check your connection.</string>
+    <string name="account_password_empty">New password cannot be empty</string>
+    <string name="account_password_mismatch">Passwords do not match</string>
+    <string name="account_password_updated">Password updated successfully</string>
+    <string name="account_password_update_failed">Failed to update password</string>
+    <string name="account_offline_unavailable">Unavailable while offline</string>
+    <string name="account_sign_out">Sign out from this device</string>
+    <string name="account_sign_out_confirm_title">Sign out %1$s?</string>
+    <string name="account_sign_out_confirm_desc">Your account and local PIN settings will be removed from this computer.</string>
+    <string name="account_public_users_title">Public users on this server</string>
+    <string name="account_manage_tooltip">Manage account</string>
 </resources>

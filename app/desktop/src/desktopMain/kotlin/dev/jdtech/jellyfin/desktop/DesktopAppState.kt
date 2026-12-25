@@ -59,7 +59,9 @@ sealed interface DesktopRoute {
 
     data object SetupUsers : DesktopRoute
 
-    data object SetupLogin : DesktopRoute
+    data class SetupLogin(val prefilledUsername: String = "") : DesktopRoute
+
+    data class AccountManagement(val userId: Uuid) : DesktopRoute
 }
 
 fun DesktopRoute.isSetupRoute(): Boolean =
@@ -134,6 +136,8 @@ class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
         when (this) {
             is DesktopRoute.Player -> "Player(itemId=${request.itemId})"
             is DesktopRoute.Search -> "Search(len=${query.length})"
+            is DesktopRoute.SetupLogin -> "SetupLogin"
+            is DesktopRoute.AccountManagement -> "AccountManagement(userId=$userId)"
             else -> toString()
         }
 

@@ -41,6 +41,7 @@ import coil3.request.CachePolicy
 import coil3.svg.SvgDecoder
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.components.DesktopAccountMenuOverlay
+import dev.jdtech.jellyfin.desktop.components.DesktopAccountUnlockOverlay
 import dev.jdtech.jellyfin.desktop.components.DesktopCastExpandedSidePanel
 import dev.jdtech.jellyfin.desktop.components.DesktopCastMiniPlayer
 import dev.jdtech.jellyfin.desktop.components.DesktopRemoteDeviceDialog
@@ -56,6 +57,7 @@ import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.chapter_fallback
 import dev.jdtech.jellyfin.desktop.resources.syncplay_active_summary
+import dev.jdtech.jellyfin.desktop.screens.DesktopAccountManagementScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopAddServerScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopDownloadsScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopEpisodeDetailScreen
@@ -68,6 +70,7 @@ import dev.jdtech.jellyfin.desktop.screens.DesktopLoginScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopMovieDetailScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopPersonDetailScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopPictureInPictureWindow
+import dev.jdtech.jellyfin.desktop.screens.DesktopProfilePickerScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopSearchScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopSeasonDetailScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopServerAddressesScreen
@@ -85,6 +88,7 @@ import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.platform.DesktopPlatformPaths
 import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.platform.PlatformPaths
@@ -97,6 +101,7 @@ import dev.jdtech.jellyfin.player.core.di.desktopPlayerCoreModule
 import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
 import dev.jdtech.jellyfin.player.desktop.di.desktopPlayerModule
 import dev.jdtech.jellyfin.repository.JellyfinRepository
+import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants.MediaSegmentType
@@ -107,6 +112,9 @@ import dev.jdtech.jellyfin.viewmodels.MainViewModel
 import java.awt.Desktop
 import java.awt.Rectangle
 import java.awt.Toolkit
+import java.awt.event.WindowEvent
+import java.awt.event.WindowFocusListener
+import java.awt.event.WindowStateListener
 import java.net.URI
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
@@ -205,6 +213,7 @@ private fun ApplicationScope.DesktopRoot() {
     val playerController: DesktopMpvPlayerController = koinInject()
     val remoteController: RemoteSessionController = koinInject()
     val syncPlayController: DesktopSyncPlayController = koinInject()
+    val accountSecurityManager: AccountSecurityManager = koinInject()
     val mainViewModel: MainViewModel = koinViewModel()
     val accountViewModel: AccountViewModel = koinViewModel()
 
@@ -334,7 +343,14 @@ private fun ApplicationScope.DesktopRoot() {
         }
 
     var activePlayerItem by remember { mutableStateOf<FindroidItem?>(null) }
-    var handledStartupProfilePicker by remember { mutableStateOf(false) }
+    var pendingSwitchUnlockUser by remember { mutableStateOf<User?>(null) }
+    var profilePickerBackStack by remember { mutableStateOf<List<DesktopRoute>>(emptyList()) }
+
+    LaunchedEffect(mainState.showProfilePicker) {
+        if (!mainState.showProfilePicker) {
+            profilePickerBackStack = emptyList()
+        }
+    }
 
     LaunchedEffect(castEnabled) {
         if (castEnabled) {
@@ -363,8 +379,10 @@ private fun ApplicationScope.DesktopRoot() {
         mainState.hasCurrentUser,
         mainState.showProfilePicker,
     ) {
-        if (!mainState.isLoading) {
-            val inSetup = appState.currentRoute.isSetupRoute()
+        if (!mainState.isLoading && !mainState.showProfilePicker) {
+            val inSetup =
+                appState.currentRoute.isSetupRoute() ||
+                    appState.currentRoute is DesktopRoute.AccountManagement
             when {
                 !mainState.hasServers && !inSetup -> {
                     Logger.i(MAIN_LOG_TAG, "No servers configured; redirecting to SetupAddServer")
@@ -372,12 +390,6 @@ private fun ApplicationScope.DesktopRoot() {
                 }
                 mainState.hasServers && !mainState.hasCurrentUser && !inSetup -> {
                     Logger.i(MAIN_LOG_TAG, "No active user selected; redirecting to SetupUsers")
-                    appState.navigate(DesktopRoute.SetupUsers, clearHistory = true)
-                }
-                mainState.showProfilePicker && !handledStartupProfilePicker && !inSetup -> {
-                    Logger.i(MAIN_LOG_TAG, "Opening startup profile picker")
-                    handledStartupProfilePicker = true
-                    mainViewModel.dismissProfilePicker()
                     appState.navigate(DesktopRoute.SetupUsers, clearHistory = true)
                 }
             }
@@ -605,11 +617,198 @@ private fun ApplicationScope.DesktopRoot() {
                 }
             }
 
+            val isProfilePickerMode =
+                mainState.hasServers && mainState.hasCurrentServer && mainState.showProfilePicker
+            val lockedActiveUser = mainState.lockedActiveUser
             val isPlayerRoute =
                 appState.currentRoute is DesktopRoute.Player && !playerState.isPipActive
             val isSetupRoute = appState.currentRoute.isSetupRoute()
 
+            DisposableEffect(window) {
+                val focusListener =
+                    object : WindowFocusListener {
+                        override fun windowGainedFocus(e: WindowEvent?) {
+                            accountSecurityManager.onAppForegrounded()
+                        }
+
+                        override fun windowLostFocus(e: WindowEvent?) {
+                            accountSecurityManager.onAppBackgrounded()
+                        }
+                    }
+                val stateListener = WindowStateListener { e ->
+                    val wasIconified = (e.oldState and java.awt.Frame.ICONIFIED) != 0
+                    val isIconified = (e.newState and java.awt.Frame.ICONIFIED) != 0
+                    if (!wasIconified && isIconified) {
+                        accountSecurityManager.onAppBackgrounded()
+                    } else if (wasIconified && !isIconified) {
+                        accountSecurityManager.onAppForegrounded()
+                    }
+                }
+                window.addWindowFocusListener(focusListener)
+                window.addWindowStateListener(stateListener)
+                onDispose {
+                    window.removeWindowFocusListener(focusListener)
+                    window.removeWindowStateListener(stateListener)
+                }
+            }
+
             when {
+                // 0a. Who's Watching? Profile Picker (with nested Manage / Account / Login)
+                isProfilePickerMode -> {
+                    val subRoute = profilePickerBackStack.lastOrNull()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when (subRoute) {
+                            null ->
+                                DesktopProfilePickerScreen(
+                                    onProfileSelected = { selectedId ->
+                                        Logger.i(
+                                            MAIN_LOG_TAG,
+                                            "Profile selected from picker: user=$selectedId",
+                                        )
+                                        profilePickerBackStack = emptyList()
+                                        appState.navigate(DesktopRoute.Home, clearHistory = true)
+                                        mainViewModel.dismissProfilePicker(selectedId)
+                                    },
+                                    onManageProfiles = {
+                                        profilePickerBackStack = listOf(DesktopRoute.SetupUsers)
+                                    },
+                                    onAddAccount = {
+                                        profilePickerBackStack = listOf(DesktopRoute.SetupLogin())
+                                    },
+                                )
+                            DesktopRoute.SetupUsers ->
+                                DesktopUsersScreen(
+                                    onNavigateHome = {
+                                        profilePickerBackStack = emptyList()
+                                        appState.navigate(DesktopRoute.Home, clearHistory = true)
+                                        mainViewModel.dismissProfilePicker()
+                                    },
+                                    onAddUser = {
+                                        profilePickerBackStack =
+                                            profilePickerBackStack + DesktopRoute.SetupLogin()
+                                    },
+                                    onChangeServer = {
+                                        profilePickerBackStack =
+                                            profilePickerBackStack + DesktopRoute.SetupServers
+                                    },
+                                    onManageUser = { uid ->
+                                        profilePickerBackStack =
+                                            profilePickerBackStack +
+                                                DesktopRoute.AccountManagement(uid)
+                                    },
+                                    onPublicUserClick = { username ->
+                                        profilePickerBackStack =
+                                            profilePickerBackStack +
+                                                DesktopRoute.SetupLogin(username)
+                                    },
+                                    onBack = {
+                                        profilePickerBackStack = profilePickerBackStack.dropLast(1)
+                                    },
+                                )
+                            is DesktopRoute.AccountManagement ->
+                                DesktopAccountManagementScreen(
+                                    userId = subRoute.userId,
+                                    onBack = {
+                                        profilePickerBackStack = profilePickerBackStack.dropLast(1)
+                                    },
+                                )
+                            is DesktopRoute.SetupLogin ->
+                                DesktopLoginScreen(
+                                    prefilledUsername = subRoute.prefilledUsername,
+                                    onSuccess = {
+                                        profilePickerBackStack = emptyList()
+                                        appState.navigate(DesktopRoute.Home, clearHistory = true)
+                                        mainViewModel.dismissProfilePicker()
+                                    },
+                                    onChangeServer = {
+                                        profilePickerBackStack =
+                                            profilePickerBackStack + DesktopRoute.SetupServers
+                                    },
+                                    onBack = {
+                                        profilePickerBackStack = profilePickerBackStack.dropLast(1)
+                                    },
+                                )
+                            DesktopRoute.SetupServers ->
+                                DesktopServersScreen(
+                                    onAddServer = {
+                                        profilePickerBackStack =
+                                            profilePickerBackStack + DesktopRoute.SetupAddServer
+                                    },
+                                    onServerActivated = {
+                                        profilePickerBackStack = emptyList()
+                                    },
+                                    onManageAddresses = { id ->
+                                        profilePickerBackStack =
+                                            profilePickerBackStack +
+                                                DesktopRoute.SetupServerAddresses(id)
+                                    },
+                                    onBack = {
+                                        profilePickerBackStack = profilePickerBackStack.dropLast(1)
+                                    },
+                                )
+                            DesktopRoute.SetupAddServer ->
+                                DesktopAddServerScreen(
+                                    onSuccess = {
+                                        profilePickerBackStack =
+                                            profilePickerBackStack.dropLast(1) +
+                                                DesktopRoute.SetupLogin()
+                                    },
+                                    onBack = {
+                                        profilePickerBackStack = profilePickerBackStack.dropLast(1)
+                                    },
+                                )
+                            is DesktopRoute.SetupServerAddresses ->
+                                DesktopServerAddressesScreen(
+                                    serverId = subRoute.serverId,
+                                    onBack = {
+                                        profilePickerBackStack = profilePickerBackStack.dropLast(1)
+                                    },
+                                )
+                            else -> Unit
+                        }
+
+                        DesktopWindowTitleBar(
+                            windowScope = this@Window,
+                            isMaximized = isWorkAreaMaximized,
+                            onMinimize = { windowState.isMinimized = true },
+                            onToggleMaximize = ::toggleWorkAreaMaximize,
+                            onCloseWindow = ::exitApplication,
+                            showBack = profilePickerBackStack.isNotEmpty(),
+                            onBack = {
+                                profilePickerBackStack = profilePickerBackStack.dropLast(1)
+                            },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
+                }
+
+                // 0b. Locked Active Account PIN Challenge
+                lockedActiveUser != null -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        DesktopAccountUnlockOverlay(
+                            user = lockedActiveUser,
+                            isDismissible = false,
+                            canSwitchProfile = mainState.canSwitchProfileFromLock,
+                            onSwitchProfile = { mainViewModel.requestProfilePicker() },
+                            onUnlocked = { unlockedId ->
+                                mainViewModel.unlockActiveUser(unlockedId)
+                            },
+                            onAccountRemoved = {},
+                        )
+
+                        DesktopWindowTitleBar(
+                            windowScope = this@Window,
+                            isMaximized = isWorkAreaMaximized,
+                            onMinimize = { windowState.isMinimized = true },
+                            onToggleMaximize = ::toggleWorkAreaMaximize,
+                            onCloseWindow = ::exitApplication,
+                            showBack = false,
+                            onBack = {},
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
+                }
+
                 // 1. In-window tablet-parity libmpv player (pure Compose UI over Render API)
                 isPlayerRoute -> {
                     val playerRoute = appState.currentRoute as DesktopRoute.Player
@@ -837,7 +1036,7 @@ private fun ApplicationScope.DesktopRoot() {
                         when (val route = appState.currentRoute) {
                             DesktopRoute.SetupAddServer ->
                                 DesktopAddServerScreen(
-                                    onSuccess = { appState.navigate(DesktopRoute.SetupLogin) },
+                                    onSuccess = { appState.navigate(DesktopRoute.SetupLogin()) },
                                     onBack =
                                         if (appState.canGoBack) ({ appState.goBack() }) else null,
                                 )
@@ -865,15 +1064,22 @@ private fun ApplicationScope.DesktopRoot() {
                                     onNavigateHome = {
                                         appState.navigate(DesktopRoute.Home, clearHistory = true)
                                     },
-                                    onAddUser = { appState.navigate(DesktopRoute.SetupLogin) },
+                                    onAddUser = { appState.navigate(DesktopRoute.SetupLogin()) },
                                     onChangeServer = {
                                         appState.navigate(DesktopRoute.SetupServers)
+                                    },
+                                    onManageUser = { uid ->
+                                        appState.navigate(DesktopRoute.AccountManagement(uid))
+                                    },
+                                    onPublicUserClick = { username ->
+                                        appState.navigate(DesktopRoute.SetupLogin(username))
                                     },
                                     onBack =
                                         if (appState.canGoBack) ({ appState.goBack() }) else null,
                                 )
-                            DesktopRoute.SetupLogin ->
+                            is DesktopRoute.SetupLogin ->
                                 DesktopLoginScreen(
+                                    prefilledUsername = route.prefilledUsername,
                                     onSuccess = {
                                         appState.navigate(DesktopRoute.Home, clearHistory = true)
                                     },
@@ -1085,6 +1291,11 @@ private fun ApplicationScope.DesktopRoot() {
                                         refreshTrigger = appState.refreshTrigger,
                                         onItemClick = { appState.navigateToItem(it) },
                                     )
+                                is DesktopRoute.AccountManagement ->
+                                    DesktopAccountManagementScreen(
+                                        userId = route.userId,
+                                        onBack = { appState.goBack() },
+                                    )
                                 else -> Unit
                             }
                         }
@@ -1118,11 +1329,20 @@ private fun ApplicationScope.DesktopRoot() {
                                 accountViewModel.onAction(AccountAction.ToggleAccountList)
                             },
                             onSwitchUser = { user ->
-                                accountViewModel.onAction(AccountAction.SwitchUser(user.id))
+                                if (user.isLocked) {
+                                    appState.isAccountMenuOpen = false
+                                    pendingSwitchUnlockUser = user
+                                } else {
+                                    accountViewModel.onAction(AccountAction.SwitchUser(user.id))
+                                }
                             },
-                            onAddUser = { appState.navigate(DesktopRoute.SetupLogin) },
+                            onAddUser = { appState.navigate(DesktopRoute.SetupLogin()) },
                             onManageAccounts = { appState.navigate(DesktopRoute.SetupUsers) },
-                            onManageAccount = { appState.navigate(DesktopRoute.SetupUsers) },
+                            onManageAccount = {
+                                accountState.user?.id?.let { uid ->
+                                    appState.navigate(DesktopRoute.AccountManagement(uid))
+                                }
+                            },
                             onQuickConnectSubmit = { code ->
                                 accountViewModel.onAction(AccountAction.OnQuickConnectSubmit(code))
                             },
@@ -1197,6 +1417,22 @@ private fun ApplicationScope.DesktopRoot() {
                                 onConnect = { remoteController.connect(it) },
                                 onDisconnect = { remoteController.disconnect() },
                                 onDismiss = { appState.isRemotePickerOpen = false },
+                            )
+                        }
+
+                        pendingSwitchUnlockUser?.let { target ->
+                            DesktopAccountUnlockOverlay(
+                                user = target,
+                                isDismissible = true,
+                                onUnlocked = { unlockedId ->
+                                    pendingSwitchUnlockUser = null
+                                    accountViewModel.onAction(AccountAction.SwitchUser(unlockedId))
+                                },
+                                onAccountRemoved = {
+                                    pendingSwitchUnlockUser = null
+                                    accountViewModel.loadData()
+                                },
+                                onDismiss = { pendingSwitchUnlockUser = null },
                             )
                         }
                     }
