@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -53,6 +54,9 @@ import dev.jdtech.jellyfin.desktop.components.DesktopWindowTitleBar
 import dev.jdtech.jellyfin.desktop.components.backdropUrl
 import dev.jdtech.jellyfin.desktop.di.desktopAppModule
 import dev.jdtech.jellyfin.desktop.logging.DesktopLogging
+import dev.jdtech.jellyfin.desktop.player.DesktopTrickplayCache
+import dev.jdtech.jellyfin.desktop.player.DesktopVideoQualityOption
+import dev.jdtech.jellyfin.desktop.player.resolvePlaybackRequest
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.chapter_fallback
@@ -88,14 +92,13 @@ import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.FindroidSegmentType
+import dev.jdtech.jellyfin.models.FindroidSources
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.platform.DesktopPlatformPaths
 import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.platform.PlatformPaths
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
-import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
-import dev.jdtech.jellyfin.player.core.controller.PlayerChapterInfo
-import dev.jdtech.jellyfin.player.core.controller.PlayerSegmentInfo
 import dev.jdtech.jellyfin.player.core.controller.RemoteSessionController
 import dev.jdtech.jellyfin.player.core.di.desktopPlayerCoreModule
 import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
@@ -320,6 +323,89 @@ private fun ApplicationScope.DesktopRoot() {
         appPreferences
             .observe(appPreferences.playerMpvHwdec)
             .collectAsState(appPreferences.getValue(appPreferences.playerMpvHwdec))
+    val preferredAudioLangPref by
+        appPreferences
+            .observe(appPreferences.preferredAudioLanguage)
+            .collectAsState(appPreferences.getValue(appPreferences.preferredAudioLanguage))
+    val preferredSubtitleLangPref by
+        appPreferences
+            .observe(appPreferences.preferredSubtitleLanguage)
+            .collectAsState(appPreferences.getValue(appPreferences.preferredSubtitleLanguage))
+    val playerTrickplayEnabled by
+        appPreferences
+            .observe(appPreferences.playerTrickplay)
+            .collectAsState(appPreferences.getValue(appPreferences.playerTrickplay))
+    val playerGesturesVb by
+        appPreferences
+            .observe(appPreferences.playerGesturesVB)
+            .collectAsState(appPreferences.getValue(appPreferences.playerGesturesVB))
+    val playerGesturesSeek by
+        appPreferences
+            .observe(appPreferences.playerGesturesSeek)
+            .collectAsState(appPreferences.getValue(appPreferences.playerGesturesSeek))
+    val playerGesturesQuickSpeed by
+        appPreferences
+            .observe(appPreferences.playerGesturesQuickSpeed)
+            .collectAsState(appPreferences.getValue(appPreferences.playerGesturesQuickSpeed))
+    val mediaSegmentsSkipButtonDurationSec by
+        appPreferences
+            .observe(appPreferences.playerMediaSegmentsSkipButtonDuration)
+            .collectAsState(
+                appPreferences.getValue(appPreferences.playerMediaSegmentsSkipButtonDuration),
+            )
+    val playerDefaultQualityPref by
+        appPreferences
+            .observe(appPreferences.playerDefaultQuality)
+            .collectAsState(appPreferences.getValue(appPreferences.playerDefaultQuality))
+    val playerRememberQuality by
+        appPreferences
+            .observe(appPreferences.playerRememberQuality)
+            .collectAsState(appPreferences.getValue(appPreferences.playerRememberQuality))
+    val castMaxBitrateKbps by
+        appPreferences
+            .observe(appPreferences.castMaxBitrateKbps)
+            .collectAsState(appPreferences.getValue(appPreferences.castMaxBitrateKbps))
+    val segColorIntro by
+        appPreferences
+            .observe(appPreferences.prefSegmentColorIntro)
+            .collectAsState(appPreferences.getValue(appPreferences.prefSegmentColorIntro))
+    val segColorOutro by
+        appPreferences
+            .observe(appPreferences.prefSegmentColorOutro)
+            .collectAsState(appPreferences.getValue(appPreferences.prefSegmentColorOutro))
+    val segColorRecap by
+        appPreferences
+            .observe(appPreferences.prefSegmentColorRecap)
+            .collectAsState(appPreferences.getValue(appPreferences.prefSegmentColorRecap))
+    val segColorPreview by
+        appPreferences
+            .observe(appPreferences.prefSegmentColorPreview)
+            .collectAsState(appPreferences.getValue(appPreferences.prefSegmentColorPreview))
+    val segColorCommercial by
+        appPreferences
+            .observe(appPreferences.prefSegmentColorCommercial)
+            .collectAsState(appPreferences.getValue(appPreferences.prefSegmentColorCommercial))
+
+    val segmentColorsMap =
+        remember(
+            segColorIntro,
+            segColorOutro,
+            segColorRecap,
+            segColorPreview,
+            segColorCommercial,
+        ) {
+            mapOf(
+                FindroidSegmentType.INTRO to Color(segColorIntro),
+                FindroidSegmentType.OUTRO to Color(segColorOutro),
+                FindroidSegmentType.RECAP to Color(segColorRecap),
+                FindroidSegmentType.PREVIEW to Color(segColorPreview),
+                FindroidSegmentType.COMMERCIAL to Color(segColorCommercial),
+            )
+        }
+
+    LaunchedEffect(preferredAudioLangPref, preferredSubtitleLangPref) {
+        playerController.setPreferredLanguages(preferredAudioLangPref, preferredSubtitleLangPref)
+    }
 
     val defaultAspectRatioMode =
         when (PlayerResizeMode.fromValue(playerDefaultResizeModePref)) {
@@ -365,6 +451,11 @@ private fun ApplicationScope.DesktopRoot() {
         }
 
     var activePlayerItem by remember { mutableStateOf<FindroidItem?>(null) }
+    var activeQualityKey by remember {
+        mutableStateOf(
+            if (playerRememberQuality) playerDefaultQualityPref else "original",
+        )
+    }
     var pendingSwitchUnlockUser by remember { mutableStateOf<User?>(null) }
     var profilePickerBackStack by remember { mutableStateOf<List<DesktopRoute>>(emptyList()) }
 
@@ -430,73 +521,39 @@ private fun ApplicationScope.DesktopRoot() {
         }
     }
 
-    fun playItemLocally(item: FindroidItem, replaceCurrentPlayer: Boolean = false) {
+    fun playItemLocally(
+        item: FindroidItem,
+        replaceCurrentPlayer: Boolean = false,
+        qualityKeyOverride: String? = null,
+        startPositionOverrideMs: Long? = null,
+    ) {
         scope.launch {
+            val chosenKey =
+                qualityKeyOverride
+                    ?: if (playerRememberQuality) playerDefaultQualityPref else "original"
+            val quality = DesktopVideoQualityOption.fromKey(chosenKey)
+            val startPosMs = startPositionOverrideMs ?: (item.playbackPositionTicks / 10_000L)
             Logger.d(
                 MAIN_LOG_TAG,
-                "Preparing local playback for item=${item.id} ('${item.name}', replace=$replaceCurrentPlayer)",
+                "Preparing local playback for item=${item.id} ('${item.name}', quality=${quality.key}, replace=$replaceCurrentPlayer)",
             )
-            val sources = runCatching {
-                repository.getMediaSources(item.id, includePath = true)
-            }
-                .onFailure {
-                    Logger.e(MAIN_LOG_TAG, "Failed to load media sources for item=${item.id}", it)
-                }
-                .getOrDefault(emptyList())
-            val source =
-                sources.firstOrNull()
-                    ?: run {
-                        Logger.w(MAIN_LOG_TAG, "No media sources returned for item=${item.id}")
-                        return@launch
-                    }
-            val streamUrl =
-                source.path.takeIf { it.isNotBlank() && source.type.name == "LOCAL" }
-                    ?: runCatching { repository.getStreamUrl(item.id, source.id) }
-                        .onFailure {
-                            Logger.e(
-                                MAIN_LOG_TAG,
-                                "Failed to resolve stream URL for item=${item.id}, source=${source.id}",
-                                it,
-                            )
-                        }
-                        .getOrNull()
-                    ?: run {
-                        Logger.w(
-                            MAIN_LOG_TAG,
-                            "Resolved stream URL was null for item=${item.id}, source=${source.id}",
-                        )
-                        return@launch
-                    }
-            val segments = runCatching {
-                repository.getSegments(item.id)
-            }
-                .onFailure {
-                    Logger.w(MAIN_LOG_TAG, "Failed to load segments for item=${item.id}", it)
-                }
-                .getOrDefault(emptyList())
-                .map {
-                    PlayerSegmentInfo(it.type, it.startTicks / 10_000L, it.endTicks / 10_000L)
-                }
-            val chapters =
-                item.chapters.orEmpty().mapIndexed { idx, ch ->
-                    val name = ch.name?.takeIf { it.isNotBlank() }
-                    PlayerChapterInfo(
-                        title = name ?: getString(Res.string.chapter_fallback, idx + 1),
-                        startPositionMs = ch.startPosition / 10_000L,
-                    )
-                }
+            val chapterFallbackLabel = getString(Res.string.chapter_fallback, 1)
+            val chapterPrefix = chapterFallbackLabel.substringBefore("1").trim()
             val req =
-                MediaPlaybackRequest(
-                    itemId = item.id,
-                    mediaSourceId = source.id,
-                    streamUrl = streamUrl,
-                    title = item.name,
+                resolvePlaybackRequest(
+                    repository = repository,
+                    item = item,
+                    quality = quality,
+                    maxBitrateKbps = castMaxBitrateKbps,
+                    preferredAudioLang = preferredAudioLangPref,
+                    preferredSubtitleLang = preferredSubtitleLangPref,
+                    startPositionMs = startPosMs,
                     backdropUrl = item.backdropUrl(),
-                    startPositionMs = item.playbackPositionTicks / 10_000L,
-                    chapters = chapters,
-                    segments = segments,
-                    isLocalFile = source.type.name == "LOCAL",
-                )
+                    chapterFallbackFormatter = { idx ->
+                        if (chapterPrefix.isNotEmpty()) "$chapterPrefix $idx" else "$idx"
+                    },
+                ) ?: return@launch
+            activeQualityKey = quality.key
             activePlayerItem = item
             playerController.setPipActive(false)
             if (replaceCurrentPlayer && appState.currentRoute is DesktopRoute.Player) {
@@ -918,6 +975,27 @@ private fun ApplicationScope.DesktopRoot() {
                         resolvedItem is FindroidEpisode ||
                             previousEpisode != null ||
                             nextEpisode != null
+                    val trickplayInfo =
+                        remember(resolvedItem) {
+                            (resolvedItem as? FindroidSources)?.trickplayInfo?.values?.firstOrNull()
+                        }
+                    val trickplayCache =
+                        remember(resolvedItem?.id, trickplayInfo) {
+                            val itemId = resolvedItem?.id
+                            if (itemId != null && trickplayInfo != null) {
+                                DesktopTrickplayCache(repository, itemId, trickplayInfo)
+                            } else {
+                                null
+                            }
+                        }
+                    val availableQualityKeys =
+                        remember(playerState.stats.height, castMaxBitrateKbps) {
+                            DesktopVideoQualityOption.availableOptions(
+                                    sourceHeight = playerState.stats.height,
+                                    maxBitrateKbps = castMaxBitrateKbps,
+                                )
+                                .map { it.key }
+                        }
                     DesktopInWindowPlayerScreen(
                         request = playerRoute.request,
                         controller = playerController,
@@ -1029,6 +1107,36 @@ private fun ApplicationScope.DesktopRoot() {
                         },
                         hasPreviousItem = previousEpisode != null,
                         hasNextItem = nextEpisode != null,
+                        selectedQualityKey = activeQualityKey,
+                        availableQualityKeys = availableQualityKeys,
+                        onSelectQuality = { key ->
+                            if (playerRememberQuality) {
+                                appPreferences.setValue(appPreferences.playerDefaultQuality, key)
+                            }
+                            activeQualityKey = key
+                            val itemToReload = resolvedItem ?: activePlayerItem
+                            if (itemToReload != null) {
+                                val currentPos = playerController.state.value.positionMs
+                                playItemLocally(
+                                    item = itemToReload,
+                                    replaceCurrentPlayer = true,
+                                    qualityKeyOverride = key,
+                                    startPositionOverrideMs = currentPos,
+                                )
+                            }
+                        },
+                        trickplayInfo = trickplayInfo,
+                        onLoadTrickplayFrame =
+                            trickplayCache?.let { cache ->
+                                { posMs -> cache.getThumbnail(posMs) }
+                            },
+                        trickplayEnabled = playerTrickplayEnabled,
+                        segmentColors = segmentColorsMap,
+                        skipButtonDurationSeconds = mediaSegmentsSkipButtonDurationSec,
+                        gestureVbEnabled = playerGesturesVb,
+                        gestureSeekEnabled = playerGesturesSeek,
+                        gestureQuickSpeedEnabled = playerGesturesQuickSpeed,
+                        nextEpisode = nextEpisode,
                         onPreviousItem =
                             if (isSeriesEpisode) {
                                 {

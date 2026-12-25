@@ -106,6 +106,7 @@ fun DesktopVideoSeekBar(
     durationMs: Long = 0L,
     chapters: List<PlayerChapterInfo> = emptyList(),
     segments: List<PlayerSegmentInfo> = emptyList(),
+    segmentColors: Map<FindroidSegmentType, Color> = emptyMap(),
     isScrubbing: Boolean = false,
     onScrubbingChanged: (isScrubbing: Boolean, scrubPositionMs: Long, touchX: Float) -> Unit =
         { _, _, _ ->
@@ -311,7 +312,10 @@ fun DesktopVideoSeekBar(
                             ((seg.endMs.toFloat() / totalMs) * barWidth).coerceIn(pLeft, pRight)
                         if (sR > sL) {
                             drawRect(
-                                color = segmentTintColor(seg.type).copy(alpha = 0.45f),
+                                color =
+                                    (segmentColors[seg.type] ?: segmentTintColor(seg.type)).copy(
+                                        alpha = 0.50f,
+                                    ),
                                 topLeft = Offset(sL, trackTop),
                                 size = Size(sR - sL, tHeight),
                             )

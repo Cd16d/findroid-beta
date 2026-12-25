@@ -1,0 +1,442 @@
+package dev.jdtech.jellyfin.desktop.player
+
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
+import dev.jdtech.jellyfin.models.FindroidSourceType
+import dev.jdtech.jellyfin.models.FindroidTrickplayInfo
+import dev.jdtech.jellyfin.models.JvmDeviceProfile
+import dev.jdtech.jellyfin.platform.LogSanitizer
+import dev.jdtech.jellyfin.platform.Logger
+import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
+import dev.jdtech.jellyfin.player.core.controller.PlayerChapterInfo
+import dev.jdtech.jellyfin.player.core.controller.PlayerSegmentInfo
+import dev.jdtech.jellyfin.repository.JellyfinRepository
+import java.io.ByteArrayOutputStream
+import java.util.Locale
+import javax.imageio.ImageIO
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.jellyfin.sdk.model.api.DeviceProfile
+import org.jellyfin.sdk.model.api.DlnaProfileType
+import org.jellyfin.sdk.model.api.EncodingContext
+import org.jellyfin.sdk.model.api.MediaStreamProtocol
+import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
+import org.jellyfin.sdk.model.api.SubtitleProfile
+import org.jellyfin.sdk.model.api.TranscodeSeekInfo
+import org.jellyfin.sdk.model.api.TranscodingProfile
+import org.jetbrains.skia.Image as SkiaImage
+
+private const val PLAYBACK_HELPER_TAG = "DesktopPlaybackHelper"
+private const val TICKS_PER_MS = 10_000L
+
+/** Video quality tier selectable from the Desktop player Settings popup. */
+data class DesktopVideoQualityOption(
+    val key: String,
+    val maxBitrateBps: Int?,
+    val maxWidth: Int?,
+    val maxHeight: Int?,
+) {
+    val isTranscode: Boolean
+        get() = maxBitrateBps != null
+
+    companion object {
+        val ORIGINAL = DesktopVideoQualityOption("original", null, null, null)
+        val AUTO = DesktopVideoQualityOption("auto", null, null, null)
+        val Q_1080P = DesktopVideoQualityOption("1080p", 10_000_000, 1920, 1080)
+        val Q_720P = DesktopVideoQualityOption("720p", 5_000_000, 1280, 720)
+        val Q_480P = DesktopVideoQualityOption("480p", 2_000_000, 854, 480)
+        val Q_360P = DesktopVideoQualityOption("360p", 1_000_000, 640, 360)
+
+        val ALL_OPTIONS: List<DesktopVideoQualityOption> =
+            listOf(ORIGINAL, AUTO, Q_1080P, Q_720P, Q_480P, Q_360P)
+
+        fun fromKey(key: String?): DesktopVideoQualityOption =
+            ALL_OPTIONS.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: ORIGINAL
+
+        fun availableOptions(
+            sourceHeight: Int?,
+            maxBitrateKbps: Int,
+        ): List<DesktopVideoQualityOption> {
+            val bitrateCapBps = maxBitrateKbps.takeIf { it > 0 }?.let { it * 1000 } ?: Int.MAX_VALUE
+            val maxHeight = sourceHeight?.takeIf { it > 0 }
+            val fixed = ALL_OPTIONS.filter { opt ->
+                if (!opt.isTranscode) return@filter false
+                val withinHeight = maxHeight == null || (opt.maxHeight ?: 0) <= maxHeight
+                val withinBitrate = (opt.maxBitrateBps ?: 0) <= bitrateCapBps
+                withinHeight && withinBitrate
+            }
+            return listOf(ORIGINAL, AUTO) + fixed
+        }
+    }
+}
+
+private val LANGUAGE_ALIASES: Map<String, Set<String>> =
+    mapOf(
+        "en" to setOf("en", "eng", "english"),
+        "it" to setOf("it", "ita", "italian", "italiano"),
+        "es" to setOf("es", "spa", "spanish", "espanol"),
+        "fr" to setOf("fr", "fra", "fre", "french", "francais"),
+        "de" to setOf("de", "deu", "ger", "german", "deutsch"),
+        "pt" to setOf("pt", "por", "portuguese"),
+        "ja" to setOf("ja", "jpn", "japanese"),
+        "ko" to setOf("ko", "kor", "korean"),
+        "zh" to setOf("zh", "zho", "chi", "chinese"),
+    )
+
+/**
+ * Selects a Jellyfin stream index matching [preferredLanguage] (handling ISO 639-1 / 639-2
+ * aliases). For audio tracks, falls back to the stream flagged as default when no language matches.
+ */
+fun selectPreferredStreamIndex(
+    streams: List<FindroidMediaStream>,
+    type: FindroidMediaStreamType,
+    preferredLanguage: String?,
+): Int? {
+    val candidates = streams.filter { it.type == type }
+    if (candidates.isEmpty()) return null
+
+    val normalizedPref =
+        preferredLanguage?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+    if (normalizedPref != null) {
+        val aliasGroup =
+            LANGUAGE_ALIASES.values.firstOrNull { normalizedPref in it } ?: setOf(normalizedPref)
+        val match = candidates.firstOrNull { stream ->
+            val lang = stream.language.trim().lowercase(Locale.ROOT)
+            lang in aliasGroup || lang.startsWith(normalizedPref)
+        }
+        if (match?.index != null) return match.index
+    }
+
+    return if (type == FindroidMediaStreamType.AUDIO) {
+        candidates.firstOrNull { it.isDefault == true }?.index
+    } else {
+        null
+    }
+}
+
+/** Builds a Jellyfin HLS transcoding [JvmDeviceProfile] capped at [maxBitrateBps]. */
+fun buildTranscodingDeviceProfile(
+    maxBitrateBps: Int,
+    maxWidth: Int? = null,
+    maxHeight: Int? = null,
+): JvmDeviceProfile {
+    val profile =
+        DeviceProfile(
+            name = "Findroid Desktop",
+            maxStreamingBitrate = maxBitrateBps,
+            maxStaticBitrate = maxBitrateBps,
+            directPlayProfiles = emptyList(),
+            containerProfiles = emptyList(),
+            codecProfiles = emptyList(),
+            transcodingProfiles =
+                listOf(
+                    TranscodingProfile(
+                        container = "ts",
+                        type = DlnaProfileType.VIDEO,
+                        videoCodec = "h264",
+                        audioCodec = "aac,mp3,opus",
+                        protocol = MediaStreamProtocol.HLS,
+                        context = EncodingContext.STREAMING,
+                        estimateContentLength = false,
+                        enableMpegtsM2TsMode = false,
+                        transcodeSeekInfo = TranscodeSeekInfo.AUTO,
+                        copyTimestamps = false,
+                        breakOnNonKeyFrames = false,
+                        maxAudioChannels = "6",
+                        minSegments = 1,
+                        conditions = emptyList(),
+                    ),
+                ),
+            subtitleProfiles =
+                listOf(
+                    SubtitleProfile("srt", SubtitleDeliveryMethod.EXTERNAL),
+                    SubtitleProfile("ass", SubtitleDeliveryMethod.EXTERNAL),
+                    SubtitleProfile("vtt", SubtitleDeliveryMethod.EXTERNAL),
+                ),
+        )
+    return JvmDeviceProfile(profile)
+}
+
+/**
+ * Resolves a [MediaPlaybackRequest] for [item] honoring preferred audio/subtitle languages and
+ * either Direct Play (`ORIGINAL` / `AUTO`) or HLS transcoding (`1080p` / `720p` / `480p` / `360p`).
+ */
+suspend fun resolvePlaybackRequest(
+    repository: JellyfinRepository,
+    item: FindroidItem,
+    quality: DesktopVideoQualityOption,
+    maxBitrateKbps: Int,
+    preferredAudioLang: String?,
+    preferredSubtitleLang: String?,
+    startPositionMs: Long,
+    backdropUrl: String?,
+    chapterFallbackFormatter: (Int) -> String,
+): MediaPlaybackRequest? {
+    val isTranscodeRequest = quality.isTranscode && quality.maxBitrateBps != null
+    val effectiveMaxBitrateBps =
+        if (isTranscodeRequest) {
+            val userCap = maxBitrateKbps.takeIf { it > 0 }?.let { it * 1000 }
+            if (userCap != null) minOf(quality.maxBitrateBps, userCap) else quality.maxBitrateBps
+        } else {
+            null
+        }
+
+    // First fetch default sources so we can inspect media streams for preferred language indexes.
+    val initialSources = runCatching {
+        repository.getMediaSources(item.id, includePath = true)
+    }
+        .onFailure {
+            Logger.e(PLAYBACK_HELPER_TAG, "Failed to load media sources for item=${item.id}", it)
+        }
+        .getOrDefault(emptyList())
+    val baseSource =
+        initialSources.firstOrNull()
+            ?: run {
+                Logger.w(PLAYBACK_HELPER_TAG, "No media sources returned for item=${item.id}")
+                return null
+            }
+
+    val isLocalFile = !isTranscodeRequest && baseSource.type == FindroidSourceType.LOCAL
+    val preferredAudioIdx =
+        selectPreferredStreamIndex(
+            baseSource.mediaStreams,
+            FindroidMediaStreamType.AUDIO,
+            preferredAudioLang,
+        )
+    val preferredSubIdx =
+        selectPreferredStreamIndex(
+            baseSource.mediaStreams,
+            FindroidMediaStreamType.SUBTITLE,
+            preferredSubtitleLang,
+        )
+
+    val resolvedSource =
+        if (isTranscodeRequest && effectiveMaxBitrateBps != null) {
+            runCatching {
+                    repository.getMediaSources(
+                        itemId = item.id,
+                        includePath = true,
+                        maxStreamingBitrate = effectiveMaxBitrateBps,
+                        audioStreamIndex = preferredAudioIdx,
+                        subtitleStreamIndex = preferredSubIdx,
+                        mediaSourceId = baseSource.id,
+                        deviceProfile =
+                            buildTranscodingDeviceProfile(
+                                maxBitrateBps = effectiveMaxBitrateBps,
+                                maxWidth = quality.maxWidth,
+                                maxHeight = quality.maxHeight,
+                            ),
+                        enableDirectPlay = false,
+                    )
+                }
+                .onFailure {
+                    Logger.w(
+                        PLAYBACK_HELPER_TAG,
+                        "Failed to request transcode source (quality=${quality.key}) for item=${item.id}",
+                        it,
+                    )
+                }
+                .getOrDefault(emptyList())
+                .firstOrNull() ?: baseSource
+        } else {
+            baseSource
+        }
+
+    val playMethod =
+        if (isTranscodeRequest && !resolvedSource.transcodingUrl.isNullOrBlank()) {
+            FindroidPlayMethod.TRANSCODE
+        } else {
+            FindroidPlayMethod.DIRECT_PLAY
+        }
+
+    val streamUrl =
+        when {
+            playMethod == FindroidPlayMethod.TRANSCODE && resolvedSource.path.isNotBlank() ->
+                resolvedSource.path
+            isLocalFile && resolvedSource.path.isNotBlank() -> resolvedSource.path
+            else ->
+                runCatching { repository.getStreamUrl(item.id, resolvedSource.id) }
+                    .onFailure {
+                        Logger.e(
+                            PLAYBACK_HELPER_TAG,
+                            "Failed to resolve stream URL for item=${item.id}, source=${resolvedSource.id}",
+                            it,
+                        )
+                    }
+                    .getOrNull()
+        } ?: return null
+
+    val segments = runCatching {
+        repository.getSegments(item.id)
+    }
+        .onFailure {
+            Logger.w(PLAYBACK_HELPER_TAG, "Failed to load segments for item=${item.id}", it)
+        }
+        .getOrDefault(emptyList())
+        .map {
+            PlayerSegmentInfo(it.type, it.startTicks / TICKS_PER_MS, it.endTicks / TICKS_PER_MS)
+        }
+
+    val chapters =
+        item.chapters.orEmpty().mapIndexed { idx, ch ->
+            val name = ch.name?.takeIf { it.isNotBlank() }
+            PlayerChapterInfo(
+                title = name ?: chapterFallbackFormatter(idx + 1),
+                startPositionMs = ch.startPosition / TICKS_PER_MS,
+            )
+        }
+
+    Logger.i(
+        PLAYBACK_HELPER_TAG,
+        "Resolved playback request item=${item.id}, quality=${quality.key}, method=$playMethod, local=$isLocalFile, audioIdx=$preferredAudioIdx, subIdx=$preferredSubIdx, url=${LogSanitizer.sanitizeUrl(streamUrl)}",
+    )
+
+    return MediaPlaybackRequest(
+        itemId = item.id,
+        mediaSourceId = resolvedSource.id,
+        playSessionId = resolvedSource.playSessionId,
+        streamUrl = streamUrl,
+        title = item.name,
+        backdropUrl = backdropUrl,
+        startPositionMs = startPositionMs.coerceAtLeast(0L),
+        playMethod = playMethod,
+        initialAudioStreamIndex = preferredAudioIdx,
+        initialSubtitleStreamIndex = preferredSubIdx,
+        chapters = chapters,
+        segments = segments,
+        isLocalFile = isLocalFile,
+    )
+}
+
+/** Coordinates identifying a single trickplay thumbnail inside a tiled sprite sheet. */
+data class TrickplayFrameCoord(
+    val sheetIndex: Int,
+    val col: Int,
+    val row: Int,
+    val srcX: Int,
+    val srcY: Int,
+    val width: Int,
+    val height: Int,
+)
+
+/** Computes the tile sheet index and crop rectangle for [positionMs] given Jellyfin [info]. */
+fun computeTrickplayCoord(
+    info: FindroidTrickplayInfo,
+    positionMs: Long,
+): TrickplayFrameCoord? {
+    if (
+        info.interval <= 0 ||
+            info.tileWidth <= 0 ||
+            info.tileHeight <= 0 ||
+            info.thumbnailCount <= 0 ||
+            info.width <= 0 ||
+            info.height <= 0
+    ) {
+        return null
+    }
+    val safePosMs = positionMs.coerceAtLeast(0L)
+    val thumbIndex =
+        (safePosMs / info.interval.toLong()).toInt().coerceIn(0, info.thumbnailCount - 1)
+    val perSheet = info.tileWidth * info.tileHeight
+    val sheetIndex = thumbIndex / perSheet
+    val indexInSheet = thumbIndex % perSheet
+    val col = indexInSheet % info.tileWidth
+    val row = indexInSheet / info.tileWidth
+    return TrickplayFrameCoord(
+        sheetIndex = sheetIndex,
+        col = col,
+        row = row,
+        srcX = col * info.width,
+        srcY = row * info.height,
+        width = info.width,
+        height = info.height,
+    )
+}
+
+/**
+ * Lightweight LRU cache decoding Jellyfin trickplay tile sheets into Compose [ImageBitmap] tiles.
+ */
+class DesktopTrickplayCache(
+    private val repository: JellyfinRepository,
+    private val itemId: Uuid,
+    private val info: FindroidTrickplayInfo,
+    private val maxCachedSheets: Int = 8,
+) {
+    private val mutex = Mutex()
+    private val sheetCache =
+        object : LinkedHashMap<Int, java.awt.image.BufferedImage>(maxCachedSheets, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<Int, java.awt.image.BufferedImage>?,
+            ): Boolean = size > maxCachedSheets
+        }
+    private val failedSheets = mutableSetOf<Int>()
+
+    suspend fun getThumbnail(positionMs: Long): ImageBitmap? {
+        val coord = computeTrickplayCoord(info, positionMs) ?: return null
+        val sheet =
+            mutex.withLock {
+                sheetCache[coord.sheetIndex]?.let {
+                    return@withLock it
+                }
+                if (coord.sheetIndex in failedSheets) return@withLock null
+                null
+            } ?: fetchSheet(coord.sheetIndex) ?: return null
+
+        return withContext(Dispatchers.Default) {
+            runCatching {
+                val cropW = coord.width.coerceAtMost(sheet.width - coord.srcX)
+                val cropH = coord.height.coerceAtMost(sheet.height - coord.srcY)
+                if (cropW <= 0 || cropH <= 0) return@runCatching null
+                val tile = sheet.getSubimage(coord.srcX, coord.srcY, cropW, cropH)
+                val bytes =
+                    ByteArrayOutputStream().use { out ->
+                        ImageIO.write(tile, "jpg", out)
+                        out.toByteArray()
+                    }
+                SkiaImage.makeFromEncoded(bytes).use { it.toComposeImageBitmap() }
+            }
+                .onFailure {
+                    Logger.d(
+                        PLAYBACK_HELPER_TAG,
+                        "Failed to crop trickplay tile sheet=${coord.sheetIndex}: ${it.message}",
+                    )
+                }
+                .getOrNull()
+        }
+    }
+
+    private suspend fun fetchSheet(sheetIndex: Int): java.awt.image.BufferedImage? =
+        withContext(Dispatchers.IO) {
+            val bytes = runCatching {
+                repository.getTrickplayData(itemId, info.width, sheetIndex)
+            }
+                .onFailure {
+                    Logger.d(
+                        PLAYBACK_HELPER_TAG,
+                        "Trickplay fetch failed item=$itemId sheet=$sheetIndex: ${it.message}",
+                    )
+                }
+                .getOrNull()
+            val decoded =
+                bytes
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { raw ->
+                        runCatching { ImageIO.read(raw.inputStream()) }.getOrNull()
+                    }
+            mutex.withLock {
+                if (decoded != null) {
+                    sheetCache[sheetIndex] = decoded
+                } else {
+                    failedSheets.add(sheetIndex)
+                }
+            }
+            decoded
+        }
+}

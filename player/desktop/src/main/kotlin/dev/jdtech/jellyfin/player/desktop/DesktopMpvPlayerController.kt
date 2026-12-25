@@ -90,6 +90,9 @@ class DesktopMpvPlayerController(
     internal var desiredHwdec: String = DEFAULT_HWDEC
         private set
 
+    @Volatile private var preferredAudioLang: String? = null
+    @Volatile private var preferredSubtitleLang: String? = null
+
     @Volatile private var mpvLib: MpvNativeLibrary? = null
     @Volatile private var mpvHandle: Pointer? = null
     @Volatile private var renderCtx: Pointer? = null
@@ -132,6 +135,20 @@ class DesktopMpvPlayerController(
         desiredHwdec = sanitized
         Logger.i(TAG, "Setting mpv hwdec mode to '$sanitized'")
         withMpv { lib, handle -> setStringProperty(lib, handle, "hwdec", sanitized) }
+    }
+
+    /** Updates `libmpv` preferred audio/subtitle languages (`alang` / `slang`). */
+    fun setPreferredLanguages(audioLang: String?, subtitleLang: String?) {
+        preferredAudioLang = audioLang?.trim()?.takeIf { it.isNotEmpty() }
+        preferredSubtitleLang = subtitleLang?.trim()?.takeIf { it.isNotEmpty() }
+        Logger.d(
+            TAG,
+            "Updated preferred languages (alang=${preferredAudioLang ?: "default"}, slang=${preferredSubtitleLang ?: "default"})",
+        )
+        withMpv { lib, handle ->
+            setStringProperty(lib, handle, "alang", preferredAudioLang.orEmpty())
+            setStringProperty(lib, handle, "slang", preferredSubtitleLang.orEmpty())
+        }
     }
 
     private fun ensureInitialized(): Boolean =
@@ -179,6 +196,12 @@ class DesktopMpvPlayerController(
                     TAG,
                     "mpv_set_option_string(hwdec=$desiredHwdec) failed: ${lib.mpv_error_string(hwdecRc) ?: hwdecRc}",
                 )
+            }
+            preferredAudioLang?.let { lang ->
+                lib.mpv_set_option_string(handle, "alang", lang)
+            }
+            preferredSubtitleLang?.let { lang ->
+                lib.mpv_set_option_string(handle, "slang", lang)
             }
             val configOpts = resolveMpvConfigOptions(mpvConfigDir)
             if (configOpts.isNotEmpty()) {

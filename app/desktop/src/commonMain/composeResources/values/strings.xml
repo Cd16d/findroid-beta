@@ -597,4 +597,15 @@
     <string name="server_network_move_down">Move down</string>
     <string name="server_network_save">Save</string>
     <string name="server_network_clear">Clear</string>
+
+    <!-- Phase 3: Player Parity -->
+    <string name="player_quality_1080p">1080p (10 Mbps)</string>
+    <string name="player_quality_720p">720p (5 Mbps)</string>
+    <string name="player_quality_480p">480p (2 Mbps)</string>
+    <string name="player_quality_360p">360p (1 Mbps)</string>
+    <string name="player_quality_transcode">Transcode</string>
+    <string name="player_up_next_label">Up next</string>
+    <string name="player_up_next_in">Playing in %1$ds</string>
+    <string name="player_up_next_play_now">Play now</string>
+    <string name="player_quick_speed_badge">2.0×</string>
 </resources>
