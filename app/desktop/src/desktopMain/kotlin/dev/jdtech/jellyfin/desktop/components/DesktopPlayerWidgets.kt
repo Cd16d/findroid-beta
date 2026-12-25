@@ -17,12 +17,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -233,23 +235,26 @@ fun DesktopVideoSeekBar(
         val tHeight = animatedTrackHeight.toPx()
         val trackTop = centerY - tHeight / 2f
         val trackBottom = centerY + tHeight / 2f
-        val cornerPx = tHeight / 2f
-        val gapPx = 3.dp.toPx()
+        val fullCorner = CornerRadius(tHeight / 2f, tHeight / 2f)
+        val innerCorner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        val gapPx = 2.dp.toPx()
         val thumbGapPx = animatedThumbGap.toPx()
         val thumbW = animatedThumbWidth.toPx()
         val thumbH = animatedThumbHeight.toPx()
-        val thumbX = (displayProgress * barWidth).coerceIn(0f, barWidth)
+        val thumbX = (displayProgress * barWidth).coerceIn(thumbW / 2f, barWidth - thumbW / 2f)
         val totalMs = safeDuration.coerceAtLeast(1L)
 
-        // Draw each chapter slice with rounded corners and clipped played/buffered/segment layers
+        // Draw each chapter slice with Android VideoPlayerSeekBar radii (5.dp outer, 2.dp inner)
+        // and bilateral transparent cutout gaps around the vertical scrubber thumb.
         for ((idx, slice) in chapterSlices.withIndex()) {
+            val isFirstSlice = idx == 0
+            val isLastSlice = idx == chapterSlices.lastIndex
             val rawStartX = (slice.startMs.toFloat() / totalMs) * barWidth
             val rawEndX = (slice.endMs.toFloat() / totalMs) * barWidth
-            val left = if (idx == 0) 0f else rawStartX + gapPx / 2f
-            val right = if (idx == chapterSlices.lastIndex) barWidth else rawEndX - gapPx / 2f
+            val left = if (isFirstSlice) 0f else rawStartX + gapPx / 2f
+            val right = if (isLastSlice) barWidth else rawEndX - gapPx / 2f
             if (right <= left + 1f) continue
 
-            // Carve gap around scrubber thumb so thumb floats cleanly
             val segParts = mutableListOf<Pair<Float, Float>>()
             if (thumbGapPx > 0f && !isBuffering) {
                 val holeL = thumbX - thumbW / 2f - thumbGapPx
@@ -262,14 +267,19 @@ fun DesktopVideoSeekBar(
 
             for ((pLeft, pRight) in segParts) {
                 if (pRight <= pLeft + 0.5f) continue
-                val r = minOf(cornerPx, (pRight - pLeft) / 2f)
+                val leftRadius = if (isFirstSlice && pLeft <= 0.5f) fullCorner else innerCorner
+                val rightRadius =
+                    if (isLastSlice && pRight >= barWidth - 0.5f) fullCorner else innerCorner
                 val roundRect =
                     RoundRect(
                         left = pLeft,
                         top = trackTop,
                         right = pRight,
                         bottom = trackBottom,
-                        cornerRadius = CornerRadius(r, r),
+                        topLeftCornerRadius = leftRadius,
+                        bottomLeftCornerRadius = leftRadius,
+                        topRightCornerRadius = rightRadius,
+                        bottomRightCornerRadius = rightRadius,
                     )
                 slicePath.reset()
                 slicePath.addRoundRect(roundRect)
@@ -379,6 +389,7 @@ fun DesktopVolumeSlider(
     onAccentColor: Color = MaterialTheme.colorScheme.onPrimary,
     inactiveTrackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     inactiveIconColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    showExternalMuteButton: Boolean = true,
     onToggleMute: (() -> Unit)? = null,
 ) {
     val safeMax = maxVolume.coerceAtLeast(0.1f)
@@ -427,7 +438,7 @@ fun DesktopVolumeSlider(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (onToggleMute != null) {
+        if (onToggleMute != null && showExternalMuteButton) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription =
@@ -443,54 +454,74 @@ fun DesktopVolumeSlider(
             )
         }
 
-        Slider(
-            state = sliderState,
-            onValueChange = {
-                val clamped = it.coerceIn(0f, safeMax)
-                localVolume = clamped
-                sliderState.value = clamped
-                onValueChange(clamped)
-            },
-            enabled = enabled,
-            interactionSource = interactionSource,
-            modifier = Modifier.weight(1f),
-            colors = colors,
-            track = { state ->
-                val iconSize = DesktopVolumeSliderDefaults.InsetIconDpSize
-                val activeTint = if (enabled) onAccentColor else onAccentColor.copy(alpha = 0.38f)
-                val inactiveTint =
-                    if (enabled) inactiveIconColor else inactiveIconColor.copy(alpha = 0.38f)
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Slider(
+                state = sliderState,
+                onValueChange = {
+                    val clamped = it.coerceIn(0f, safeMax)
+                    localVolume = clamped
+                    sliderState.value = clamped
+                    onValueChange(clamped)
+                },
+                enabled = enabled,
+                interactionSource = interactionSource,
+                modifier = Modifier.fillMaxWidth(),
+                colors = colors,
+                track = { state ->
+                    val iconSize = DesktopVolumeSliderDefaults.InsetIconDpSize
+                    val activeTint =
+                        if (enabled) onAccentColor else onAccentColor.copy(alpha = 0.38f)
+                    val inactiveTint =
+                        if (enabled) inactiveIconColor else inactiveIconColor.copy(alpha = 0.38f)
 
-                SliderDefaults.Track(
-                    sliderState = state,
-                    enabled = enabled,
-                    colors = colors,
-                    thumbTrackGapSize = DesktopVolumeSliderDefaults.ThumbTrackGapSize,
-                    drawStopIndicator = null,
+                    SliderDefaults.Track(
+                        sliderState = state,
+                        enabled = enabled,
+                        colors = colors,
+                        thumbTrackGapSize = DesktopVolumeSliderDefaults.ThumbTrackGapSize,
+                        drawStopIndicator = null,
+                        modifier =
+                            Modifier.height(DesktopVolumeSliderDefaults.TrackHeight)
+                                .drawWithContent {
+                                    drawContent()
+                                    val yOffset = size.height / 2f - iconSize.toSize().height / 2f
+                                    val fraction = (state.value / safeMax).coerceIn(0f, 1f)
+                                    val gapPx = DesktopVolumeSliderDefaults.ThumbTrackGapSize.toPx()
+                                    val activeEnd = size.width * fraction - gapPx
+                                    val inactiveStart = activeEnd + gapPx * 2f
+                                    val inactiveWidth = size.width - inactiveStart
+                                    drawInsetVolumeIcon(
+                                        icon = volumeIcon,
+                                        iconSize = iconSize,
+                                        iconPadding = DesktopVolumeSliderDefaults.IconPadding,
+                                        yOffset = yOffset,
+                                        activeTrackWidth = activeEnd,
+                                        inactiveTrackStart = inactiveStart,
+                                        inactiveTrackWidth = inactiveWidth,
+                                        activeIconColor = activeTint,
+                                        inactiveIconColor = inactiveTint,
+                                    )
+                                },
+                    )
+                },
+            )
+
+            // Allow clicking the inset icon region directly to toggle mute when borderless.
+            if (onToggleMute != null && !showExternalMuteButton && effectiveRatio >= 0.22f) {
+                Box(
                     modifier =
-                        Modifier.height(DesktopVolumeSliderDefaults.TrackHeight).drawWithContent {
-                            drawContent()
-                            val yOffset = size.height / 2f - iconSize.toSize().height / 2f
-                            val fraction = (state.value / safeMax).coerceIn(0f, 1f)
-                            val gapPx = DesktopVolumeSliderDefaults.ThumbTrackGapSize.toPx()
-                            val activeEnd = size.width * fraction - gapPx
-                            val inactiveStart = activeEnd + gapPx * 2f
-                            val inactiveWidth = size.width - inactiveStart
-                            drawInsetVolumeIcon(
-                                icon = volumeIcon,
-                                iconSize = iconSize,
-                                iconPadding = DesktopVolumeSliderDefaults.IconPadding,
-                                yOffset = yOffset,
-                                activeTrackWidth = activeEnd,
-                                inactiveTrackStart = inactiveStart,
-                                inactiveTrackWidth = inactiveWidth,
-                                activeIconColor = activeTint,
-                                inactiveIconColor = inactiveTint,
-                            )
-                        },
+                        Modifier.width(42.dp)
+                            .height(DesktopVolumeSliderDefaults.TrackHeight)
+                            .clip(CircleShape)
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onToggleMute,
+                            ),
                 )
-            },
-        )
+            }
+        }
     }
 }
 

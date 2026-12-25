@@ -96,6 +96,7 @@ data class PlayerState(
     val isMuted: Boolean = false,
     val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     val dialogueBoostLevel: Int = 0,
+    val subtitleDelayMs: Long = 0L,
     val isPipActive: Boolean = false,
     val isFullscreen: Boolean = false,
     val currentRequest: MediaPlaybackRequest? = null,
@@ -152,6 +153,10 @@ interface PlayerController {
     fun cycleAspectRatioMode(): AspectRatioMode
 
     fun setDialogueBoostLevel(level: Int)
+
+    fun setSubtitleDelay(delayMs: Long) = Unit
+
+    fun addExternalSubtitle(path: String) = Unit
 
     fun skipActiveSegment()
 

@@ -259,6 +259,7 @@ class DesktopMpvPlayerController(
                 chapters = request.chapters,
                 segments = request.segments,
                 activeSegment = null,
+                subtitleDelayMs = 0L,
                 positionMs = request.startPositionMs,
                 errorMessage = null,
                 stats = it.stats.copy(backendName = "libmpv", playMethod = request.playMethod),
@@ -450,6 +451,21 @@ class DesktopMpvPlayerController(
         val clamped = level.coerceIn(0, 3)
         _state.update { it.copy(dialogueBoostLevel = clamped) }
         withMpv { lib, handle -> applyDialogueBoost(lib, handle, clamped) }
+    }
+
+    override fun setSubtitleDelay(delayMs: Long) {
+        val clamped = delayMs.coerceIn(-10_000L, 10_000L)
+        _state.update { it.copy(subtitleDelayMs = clamped) }
+        withMpv { lib, handle ->
+            setStringProperty(lib, handle, "sub-delay", (clamped / 1000.0).toString())
+        }
+    }
+
+    override fun addExternalSubtitle(path: String) {
+        if (path.isBlank()) return
+        withMpv { lib, handle ->
+            lib.mpv_command_async(handle, 0L, arrayOf<String?>("sub-add", path, "select", null))
+        }
     }
 
     override fun skipActiveSegment() {

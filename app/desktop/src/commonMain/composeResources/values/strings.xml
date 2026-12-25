@@ -234,6 +234,37 @@
     <string name="player_error_title">Playback error</string>
     <string name="player_no_tracks">No tracks available</string>
     <string name="player_no_chapters">No chapters available</string>
+    <string name="player_no_episodes">No episodes available</string>
+    <string name="player_tab_info">Info</string>
+    <string name="player_now_playing">Now Playing</string>
+    <string name="player_episode_short">E%1$d</string>
+    <string name="player_ambient_mode">Ambient mode</string>
+    <string name="player_video_quality">Video quality</string>
+    <string name="player_quality_original">Original</string>
+    <string name="player_quality_direct_play">Direct Play</string>
+    <string name="player_quality_auto">Auto</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_timer_off">Off</string>
+    <string name="player_sleep_timer_minutes">%1$d min</string>
+    <string name="player_sleep_timer_end_of_media">End of playback</string>
+    <string name="player_sleep_timer_end_of_episode">End of episode</string>
+    <string name="player_subtitle_options">Subtitle options</string>
+    <string name="player_subtitle_sync">Subtitle synchronization</string>
+    <string name="player_subtitle_delay_zero">0.0s</string>
+    <string name="player_subtitle_delay_format">%1$+.2fs</string>
+    <string name="player_subtitle_step_minus">-100ms</string>
+    <string name="player_subtitle_step_plus">+100ms</string>
+    <string name="player_subtitle_reset">Reset</string>
+    <string name="player_load_external_subtitle">Load external subtitle</string>
+    <string name="player_load_external_subtitle_summary">Open .srt, .vtt, or .ass file</string>
+    <string name="player_track_default">Default</string>
+    <string name="player_track_forced">Forced</string>
+    <string name="player_track_external">External</string>
+    <string name="player_cast_header">Cast</string>
+    <string name="player_overview_empty">No overview available</string>
+    <string name="player_info_resolution">Resolution</string>
+    <string name="player_info_resolution_value">%1$d×%2$d</string>
+    <string name="player_info_subtitle_delay">Subtitle delay</string>
 
     <!-- Two-Pane Settings Modal (Phone/Tablet parity + Metrolist search) -->
     <string name="settings_search_hint">Search settings…</string>

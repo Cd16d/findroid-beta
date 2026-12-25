@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,6 +30,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
@@ -79,6 +83,7 @@ import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
+import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.platform.PlatformPaths
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
 import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
@@ -100,6 +105,7 @@ import java.awt.Desktop
 import java.awt.Rectangle
 import java.awt.Toolkit
 import java.net.URI
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -108,6 +114,15 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
 fun main() = application {
+    val appViewModelStoreOwner = remember {
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = ViewModelStore()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { appViewModelStoreOwner.viewModelStore.clear() }
+    }
+
     KoinApplication(
         application = {
             modules(
@@ -144,7 +159,9 @@ fun main() = application {
                 .build()
         }
 
-        DesktopRoot()
+        CompositionLocalProvider(LocalViewModelStoreOwner provides appViewModelStoreOwner) {
+            DesktopRoot()
+        }
     }
 }
 
@@ -201,6 +218,10 @@ private fun ApplicationScope.DesktopRoot() {
         appPreferences
             .observe(appPreferences.playerDialogueClarityDefault)
             .collectAsState(appPreferences.getValue(appPreferences.playerDialogueClarityDefault))
+    val playerAmbientMode by
+        appPreferences
+            .observe(appPreferences.playerAmbientMode)
+            .collectAsState(appPreferences.getValue(appPreferences.playerAmbientMode))
     val playerAutoplayNext by
         appPreferences
             .observe(appPreferences.playerAutoplayNext)
@@ -522,6 +543,24 @@ private fun ApplicationScope.DesktopRoot() {
                 // 1. In-window tablet-parity libmpv player (pure Compose UI over Render API)
                 isPlayerRoute -> {
                     val playerRoute = appState.currentRoute as DesktopRoute.Player
+                    var resolvedItem by
+                        remember(playerRoute.request.itemId) {
+                            mutableStateOf(
+                                activePlayerItem?.takeIf { it.id == playerRoute.request.itemId },
+                            )
+                        }
+                    var seasons by
+                        remember(playerRoute.request.itemId) {
+                            mutableStateOf<List<FindroidSeason>>(emptyList())
+                        }
+                    var selectedSeasonId by
+                        remember(playerRoute.request.itemId) {
+                            mutableStateOf<Uuid?>(null)
+                        }
+                    var seasonEpisodes by
+                        remember(playerRoute.request.itemId) {
+                            mutableStateOf<List<FindroidEpisode>>(emptyList())
+                        }
                     var previousEpisode by
                         remember(playerRoute.request.itemId) {
                             mutableStateOf<FindroidEpisode?>(null)
@@ -534,26 +573,39 @@ private fun ApplicationScope.DesktopRoot() {
                     LaunchedEffect(playerRoute.request.itemId) {
                         previousEpisode = null
                         nextEpisode = null
-                        val resolvedItem =
+                        seasons = emptyList()
+                        seasonEpisodes = emptyList()
+                        val item =
                             activePlayerItem?.takeIf { it.id == playerRoute.request.itemId }
                                 ?: runCatching { repository.getItem(playerRoute.request.itemId) }
                                     .getOrNull()
-                        val episode = resolvedItem as? FindroidEpisode ?: return@LaunchedEffect
-                        val seasonEpisodes = runCatching {
+                        resolvedItem = item
+                        val episode = item as? FindroidEpisode ?: return@LaunchedEffect
+                        selectedSeasonId = episode.seasonId
+                        val loadedSeasons = runCatching {
+                            repository.getSeasons(episode.seriesId)
+                        }
+                            .getOrDefault(emptyList())
+                        seasons = loadedSeasons
+                        val episodes = runCatching {
                             repository.getEpisodes(
                                 seriesId = episode.seriesId,
                                 seasonId = episode.seasonId,
                             )
                         }
                             .getOrDefault(emptyList())
-                        val idx = seasonEpisodes.indexOfFirst { it.id == episode.id }
+                        seasonEpisodes = episodes
+                        val idx = episodes.indexOfFirst { it.id == episode.id }
                         if (idx >= 0) {
-                            previousEpisode = seasonEpisodes.getOrNull(idx - 1)
-                            nextEpisode = seasonEpisodes.getOrNull(idx + 1)
+                            previousEpisode = episodes.getOrNull(idx - 1)
+                            nextEpisode = episodes.getOrNull(idx + 1)
                         }
                     }
 
-                    val isSeriesEpisode = previousEpisode != null || nextEpisode != null
+                    val isSeriesEpisode =
+                        resolvedItem is FindroidEpisode ||
+                            previousEpisode != null ||
+                            nextEpisode != null
                     DesktopInWindowPlayerScreen(
                         request = playerRoute.request,
                         controller = playerController,
@@ -587,6 +639,10 @@ private fun ApplicationScope.DesktopRoot() {
                         rememberPlaybackSpeed = playerPlaybackSpeedRemember,
                         defaultPlaybackSpeed = playerPlaybackSpeed,
                         defaultDialogueClarityLevel = if (playerDialogueClarityDefault) 1 else 0,
+                        ambientModeEnabled = playerAmbientMode,
+                        onAmbientModeToggle = { enabled ->
+                            appPreferences.setValue(appPreferences.playerAmbientMode, enabled)
+                        },
                         autoplayNext = playerAutoplayNext,
                         autoSkipIntro =
                             mediaSegmentsAutoSkip &&
@@ -624,6 +680,29 @@ private fun ApplicationScope.DesktopRoot() {
                         onOpenSyncPlayPanel = {
                             syncPlayController.refreshGroups()
                             appState.isSyncPlayOpen = true
+                        },
+                        currentItem = resolvedItem,
+                        seasons = seasons,
+                        selectedSeasonId = selectedSeasonId,
+                        seasonEpisodes = seasonEpisodes,
+                        onSelectSeason = { seasonId ->
+                            val ep =
+                                resolvedItem as? FindroidEpisode
+                                    ?: return@DesktopInWindowPlayerScreen
+                            selectedSeasonId = seasonId
+                            scope.launch {
+                                seasonEpisodes =
+                                    runCatching {
+                                            repository.getEpisodes(
+                                                seriesId = ep.seriesId,
+                                                seasonId = seasonId,
+                                            )
+                                        }
+                                        .getOrDefault(emptyList())
+                            }
+                        },
+                        onSelectEpisode = { episode ->
+                            playItemLocally(episode, replaceCurrentPlayer = true)
                         },
                         hasPreviousItem = previousEpisode != null,
                         hasNextItem = nextEpisode != null,
