@@ -435,6 +435,8 @@
     <string name="settings_image_cache_size">Image cache size</string>
     <string name="settings_about_version">Version %1$s</string>
     <string name="settings_about_desc">Third-party Kotlin Multiplatform client for Jellyfin powered by Compose Multiplatform and libmpv.</string>
+    <string name="settings_open_logs_folder">Open logs folder</string>
+    <string name="settings_open_logs_folder_sub">View diagnostic log files in your file manager</string>
     <string name="settings_unit_seconds">%1$ds</string>
     <string name="settings_unit_ms">%1$d ms</string>
     <string name="settings_unit_mb">%1$d MB</string>

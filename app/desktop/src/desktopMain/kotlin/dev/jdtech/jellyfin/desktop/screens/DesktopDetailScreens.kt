@@ -80,6 +80,7 @@ import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidPerson
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.Downloader
 import kotlin.uuid.Uuid
@@ -90,6 +91,7 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.koin.compose.koinInject
 
 private const val TICKS_PER_MINUTE = 600_000_000L
+private const val DETAIL_LOG_TAG = "DesktopDetail"
 
 @Composable
 fun DesktopMovieDetailScreen(
@@ -108,7 +110,9 @@ fun DesktopMovieDetailScreen(
 
     LaunchedEffect(itemId, refreshTrigger) {
         loading = true
-        runCatching { repository.getMovie(itemId) }.onSuccess { movie = it }
+        runCatching { repository.getMovie(itemId) }
+            .onSuccess { movie = it }
+            .onFailure { Logger.w(DETAIL_LOG_TAG, "Failed to load movie detail for $itemId", it) }
         loading = false
     }
 
@@ -183,8 +187,12 @@ fun DesktopShowDetailScreen(
 
     LaunchedEffect(itemId, refreshTrigger) {
         loading = true
-        runCatching { repository.getShow(itemId) }.onSuccess { show = it }
-        runCatching { repository.getSeasons(itemId) }.onSuccess { seasons = it }
+        runCatching { repository.getShow(itemId) }
+            .onSuccess { show = it }
+            .onFailure { Logger.w(DETAIL_LOG_TAG, "Failed to load show detail for $itemId", it) }
+        runCatching { repository.getSeasons(itemId) }
+            .onSuccess { seasons = it }
+            .onFailure { Logger.w(DETAIL_LOG_TAG, "Failed to load seasons for show $itemId", it) }
         loading = false
     }
 
@@ -258,6 +266,13 @@ fun DesktopSeasonDetailScreen(
         loading = true
         runCatching { repository.getEpisodes(seriesId = seriesId, seasonId = seasonId) }
             .onSuccess { episodes = it }
+            .onFailure {
+                Logger.w(
+                    DETAIL_LOG_TAG,
+                    "Failed to load episodes for series=$seriesId, season=$seasonId",
+                    it,
+                )
+            }
         loading = false
     }
 
@@ -366,7 +381,9 @@ fun DesktopEpisodeDetailScreen(
 
     LaunchedEffect(itemId, refreshTrigger) {
         loading = true
-        runCatching { repository.getEpisode(itemId) }.onSuccess { episode = it }
+        runCatching { repository.getEpisode(itemId) }
+            .onSuccess { episode = it }
+            .onFailure { Logger.w(DETAIL_LOG_TAG, "Failed to load episode detail for $itemId", it) }
         loading = false
     }
 
@@ -421,8 +438,16 @@ fun DesktopPersonDetailScreen(
 
     LaunchedEffect(personId, refreshTrigger) {
         loading = true
-        runCatching { repository.getPerson(personId) }.onSuccess { person = it }
-        runCatching { repository.getPersonItems(listOf(personId)) }.onSuccess { filmography = it }
+        runCatching { repository.getPerson(personId) }
+            .onSuccess { person = it }
+            .onFailure {
+                Logger.w(DETAIL_LOG_TAG, "Failed to load person detail for $personId", it)
+            }
+        runCatching { repository.getPersonItems(listOf(personId)) }
+            .onSuccess { filmography = it }
+            .onFailure {
+                Logger.w(DETAIL_LOG_TAG, "Failed to load filmography for person $personId", it)
+            }
         loading = false
     }
 

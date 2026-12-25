@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.desktop.di
 
+import dev.jdtech.jellyfin.desktop.logging.DesktopLogging
 import dev.jdtech.jellyfin.desktop.syncplay.DesktopSyncPlayController
 import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
 import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
@@ -12,7 +13,7 @@ val desktopAppModule = module {
             versionCode = 35,
             versionName = System.getProperty("findroid.version", "1.2.1"),
             isProprietary = false,
-            isDebug = false,
+            isDebug = DesktopLogging.isDebugMode(),
         )
     }
 

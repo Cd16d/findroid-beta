@@ -14,6 +14,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
 import kotlin.uuid.Uuid
 
@@ -99,27 +100,45 @@ class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
             backStack.clear()
             forwardStack.clear()
             backStack.add(route)
+            Logger.d(TAG, "Navigate (clearHistory): ${route.logName()}")
             return
         }
         if (currentRoute == route) return
         backStack.add(route)
         forwardStack.clear()
+        Logger.d(TAG, "Navigate: ${route.logName()} (stack=${backStack.size})")
     }
 
     fun goBack() {
         if (backStack.size > 1) {
-            forwardStack.add(backStack.removeAt(backStack.lastIndex))
+            val popped = backStack.removeAt(backStack.lastIndex)
+            forwardStack.add(popped)
+            Logger.d(TAG, "GoBack: ${popped.logName()} -> ${currentRoute.logName()}")
         }
     }
 
     fun goForward() {
         if (forwardStack.isNotEmpty()) {
-            backStack.add(forwardStack.removeAt(forwardStack.lastIndex))
+            val next = forwardStack.removeAt(forwardStack.lastIndex)
+            backStack.add(next)
+            Logger.d(TAG, "GoForward: ${next.logName()}")
         }
     }
 
     fun refresh() {
         refreshTrigger++
+        Logger.d(TAG, "Refresh requested on ${currentRoute.logName()} (trigger=$refreshTrigger)")
+    }
+
+    private fun DesktopRoute.logName(): String =
+        when (this) {
+            is DesktopRoute.Player -> "Player(itemId=${request.itemId})"
+            is DesktopRoute.Search -> "Search(len=${query.length})"
+            else -> toString()
+        }
+
+    private companion object {
+        const val TAG = "DesktopNav"
     }
 
     fun submitSearch(raw: String) {

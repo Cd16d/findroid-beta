@@ -5,6 +5,7 @@ import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.cache.ensureUserAvatar
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.toKotlinUuid
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.io.IOException
 import java.util.Base64
@@ -332,8 +333,16 @@ class UserAccountRepository(
                 if (jellyfinApi.userId == userId) {
                     jellyfinApi.api.update(accessToken = freshToken)
                 }
+                Logger.i(TAG, "Refreshed session token after password change for user=$userId")
             }
         }
+            .onFailure {
+                Logger.w(
+                    TAG,
+                    "Failed to refresh session after password change for user=$userId",
+                    it,
+                )
+            }
     }
 
     private fun revokeEphemeralSession(
@@ -357,6 +366,12 @@ class UserAccountRepository(
                     .build()
             okHttpClient.newCall(logoutRequest).execute().close()
         }
+            .onFailure {
+                Logger.d(
+                    TAG,
+                    "Failed to revoke ephemeral verification session: ${it.message ?: it::class.simpleName}",
+                )
+            }
     }
 
     private fun fetchUserProfile(
@@ -376,6 +391,16 @@ class UserAccountRepository(
                 json.decodeFromString<UserProfilePayload>(response.body.string())
             }
         }
+            .onFailure {
+                Logger.d(
+                    TAG,
+                    "Failed to fetch updated user profile for user=$userId: ${it.message ?: it::class.simpleName}",
+                )
+            }
             .getOrNull()
+    }
+
+    private companion object {
+        const val TAG = "UserAccountRepository"
     }
 }

@@ -4,6 +4,7 @@ import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.PointerByReference
+import dev.jdtech.jellyfin.platform.LogSanitizer
 import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
 import dev.jdtech.jellyfin.player.core.controller.DialogueBoostFilter
@@ -127,6 +128,7 @@ class DesktopMpvPlayerController(
     fun setHwdec(mode: String) {
         val sanitized = mode.trim().ifEmpty { DEFAULT_HWDEC }
         desiredHwdec = sanitized
+        Logger.i(TAG, "Setting mpv hwdec mode to '$sanitized'")
         withMpv { lib, handle -> setStringProperty(lib, handle, "hwdec", sanitized) }
     }
 
@@ -150,6 +152,7 @@ class DesktopMpvPlayerController(
             val handle =
                 lib.mpv_create()
                     ?: run {
+                        Logger.e(TAG, "mpv_create() returned null")
                         _state.update {
                             it.copy(
                                 status = PlaybackStatus.ERROR,
@@ -160,13 +163,26 @@ class DesktopMpvPlayerController(
                     }
 
             for ((key, value) in DEFAULT_OPTIONS) {
-                lib.mpv_set_option_string(handle, key, value)
+                val rc = lib.mpv_set_option_string(handle, key, value)
+                if (rc < 0) {
+                    Logger.w(
+                        TAG,
+                        "mpv_set_option_string($key=$value) failed: ${lib.mpv_error_string(rc) ?: rc}",
+                    )
+                }
             }
-            lib.mpv_set_option_string(handle, "hwdec", desiredHwdec)
+            val hwdecRc = lib.mpv_set_option_string(handle, "hwdec", desiredHwdec)
+            if (hwdecRc < 0) {
+                Logger.w(
+                    TAG,
+                    "mpv_set_option_string(hwdec=$desiredHwdec) failed: ${lib.mpv_error_string(hwdecRc) ?: hwdecRc}",
+                )
+            }
 
             val initCode = lib.mpv_initialize(handle)
             if (initCode < 0) {
                 val errStr = lib.mpv_error_string(initCode) ?: "error $initCode"
+                Logger.e(TAG, "mpv_initialize failed: $errStr")
                 lib.mpv_terminate_destroy(handle)
                 _state.update {
                     it.copy(
@@ -176,6 +192,23 @@ class DesktopMpvPlayerController(
                 }
                 return false
             }
+
+            val isDebug = isDebugLoggingEnabled()
+            val minLogLevel = if (isDebug) "info" else "warn"
+            runCatching {
+                val logRc = lib.mpv_request_log_messages(handle, minLogLevel)
+                if (logRc < 0) {
+                    Logger.w(
+                        TAG,
+                        "mpv_request_log_messages($minLogLevel) failed: ${lib.mpv_error_string(logRc) ?: logRc}",
+                    )
+                } else {
+                    Logger.d(TAG, "Subscribed to libmpv log messages (minLevel=$minLogLevel)")
+                }
+            }
+                .onFailure {
+                    Logger.w(TAG, "Unable to subscribe to libmpv log messages", it)
+                }
 
             val apiTypeMem = Memory(3L).apply { setString(0, "sw") }
             @Suppress("UNCHECKED_CAST")
@@ -195,6 +228,7 @@ class DesktopMpvPlayerController(
             val ctx = ctxRef.value
             if (renderInitCode < 0 || ctx == null) {
                 val errStr = lib.mpv_error_string(renderInitCode) ?: "error $renderInitCode"
+                Logger.e(TAG, "mpv_render_context_create failed: $errStr")
                 lib.mpv_terminate_destroy(handle)
                 _state.update {
                     it.copy(
@@ -204,6 +238,10 @@ class DesktopMpvPlayerController(
                 }
                 return false
             }
+            Logger.i(
+                TAG,
+                "Initialized libmpv and software render context (hwdec=$desiredHwdec, debug=$isDebug)",
+            )
 
             lib.mpv_render_context_set_update_callback(ctx, renderUpdateCallback, null)
 
@@ -265,6 +303,11 @@ class DesktopMpvPlayerController(
                 stats = it.stats.copy(backendName = "libmpv", playMethod = request.playMethod),
             )
         }
+        val sanitizedUrl = LogSanitizer.sanitizeUrl(request.streamUrl)
+        Logger.i(
+            TAG,
+            "Loading playback item=${request.itemId} ('${request.title}', method=${request.playMethod}, startMs=${request.startPositionMs}, local=${request.isLocalFile}, url=$sanitizedUrl)",
+        )
         if (!ensureInitialized()) return
 
         var commandSubmitted = false
@@ -294,9 +337,26 @@ class DesktopMpvPlayerController(
                         null,
                     )
                 }
-            lib.mpv_command_async(handle, 0L, args)
+            val loadRc = lib.mpv_command_async(handle, 0L, args)
+            if (loadRc < 0) {
+                Logger.w(
+                    TAG,
+                    "mpv loadfile command failed: ${lib.mpv_error_string(loadRc) ?: loadRc}",
+                )
+            }
             request.externalSubtitleUrls.forEach { (url, _) ->
-                lib.mpv_command_async(handle, 0L, arrayOf<String?>("sub-add", url, "auto", null))
+                val subRc =
+                    lib.mpv_command_async(
+                        handle,
+                        0L,
+                        arrayOf<String?>("sub-add", url, "auto", null),
+                    )
+                if (subRc < 0) {
+                    Logger.w(
+                        TAG,
+                        "mpv sub-add failed for ${LogSanitizer.sanitizeUrl(url)}: ${lib.mpv_error_string(subRc) ?: subRc}",
+                    )
+                }
             }
             commandSubmitted = true
         }
@@ -313,6 +373,9 @@ class DesktopMpvPlayerController(
                     playSessionId = request.playSessionId,
                 )
             }
+                .onFailure {
+                    Logger.w(TAG, "Failed to post playback start for item=${request.itemId}", it)
+                }
         }
     }
 
@@ -331,6 +394,9 @@ class DesktopMpvPlayerController(
     override fun stop() {
         val prev = _state.value
         val req = prev.currentRequest
+        if (req != null) {
+            Logger.i(TAG, "Stopping playback for item=${req.itemId} at posMs=${prev.positionMs}")
+        }
         if (req != null && lastReportedItemId != null) {
             val pct =
                 if (prev.durationMs > 0L) ((prev.positionMs * 100L) / prev.durationMs).toInt()
@@ -345,10 +411,18 @@ class DesktopMpvPlayerController(
                         playSessionId = req.playSessionId,
                     )
                 }
+                    .onFailure {
+                        Logger.w(TAG, "Failed to post playback stop for item=${req.itemId}", it)
+                    }
             }
             lastReportedItemId = null
         }
-        withMpv { lib, handle -> lib.mpv_command_async(handle, 0L, arrayOf<String?>("stop", null)) }
+        withMpv { lib, handle ->
+            val rc = lib.mpv_command_async(handle, 0L, arrayOf<String?>("stop", null))
+            if (rc < 0) {
+                Logger.w(TAG, "mpv stop command failed: ${lib.mpv_error_string(rc) ?: rc}")
+            }
+        }
         _videoFrame.value = null
         _state.update {
             PlayerState(
@@ -402,6 +476,7 @@ class DesktopMpvPlayerController(
     }
 
     override fun selectAudioTrack(trackId: Int) {
+        Logger.d(TAG, "Selecting audio track id=$trackId")
         _state.update { state ->
             state.copy(
                 selectedAudioTrackId = trackId,
@@ -412,6 +487,7 @@ class DesktopMpvPlayerController(
     }
 
     override fun selectSubtitleTrack(trackId: Int?) {
+        Logger.d(TAG, "Selecting subtitle track id=${trackId ?: "none"}")
         _state.update { state ->
             state.copy(
                 selectedSubtitleTrackId = trackId,
@@ -455,6 +531,7 @@ class DesktopMpvPlayerController(
 
     override fun setSubtitleDelay(delayMs: Long) {
         val clamped = delayMs.coerceIn(-10_000L, 10_000L)
+        Logger.d(TAG, "Setting subtitle delay to ${clamped}ms")
         _state.update { it.copy(subtitleDelayMs = clamped) }
         withMpv { lib, handle ->
             setStringProperty(lib, handle, "sub-delay", (clamped / 1000.0).toString())
@@ -463,8 +540,16 @@ class DesktopMpvPlayerController(
 
     override fun addExternalSubtitle(path: String) {
         if (path.isBlank()) return
+        Logger.i(TAG, "Adding external subtitle: ${LogSanitizer.sanitizeUrl(path)}")
         withMpv { lib, handle ->
-            lib.mpv_command_async(handle, 0L, arrayOf<String?>("sub-add", path, "select", null))
+            val rc =
+                lib.mpv_command_async(handle, 0L, arrayOf<String?>("sub-add", path, "select", null))
+            if (rc < 0) {
+                Logger.w(
+                    TAG,
+                    "mpv sub-add failed for ${LogSanitizer.sanitizeUrl(path)}: ${lib.mpv_error_string(rc) ?: rc}",
+                )
+            }
         }
     }
 
@@ -492,6 +577,7 @@ class DesktopMpvPlayerController(
         synchronized(mpvLifecycleLock) {
             if (released) return
             released = true
+            Logger.i(TAG, "Releasing DesktopMpvPlayerController")
             ctx = renderCtx
             handle = mpvHandle
             lib = mpvLib
@@ -658,13 +744,28 @@ class DesktopMpvPlayerController(
                         val event = lib.mpv_wait_event(handle, 0.25) ?: continue
                         when (event.event_id) {
                             MpvNativeLibrary.MPV_EVENT_NONE -> continue
-                            MpvNativeLibrary.MPV_EVENT_SHUTDOWN -> break
-                            MpvNativeLibrary.MPV_EVENT_START_FILE ->
+                            MpvNativeLibrary.MPV_EVENT_SHUTDOWN -> {
+                                Logger.d(TAG, "Received MPV_EVENT_SHUTDOWN")
+                                break
+                            }
+                            MpvNativeLibrary.MPV_EVENT_LOG_MESSAGE -> {
+                                val logPtr = event.data ?: continue
+                                runCatching {
+                                    val msg = MpvNativeLibrary.MpvEventLogMessage(logPtr)
+                                    forwardMpvLogMessage(msg)
+                                }
+                            }
+                            MpvNativeLibrary.MPV_EVENT_START_FILE -> {
+                                Logger.d(TAG, "libmpv started loading file")
                                 _state.update {
                                     it.copy(status = PlaybackStatus.LOADING, isBuffering = true)
                                 }
+                            }
                             MpvNativeLibrary.MPV_EVENT_FILE_LOADED,
                             MpvNativeLibrary.MPV_EVENT_PLAYBACK_RESTART -> {
+                                if (event.event_id == MpvNativeLibrary.MPV_EVENT_FILE_LOADED) {
+                                    Logger.i(TAG, "libmpv file loaded successfully")
+                                }
                                 _state.update {
                                     it.copy(status = PlaybackStatus.READY, isBuffering = false)
                                 }
@@ -673,16 +774,23 @@ class DesktopMpvPlayerController(
                             MpvNativeLibrary.MPV_EVENT_END_FILE -> {
                                 val endData = event.data?.let(MpvNativeLibrary::MpvEventEndFile)
                                 when (endData?.reason) {
-                                    MpvNativeLibrary.MPV_END_FILE_REASON_ERROR ->
+                                    MpvNativeLibrary.MPV_END_FILE_REASON_ERROR -> {
+                                        val errText = lib.mpv_error_string(endData.error)
+                                        Logger.e(
+                                            TAG,
+                                            "libmpv playback ended with error: ${errText ?: endData.error}",
+                                        )
                                         _state.update {
                                             it.copy(
                                                 status = PlaybackStatus.ERROR,
                                                 isPlaying = false,
                                                 isBuffering = false,
-                                                errorMessage = lib.mpv_error_string(endData.error),
+                                                errorMessage = errText,
                                             )
                                         }
-                                    MpvNativeLibrary.MPV_END_FILE_REASON_EOF ->
+                                    }
+                                    MpvNativeLibrary.MPV_END_FILE_REASON_EOF -> {
+                                        Logger.i(TAG, "libmpv reached end of file (EOF)")
                                         _state.update {
                                             it.copy(
                                                 status = PlaybackStatus.ENDED,
@@ -690,6 +798,7 @@ class DesktopMpvPlayerController(
                                                 isBuffering = false,
                                             )
                                         }
+                                    }
                                 }
                             }
                             MpvNativeLibrary.MPV_EVENT_PROPERTY_CHANGE -> {
@@ -873,6 +982,12 @@ class DesktopMpvPlayerController(
                         subtitleStreamIndex = s.selectedSubtitleTrackId,
                     )
                 }
+                    .onFailure {
+                        Logger.d(
+                            TAG,
+                            "Failed to post playback progress for item=${req.itemId}: ${it.message ?: it::class.simpleName}",
+                        )
+                    }
             }
         }
     }
@@ -892,7 +1007,13 @@ class DesktopMpvPlayerController(
         name: String,
         value: String,
     ) {
-        lib.mpv_set_property_string(handle, name, value)
+        val rc = lib.mpv_set_property_string(handle, name, value)
+        if (rc < 0) {
+            Logger.w(
+                TAG,
+                "mpv_set_property_string($name) failed: ${lib.mpv_error_string(rc) ?: rc}",
+            )
+        }
     }
 
     private fun setFlagProperty(
@@ -903,7 +1024,32 @@ class DesktopMpvPlayerController(
     ) {
         val mem = Memory(4)
         mem.setInt(0, if (value) 1 else 0)
-        lib.mpv_set_property(handle, name, MpvNativeLibrary.MPV_FORMAT_FLAG, mem)
+        val rc = lib.mpv_set_property(handle, name, MpvNativeLibrary.MPV_FORMAT_FLAG, mem)
+        if (rc < 0) {
+            Logger.w(TAG, "mpv_set_property($name) failed: ${lib.mpv_error_string(rc) ?: rc}")
+        }
+    }
+
+    private fun forwardMpvLogMessage(msg: MpvNativeLibrary.MpvEventLogMessage) {
+        val text = msg.text?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val prefix = msg.prefix?.takeIf { it.isNotBlank() } ?: "mpv"
+        val formatted = "[$prefix] ${LogSanitizer.sanitizeMessage(text)}"
+        when (msg.level?.lowercase()) {
+            "fatal",
+            "error" -> Logger.e(MPV_LOG_TAG, formatted)
+            "warn" -> Logger.w(MPV_LOG_TAG, formatted)
+            "info",
+            "v" -> Logger.d(MPV_LOG_TAG, formatted)
+            else -> Unit
+        }
+    }
+
+    private fun isDebugLoggingEnabled(): Boolean {
+        val sys = System.getProperty("findroid.debug")
+        val env = System.getenv("FINDROID_DEBUG")
+        val raw = sys?.takeIf { it.isNotBlank() } ?: env?.takeIf { it.isNotBlank() }
+        return raw.equals("true", ignoreCase = true) || raw == "1"
     }
 
     private fun applyAspectRatio(lib: MpvNativeLibrary, handle: Pointer, mode: AspectRatioMode) {
@@ -919,6 +1065,7 @@ class DesktopMpvPlayerController(
 
     companion object {
         private const val TAG = "DesktopMpvPlayer"
+        private const val MPV_LOG_TAG = "libmpv"
         private const val TICKS_PER_MS = 10_000L
         private const val PROGRESS_REPORT_INTERVAL_MS = 10_000L
         private const val EVENT_LOOP_SHUTDOWN_TIMEOUT_MS = 500L

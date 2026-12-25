@@ -54,19 +54,26 @@ object MpvNativeLoader {
                 return it
             }
             val result = runCatching {
+                val candidates = candidatePaths()
+                Logger.d(TAG, "Searching for libmpv in candidates: $candidates")
                 val failures = mutableListOf<String>()
-                for (candidate in candidatePaths()) {
+                for (candidate in candidates) {
                     try {
                         val lib = Native.load(candidate, MpvNativeLibrary::class.java)
                         Logger.i(TAG, "Loaded libmpv from: $candidate")
                         return@runCatching lib
                     } catch (t: Throwable) {
+                        Logger.d(TAG, "Candidate libmpv failed: $candidate (${t.message})")
                         failures.add("$candidate -> ${t.message}")
                     }
                 }
-                throw UnsatisfiedLinkError(
-                    "Unable to load libmpv native library. Tried:\n" + failures.joinToString("\n"),
-                )
+                val error =
+                    UnsatisfiedLinkError(
+                        "Unable to load libmpv native library. Tried:\n" +
+                            failures.joinToString("\n"),
+                    )
+                Logger.e(TAG, "Failed to load libmpv from all candidates", error)
+                throw error
             }
             cached = result
             return result

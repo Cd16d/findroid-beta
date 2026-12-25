@@ -80,6 +80,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
@@ -89,6 +90,8 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+
+private const val BROWSE_LOG_TAG = "DesktopBrowse"
 
 private enum class HomeFilterChip {
     ALL,
@@ -278,7 +281,10 @@ fun DesktopLibrariesScreen(
         error = null
         runCatching { repository.getLibraries() }
             .onSuccess { libs = it }
-            .onFailure { error = it.message }
+            .onFailure {
+                Logger.w(BROWSE_LOG_TAG, "Failed to load libraries", it)
+                error = it.message
+            }
         loading = false
     }
 
@@ -364,6 +370,9 @@ fun DesktopLibraryScreen(
             )
         }
             .onSuccess { items = it }
+            .onFailure {
+                Logger.w(BROWSE_LOG_TAG, "Failed to load library items for parent=$parentId", it)
+            }
         loading = false
     }
 
@@ -444,7 +453,9 @@ fun DesktopFavoritesScreen(
 
     LaunchedEffect(refreshTrigger) {
         loading = true
-        runCatching { repository.getFavoriteItems() }.onSuccess { items = it }
+        runCatching { repository.getFavoriteItems() }
+            .onSuccess { items = it }
+            .onFailure { Logger.w(BROWSE_LOG_TAG, "Failed to load favorite items", it) }
         loading = false
     }
 
@@ -482,7 +493,11 @@ fun DesktopSearchScreen(
             return@LaunchedEffect
         }
         loading = true
-        runCatching { repository.getSearchItems(query) }.onSuccess { results = it }
+        runCatching { repository.getSearchItems(query) }
+            .onSuccess { results = it }
+            .onFailure {
+                Logger.w(BROWSE_LOG_TAG, "Failed to execute search (len=${query.length})", it)
+            }
         loading = false
     }
 
@@ -523,8 +538,14 @@ fun DesktopDownloadsScreen(
 
     suspend fun reload() {
         loading = true
-        runCatching { repository.getDownloads() }.onSuccess { downloaded = it }
-        val act = runCatching { downloader.getActiveDownloads() }.getOrDefault(emptyList())
+        runCatching { repository.getDownloads() }
+            .onSuccess { downloaded = it }
+            .onFailure { Logger.w(BROWSE_LOG_TAG, "Failed to load downloaded items", it) }
+        val act = runCatching {
+            downloader.getActiveDownloads()
+        }
+            .onFailure { Logger.w(BROWSE_LOG_TAG, "Failed to load active downloads", it) }
+            .getOrDefault(emptyList())
         active = act.map { (item, id) -> Triple(item, id, downloader.getProgress(id)) }
         loading = false
     }

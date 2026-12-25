@@ -51,6 +51,7 @@ import dev.jdtech.jellyfin.desktop.components.DesktopSyncPlayDialog
 import dev.jdtech.jellyfin.desktop.components.DesktopWindowTitleBar
 import dev.jdtech.jellyfin.desktop.components.backdropUrl
 import dev.jdtech.jellyfin.desktop.di.desktopAppModule
+import dev.jdtech.jellyfin.desktop.logging.DesktopLogging
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.chapter_fallback
@@ -84,6 +85,8 @@ import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.platform.DesktopPlatformPaths
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.platform.PlatformPaths
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
 import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
@@ -113,54 +116,82 @@ import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 
-fun main() = application {
-    val appViewModelStoreOwner = remember {
-        object : ViewModelStoreOwner {
-            override val viewModelStore: ViewModelStore = ViewModelStore()
+private const val MAIN_LOG_TAG = "DesktopMain"
+
+fun main() {
+    val startupPaths = DesktopPlatformPaths()
+    val logFile = DesktopLogging.initialize(startupPaths)
+    DesktopLogging.installUncaughtExceptionHandler()
+    val isDebug = DesktopLogging.isDebugMode()
+    val level = DesktopLogging.resolveLogLevel(isDebug)
+    Logger.i(
+        MAIN_LOG_TAG,
+        "Starting Findroid Desktop " +
+            "(debug=$isDebug, logLevel=${level.levelStr}, " +
+            "os=${System.getProperty("os.name")} ${System.getProperty("os.arch")}, " +
+            "java=${System.getProperty("java.version")}, " +
+            "filesDir=${startupPaths.filesDir}, cacheDir=${startupPaths.cacheDir}, " +
+            "downloadsDir=${startupPaths.downloadsDir}, logFile=${logFile.absolutePath})",
+    )
+
+    application {
+        val appViewModelStoreOwner = remember {
+            object : ViewModelStoreOwner {
+                override val viewModelStore: ViewModelStore = ViewModelStore()
+            }
         }
-    }
-    DisposableEffect(Unit) {
-        onDispose { appViewModelStoreOwner.viewModelStore.clear() }
-    }
-
-    KoinApplication(
-        application = {
-            modules(
-                desktopAppModule,
-                desktopCoreModule,
-                jvmSetupModule,
-                commonFilmModule,
-                desktopPlayerCoreModule,
-                desktopPlayerModule,
-            )
-        },
-    ) {
-        val appPreferences: AppPreferences = koinInject()
-        val platformPaths: PlatformPaths = koinInject()
-
-        setSingletonImageLoaderFactory { context ->
-            val cacheEnabled = appPreferences.getValue(appPreferences.imageCache)
-            val cacheSizeBytes =
-                appPreferences.getValue(appPreferences.imageCacheSize).coerceAtLeast(1) *
-                    1024L *
-                    1024L
-            ImageLoader.Builder(context)
-                .components {
-                    add(OkHttpNetworkFetcherFactory())
-                    add(SvgDecoder.Factory())
-                }
-                .diskCachePolicy(if (cacheEnabled) CachePolicy.ENABLED else CachePolicy.DISABLED)
-                .diskCache {
-                    DiskCache.Builder()
-                        .directory(platformPaths.cacheDir.resolve("image_cache"))
-                        .maxSizeBytes(cacheSizeBytes)
-                        .build()
-                }
-                .build()
+        DisposableEffect(Unit) {
+            onDispose {
+                Logger.i(MAIN_LOG_TAG, "Disposing application ViewModelStore")
+                appViewModelStoreOwner.viewModelStore.clear()
+            }
         }
 
-        CompositionLocalProvider(LocalViewModelStoreOwner provides appViewModelStoreOwner) {
-            DesktopRoot()
+        KoinApplication(
+            application = {
+                modules(
+                    desktopAppModule,
+                    desktopCoreModule,
+                    jvmSetupModule,
+                    commonFilmModule,
+                    desktopPlayerCoreModule,
+                    desktopPlayerModule,
+                )
+            },
+        ) {
+            val appPreferences: AppPreferences = koinInject()
+            val platformPaths: PlatformPaths = koinInject()
+
+            setSingletonImageLoaderFactory { context ->
+                val cacheEnabled = appPreferences.getValue(appPreferences.imageCache)
+                val cacheSizeBytes =
+                    appPreferences.getValue(appPreferences.imageCacheSize).coerceAtLeast(1) *
+                        1024L *
+                        1024L
+                Logger.d(
+                    MAIN_LOG_TAG,
+                    "Configuring Coil ImageLoader (diskCacheEnabled=$cacheEnabled, maxBytes=$cacheSizeBytes)",
+                )
+                ImageLoader.Builder(context)
+                    .components {
+                        add(OkHttpNetworkFetcherFactory())
+                        add(SvgDecoder.Factory())
+                    }
+                    .diskCachePolicy(
+                        if (cacheEnabled) CachePolicy.ENABLED else CachePolicy.DISABLED,
+                    )
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(platformPaths.cacheDir.resolve("image_cache"))
+                            .maxSizeBytes(cacheSizeBytes)
+                            .build()
+                    }
+                    .build()
+            }
+
+            CompositionLocalProvider(LocalViewModelStoreOwner provides appViewModelStoreOwner) {
+                DesktopRoot()
+            }
         }
     }
 }
@@ -335,11 +366,16 @@ private fun ApplicationScope.DesktopRoot() {
         if (!mainState.isLoading) {
             val inSetup = appState.currentRoute.isSetupRoute()
             when {
-                !mainState.hasServers && !inSetup ->
+                !mainState.hasServers && !inSetup -> {
+                    Logger.i(MAIN_LOG_TAG, "No servers configured; redirecting to SetupAddServer")
                     appState.navigate(DesktopRoute.SetupAddServer, clearHistory = true)
-                mainState.hasServers && !mainState.hasCurrentUser && !inSetup ->
+                }
+                mainState.hasServers && !mainState.hasCurrentUser && !inSetup -> {
+                    Logger.i(MAIN_LOG_TAG, "No active user selected; redirecting to SetupUsers")
                     appState.navigate(DesktopRoute.SetupUsers, clearHistory = true)
+                }
                 mainState.showProfilePicker && !handledStartupProfilePicker && !inSetup -> {
+                    Logger.i(MAIN_LOG_TAG, "Opening startup profile picker")
                     handledStartupProfilePicker = true
                     mainViewModel.dismissProfilePicker()
                     appState.navigate(DesktopRoute.SetupUsers, clearHistory = true)
@@ -349,7 +385,12 @@ private fun ApplicationScope.DesktopRoot() {
     }
 
     DisposableEffect(Unit) {
+        Logger.i(
+            MAIN_LOG_TAG,
+            "DesktopRoot initialized (version=${appBuildInfo.versionName}, debug=${appBuildInfo.isDebug}, filesDir=${platformPaths.filesDir})",
+        )
         onDispose {
+            Logger.i(MAIN_LOG_TAG, "DesktopRoot shutting down; releasing remote and player")
             remoteController.stopDiscovery()
             playerController.release()
         }
@@ -357,18 +398,47 @@ private fun ApplicationScope.DesktopRoot() {
 
     fun playItemLocally(item: FindroidItem, replaceCurrentPlayer: Boolean = false) {
         scope.launch {
+            Logger.d(
+                MAIN_LOG_TAG,
+                "Preparing local playback for item=${item.id} ('${item.name}', replace=$replaceCurrentPlayer)",
+            )
             val sources = runCatching {
                 repository.getMediaSources(item.id, includePath = true)
             }
+                .onFailure {
+                    Logger.e(MAIN_LOG_TAG, "Failed to load media sources for item=${item.id}", it)
+                }
                 .getOrDefault(emptyList())
-            val source = sources.firstOrNull() ?: return@launch
+            val source =
+                sources.firstOrNull()
+                    ?: run {
+                        Logger.w(MAIN_LOG_TAG, "No media sources returned for item=${item.id}")
+                        return@launch
+                    }
             val streamUrl =
                 source.path.takeIf { it.isNotBlank() && source.type.name == "LOCAL" }
-                    ?: runCatching { repository.getStreamUrl(item.id, source.id) }.getOrNull()
-                    ?: return@launch
+                    ?: runCatching { repository.getStreamUrl(item.id, source.id) }
+                        .onFailure {
+                            Logger.e(
+                                MAIN_LOG_TAG,
+                                "Failed to resolve stream URL for item=${item.id}, source=${source.id}",
+                                it,
+                            )
+                        }
+                        .getOrNull()
+                    ?: run {
+                        Logger.w(
+                            MAIN_LOG_TAG,
+                            "Resolved stream URL was null for item=${item.id}, source=${source.id}",
+                        )
+                        return@launch
+                    }
             val segments = runCatching {
                 repository.getSegments(item.id)
             }
+                .onFailure {
+                    Logger.w(MAIN_LOG_TAG, "Failed to load segments for item=${item.id}", it)
+                }
                 .getOrDefault(emptyList())
                 .map {
                     PlayerSegmentInfo(it.type, it.startTicks / 10_000L, it.endTicks / 10_000L)
@@ -578,6 +648,13 @@ private fun ApplicationScope.DesktopRoot() {
                         val item =
                             activePlayerItem?.takeIf { it.id == playerRoute.request.itemId }
                                 ?: runCatching { repository.getItem(playerRoute.request.itemId) }
+                                    .onFailure {
+                                        Logger.w(
+                                            MAIN_LOG_TAG,
+                                            "Failed to load active player item=${playerRoute.request.itemId}",
+                                            it,
+                                        )
+                                    }
                                     .getOrNull()
                         resolvedItem = item
                         val episode = item as? FindroidEpisode ?: return@LaunchedEffect
@@ -585,6 +662,13 @@ private fun ApplicationScope.DesktopRoot() {
                         val loadedSeasons = runCatching {
                             repository.getSeasons(episode.seriesId)
                         }
+                            .onFailure {
+                                Logger.w(
+                                    MAIN_LOG_TAG,
+                                    "Failed to load seasons for series=${episode.seriesId}",
+                                    it,
+                                )
+                            }
                             .getOrDefault(emptyList())
                         seasons = loadedSeasons
                         val episodes = runCatching {
@@ -593,6 +677,13 @@ private fun ApplicationScope.DesktopRoot() {
                                 seasonId = episode.seasonId,
                             )
                         }
+                            .onFailure {
+                                Logger.w(
+                                    MAIN_LOG_TAG,
+                                    "Failed to load episodes for series=${episode.seriesId}, season=${episode.seasonId}",
+                                    it,
+                                )
+                            }
                             .getOrDefault(emptyList())
                         seasonEpisodes = episodes
                         val idx = episodes.indexOfFirst { it.id == episode.id }
@@ -620,6 +711,10 @@ private fun ApplicationScope.DesktopRoot() {
                             }
                         },
                         onEnterPip = {
+                            Logger.d(
+                                MAIN_LOG_TAG,
+                                "Entering PiP for item=${playerRoute.request.itemId}",
+                            )
                             playerController.setPipActive(true)
                             restoreFromFullscreenIfNeeded()
                             appState.goBack()
@@ -696,6 +791,13 @@ private fun ApplicationScope.DesktopRoot() {
                                             repository.getEpisodes(
                                                 seriesId = ep.seriesId,
                                                 seasonId = seasonId,
+                                            )
+                                        }
+                                        .onFailure {
+                                            Logger.w(
+                                                MAIN_LOG_TAG,
+                                                "Failed to load episodes for series=${ep.seriesId}, season=$seasonId",
+                                                it,
                                             )
                                         }
                                         .getOrDefault(emptyList())
@@ -1043,8 +1145,21 @@ private fun ApplicationScope.DesktopRoot() {
                                 runCatching {
                                     if (Desktop.isDesktopSupported()) {
                                         Desktop.getDesktop().browse(URI(url))
+                                        Logger.d(MAIN_LOG_TAG, "Opened external URL: $url")
+                                    } else {
+                                        Logger.w(
+                                            MAIN_LOG_TAG,
+                                            "Desktop API not supported; cannot open URL: $url",
+                                        )
                                     }
                                 }
+                                    .onFailure {
+                                        Logger.w(
+                                            MAIN_LOG_TAG,
+                                            "Failed to open external URL: $url",
+                                            it,
+                                        )
+                                    }
                             },
                         )
 
@@ -1058,6 +1173,7 @@ private fun ApplicationScope.DesktopRoot() {
                             onManageUsers = { appState.navigate(DesktopRoute.SetupUsers) },
                             onClose = { appState.isSettingsOpen = false },
                             initialCategory = appState.settingsCategory,
+                            logsDir = DesktopLogging.getActiveLogsDirectory().absolutePath,
                         )
 
                         if (appState.isSyncPlayOpen) {
@@ -1094,10 +1210,12 @@ private fun ApplicationScope.DesktopRoot() {
                 controller = playerController,
                 onRestore = {
                     val req = playerState.currentRequest ?: return@DesktopPictureInPictureWindow
+                    Logger.d(MAIN_LOG_TAG, "Restoring player from PiP for item=${req.itemId}")
                     playerController.setPipActive(false)
                     appState.navigate(DesktopRoute.Player(req))
                 },
                 onClose = {
+                    Logger.d(MAIN_LOG_TAG, "Closing PiP window and stopping playback")
                     playerController.setPipActive(false)
                     playerController.stop()
                 },

@@ -126,7 +126,10 @@ class JellyfinRepositoryImpl(
                 jellyfinApi.authenticationApi
                     .authorizeQuickConnect(code, userId = jellyfinApi.javaUserId)
                     .content
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(TAG, "Quick Connect authorization failed", e)
                 false
             }
         }
@@ -250,7 +253,11 @@ class JellyfinRepositoryImpl(
                                                         }
                                                 } catch (e: CancellationException) {
                                                     throw e
-                                                } catch (_: Exception) {
+                                                } catch (e: Exception) {
+                                                    Logger.d(
+                                                        TAG,
+                                                        "Failed to load items for boxSet=${boxSet.id}: ${e.message ?: e::class.simpleName}",
+                                                    )
                                                     emptySet()
                                                 }
                                             boxSet to childIds
@@ -409,6 +416,12 @@ class JellyfinRepositoryImpl(
                         limit = 20,
                     )
                 }
+                    .onFailure {
+                        Logger.d(
+                            TAG,
+                            "Failed to load search hints for suggestions: ${it.message ?: it::class.simpleName}",
+                        )
+                    }
                     .getOrNull()
                 val hintNames =
                     hintsResponse
@@ -432,6 +445,12 @@ class JellyfinRepositoryImpl(
                         recursive = true,
                     )
                 }
+                    .onFailure {
+                        Logger.d(
+                            TAG,
+                            "Failed to load fallback library search suggestions: ${it.message ?: it::class.simpleName}",
+                        )
+                    }
                     .getOrNull()
 
                 libraryItemsResponse

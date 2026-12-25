@@ -58,6 +58,7 @@ import dev.jdtech.jellyfin.desktop.resources.ic_chevron_down
 import dev.jdtech.jellyfin.desktop.resources.ic_download
 import dev.jdtech.jellyfin.desktop.resources.ic_globe
 import dev.jdtech.jellyfin.desktop.resources.ic_info
+import dev.jdtech.jellyfin.desktop.resources.ic_logs
 import dev.jdtech.jellyfin.desktop.resources.ic_minus
 import dev.jdtech.jellyfin.desktop.resources.ic_play
 import dev.jdtech.jellyfin.desktop.resources.ic_plus
@@ -168,6 +169,8 @@ import dev.jdtech.jellyfin.desktop.resources.settings_mpv_hwdec_auto_copy
 import dev.jdtech.jellyfin.desktop.resources.settings_mpv_hwdec_auto_safe
 import dev.jdtech.jellyfin.desktop.resources.settings_mpv_hwdec_no
 import dev.jdtech.jellyfin.desktop.resources.settings_no_matches
+import dev.jdtech.jellyfin.desktop.resources.settings_open_logs_folder
+import dev.jdtech.jellyfin.desktop.resources.settings_open_logs_folder_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_player_gestures
 import dev.jdtech.jellyfin.desktop.resources.settings_player_gestures_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_profile_picker
@@ -224,12 +227,15 @@ import dev.jdtech.jellyfin.desktop.resources.settings_unit_mbps
 import dev.jdtech.jellyfin.desktop.resources.settings_unit_ms
 import dev.jdtech.jellyfin.desktop.resources.settings_unit_seconds
 import dev.jdtech.jellyfin.desktop.resources.window_close
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.AppPreferences.SegmentAction
 import dev.jdtech.jellyfin.settings.domain.Constants.MediaSegmentType
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMediaSegmentsAutoSkip
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.settings.domain.Constants.Theme
+import java.awt.Desktop
+import java.io.File
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -323,6 +329,7 @@ fun DesktopSettingsModal(
     initialCategory: DesktopSettingsCategory = DesktopSettingsCategory.APPEARANCE,
     modifier: Modifier = Modifier,
     onManageUsers: () -> Unit = {},
+    logsDir: String = "",
 ) {
     AnimatedVisibility(
         visible = isOpen,
@@ -371,6 +378,7 @@ fun DesktopSettingsModal(
                     },
                     onClose = onClose,
                     initialCategory = initialCategory,
+                    logsDir = logsDir,
                 )
             }
         }
@@ -387,6 +395,7 @@ private fun DesktopSettingsContent(
     onClose: () -> Unit,
     initialCategory: DesktopSettingsCategory,
     initialSearchQuery: String = "",
+    logsDir: String = "",
 ) {
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var searchText by remember(initialSearchQuery) { mutableStateOf(initialSearchQuery) }
@@ -664,6 +673,8 @@ private fun DesktopSettingsContent(
     val imageCacheSizeTitle = stringResource(Res.string.settings_image_cache_size)
     val versionText = stringResource(Res.string.settings_about_version, versionName)
     val aboutDesc = stringResource(Res.string.settings_about_desc)
+    val openLogsFolderTitle = stringResource(Res.string.settings_open_logs_folder)
+    val openLogsFolderSub = stringResource(Res.string.settings_open_logs_folder_sub)
 
     val allEntries: List<SettingEntry> =
         listOf(
@@ -1834,6 +1845,78 @@ private fun DesktopSettingsContent(
                     )
                 }
             },
+            SettingEntry(
+                id = "open_logs_folder",
+                category = DesktopSettingsCategory.ABOUT,
+                groupTitle = groupAbout,
+                title = openLogsFolderTitle,
+                subtitle = openLogsFolderSub,
+                keywords = "logs folder diagnostic debug file crash support",
+            ) {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_logs),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = openLogsFolderTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = openLogsFolderSub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (logsDir.isNotBlank()) {
+                                val dir = File(logsDir).apply { mkdirs() }
+                                runCatching {
+                                    if (Desktop.isDesktopSupported()) {
+                                        Desktop.getDesktop().open(dir)
+                                        Logger.i(
+                                            SETTINGS_LOG_TAG,
+                                            "Opened logs directory: ${dir.absolutePath}",
+                                        )
+                                    } else {
+                                        Logger.w(
+                                            SETTINGS_LOG_TAG,
+                                            "Desktop API is not supported; cannot open logs directory",
+                                        )
+                                    }
+                                }
+                                    .onFailure {
+                                        Logger.w(
+                                            SETTINGS_LOG_TAG,
+                                            "Failed to open logs directory: ${dir.absolutePath}",
+                                            it,
+                                        )
+                                    }
+                            }
+                        },
+                        enabled = logsDir.isNotBlank(),
+                        shape = CircleShape,
+                    ) {
+                        Text(openLogsFolderTitle)
+                    }
+                }
+            },
         )
 
     // Metrolist-style live search filtering across every individual SettingEntry
@@ -2281,6 +2364,8 @@ private fun SettingsActionRow(
     }
 }
 
+private const val SETTINGS_LOG_TAG = "DesktopSettings"
+
 @Preview
 @Composable
 private fun DesktopSettingsModalPreview() {
@@ -2294,6 +2379,26 @@ private fun DesktopSettingsModalPreview() {
                 onManageUsers = {},
                 onClose = {},
                 initialCategory = DesktopSettingsCategory.APPEARANCE,
+                logsDir = "C:\\Users\\Demo\\AppData\\Local\\Findroid\\cache\\logs",
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopSettingsModalAboutPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface(modifier = Modifier.size(960.dp, 680.dp)) {
+            DesktopSettingsContent(
+                appPreferences = remember { AppPreferences.inMemory() },
+                downloadsDir = "C:\\Users\\Demo\\Downloads\\Findroid",
+                versionName = "1.2.1",
+                onManageServers = {},
+                onManageUsers = {},
+                onClose = {},
+                initialCategory = DesktopSettingsCategory.ABOUT,
+                logsDir = "C:\\Users\\Demo\\AppData\\Local\\Findroid\\cache\\logs",
             )
         }
     }

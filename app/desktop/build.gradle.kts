@@ -58,7 +58,14 @@ kotlin {
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.slf4j.api)
-                implementation(libs.slf4j.simple)
+                implementation(libs.logback.classic)
+            }
+        }
+
+        val desktopTest by getting {
+            dependencies {
+                implementation(libs.junit)
+                implementation(libs.kotlinx.coroutines.test)
             }
         }
     }
@@ -234,6 +241,7 @@ compose.desktop {
                     "java.logging",
                     "java.naming",
                     "java.sql",
+                    "java.xml",
                     "jdk.unsupported",
                 )
                 appCategory = "AudioVideo"
@@ -267,4 +275,6 @@ tasks
             "compose.application.resources.dir",
             libmpvResourcesDir.get().asFile.resolve(sub).absolutePath,
         )
+        systemProperty("findroid.debug", System.getProperty("findroid.debug") ?: "true")
+        systemProperty("findroid.log.level", System.getProperty("findroid.log.level") ?: "DEBUG")
     }

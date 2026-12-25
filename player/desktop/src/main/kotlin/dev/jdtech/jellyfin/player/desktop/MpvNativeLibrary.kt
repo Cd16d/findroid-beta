@@ -45,6 +45,8 @@ interface MpvNativeLibrary : Library {
 
     fun mpv_wait_event(ctx: Pointer, timeout: Double): MpvEvent?
 
+    fun mpv_request_log_messages(ctx: Pointer, minLevel: String): Int
+
     fun mpv_error_string(error: Int): String?
 
     fun mpv_render_context_create(res: PointerByReference, mpv: Pointer, params: Pointer): Int
@@ -102,6 +104,17 @@ interface MpvNativeLibrary : Library {
         }
     }
 
+    @Structure.FieldOrder("prefix", "level", "text")
+    open class MpvEventLogMessage(pointer: Pointer) : Structure(pointer) {
+        @JvmField var prefix: String? = null
+        @JvmField var level: String? = null
+        @JvmField var text: String? = null
+
+        init {
+            read()
+        }
+    }
+
     companion object {
         const val MPV_FORMAT_NONE = 0
         const val MPV_FORMAT_STRING = 1
@@ -111,6 +124,7 @@ interface MpvNativeLibrary : Library {
 
         const val MPV_EVENT_NONE = 0
         const val MPV_EVENT_SHUTDOWN = 1
+        const val MPV_EVENT_LOG_MESSAGE = 2
         const val MPV_EVENT_START_FILE = 6
         const val MPV_EVENT_END_FILE = 7
         const val MPV_EVENT_FILE_LOADED = 8

@@ -117,6 +117,30 @@ class DesktopMpvPlayerControllerTest {
     }
 
     @Test
+    fun `setSubtitleDelay clamps within supported range and addExternalSubtitle ignores blanks`() {
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+            )
+        assertEquals(0L, controller.state.value.subtitleDelayMs)
+
+        controller.setSubtitleDelay(1_500L)
+        assertEquals(1_500L, controller.state.value.subtitleDelayMs)
+
+        controller.setSubtitleDelay(25_000L)
+        assertEquals(10_000L, controller.state.value.subtitleDelayMs)
+
+        controller.setSubtitleDelay(-25_000L)
+        assertEquals(-10_000L, controller.state.value.subtitleDelayMs)
+
+        // Blank paths must be safely ignored without throwing or altering state.
+        controller.addExternalSubtitle("")
+        controller.addExternalSubtitle("   ")
+        assertEquals(-10_000L, controller.state.value.subtitleDelayMs)
+    }
+
+    @Test
     fun `libmpv software render context initializes and frees cleanly`() {
         val candidates =
             listOf(

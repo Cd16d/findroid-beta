@@ -84,7 +84,11 @@ class DesktopPlatformDeviceInfo(
 ) : PlatformDeviceInfo {
     override val deviceId: String by lazy {
         val idFile = File(paths.configDir.toString(), "device_id")
-        val existing = runCatching { idFile.takeIf { it.exists() }?.readText()?.trim() }.getOrNull()
+        val existing = runCatching {
+            idFile.takeIf { it.exists() }?.readText()?.trim()
+        }
+            .onFailure { Logger.w("DesktopDeviceInfo", "Failed to read device_id file", it) }
+            .getOrNull()
         if (!existing.isNullOrBlank()) {
             existing
         } else {
@@ -93,12 +97,18 @@ class DesktopPlatformDeviceInfo(
                 idFile.parentFile?.mkdirs()
                 idFile.writeText(generated)
             }
+                .onFailure { Logger.w("DesktopDeviceInfo", "Failed to persist device_id file", it) }
             generated
         }
     }
 
     override val deviceName: String by lazy {
-        runCatching { InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() }
+        runCatching { InetAddress.getLocalHost().hostName }
+            .onFailure {
+                Logger.d("DesktopDeviceInfo", "Unable to resolve local host name: ${it.message}")
+            }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
             ?: System.getProperty("os.name").orEmpty().ifBlank { "Desktop" }
     }
 
@@ -106,29 +116,43 @@ class DesktopPlatformDeviceInfo(
         get() = listOfNotNull(Locale.getDefault().toLanguageTag().takeIf { it.isNotBlank() })
 }
 
-/** [AppLogger] delegating to SLF4J. */
+/** [AppLogger] delegating to SLF4J with mandatory secret/token sanitization. */
 object Slf4jAppLogger : AppLogger {
     override fun d(tag: String, message: String) {
-        LoggerFactory.getLogger(tag).debug(message)
+        val logger = LoggerFactory.getLogger(tag)
+        if (logger.isDebugEnabled) {
+            logger.debug(LogSanitizer.sanitizeMessage(message))
+        }
     }
 
     override fun i(tag: String, message: String) {
-        LoggerFactory.getLogger(tag).info(message)
+        val logger = LoggerFactory.getLogger(tag)
+        if (logger.isInfoEnabled) {
+            logger.info(LogSanitizer.sanitizeMessage(message))
+        }
     }
 
     override fun w(tag: String, message: String, throwable: Throwable?) {
-        if (throwable != null) {
-            LoggerFactory.getLogger(tag).warn(message, throwable)
+        val logger = LoggerFactory.getLogger(tag)
+        if (!logger.isWarnEnabled) return
+        val safeMessage = LogSanitizer.sanitizeMessage(message)
+        val safeThrowable = LogSanitizer.sanitizeThrowable(throwable)
+        if (safeThrowable != null) {
+            logger.warn(safeMessage, safeThrowable)
         } else {
-            LoggerFactory.getLogger(tag).warn(message)
+            logger.warn(safeMessage)
         }
     }
 
     override fun e(tag: String, message: String, throwable: Throwable?) {
-        if (throwable != null) {
-            LoggerFactory.getLogger(tag).error(message, throwable)
+        val logger = LoggerFactory.getLogger(tag)
+        if (!logger.isErrorEnabled) return
+        val safeMessage = LogSanitizer.sanitizeMessage(message)
+        val safeThrowable = LogSanitizer.sanitizeThrowable(throwable)
+        if (safeThrowable != null) {
+            logger.error(safeMessage, safeThrowable)
         } else {
-            LoggerFactory.getLogger(tag).error(message)
+            logger.error(safeMessage)
         }
     }
 }

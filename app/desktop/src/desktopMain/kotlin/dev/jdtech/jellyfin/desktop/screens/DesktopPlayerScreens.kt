@@ -239,6 +239,7 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegmentType
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
 import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
 import dev.jdtech.jellyfin.player.core.controller.PlaybackStatus
@@ -323,6 +324,7 @@ fun DesktopMpvVideoSurface(
     modifier: Modifier = Modifier,
 ) {
     val frame by controller.videoFrame.collectAsState()
+    var lastFrameErrorAtMs by remember { mutableLongStateOf(0L) }
     val bitmap =
         remember(frame?.frameId) {
             frame?.let { f ->
@@ -339,6 +341,17 @@ fun DesktopMpvVideoSurface(
                         )
                         .use { it.toComposeImageBitmap() }
                 }
+                    .onFailure { err ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastFrameErrorAtMs >= 5_000L) {
+                            lastFrameErrorAtMs = now
+                            Logger.w(
+                                PLAYER_UI_LOG_TAG,
+                                "Failed to convert video frame ${f.frameId} (${f.width}x${f.height}) to Skia bitmap",
+                                err,
+                            )
+                        }
+                    }
                     .getOrNull()
             }
         }
@@ -1243,6 +1256,8 @@ fun DesktopInWindowPlayerScreen(
     }
 }
 
+private const val PLAYER_UI_LOG_TAG = "DesktopPlayerUI"
+
 private fun pickExternalSubtitleFile(): File? = runCatching {
     val dialog = FileDialog(null as Frame?, "Select Subtitle File", FileDialog.LOAD)
     dialog.setFilenameFilter { _, name ->
@@ -1256,8 +1271,13 @@ private fun pickExternalSubtitleFile(): File? = runCatching {
     dialog.isVisible = true
     val fileName = dialog.file ?: return@runCatching null
     val dir = dialog.directory ?: return@runCatching null
-    File(dir, fileName).takeIf { it.isFile }
+    File(dir, fileName)
+        .takeIf { it.isFile }
+        ?.also {
+            Logger.i(PLAYER_UI_LOG_TAG, "Selected external subtitle file: ${it.name}")
+        }
 }
+    .onFailure { Logger.w(PLAYER_UI_LOG_TAG, "Failed to open external subtitle picker", it) }
     .getOrNull()
 
 @Composable
