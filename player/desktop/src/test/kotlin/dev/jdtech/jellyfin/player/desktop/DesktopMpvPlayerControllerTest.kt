@@ -1,24 +1,42 @@
 package dev.jdtech.jellyfin.player.desktop
 
+import com.sun.jna.Memory
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.ptr.PointerByReference
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
 import dev.jdtech.jellyfin.player.core.controller.DialogueBoostFilter
 import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
 import dev.jdtech.jellyfin.player.core.controller.PlaybackStatus
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import io.mockk.mockk
+import java.io.File
 import kotlin.uuid.Uuid
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 
 class DesktopMpvPlayerControllerTest {
     @Test
-    fun `default options enable gpu-next, hwdec auto-safe, and HDR colorspace hint`() {
+    fun `default options enable libmpv render API, hwdec auto-copy, and sws-fast`() {
         val map = DesktopMpvPlayerController.DEFAULT_OPTIONS.toMap()
-        assertEquals("gpu-next", map["vo"])
-        assertEquals("auto-safe", map["hwdec"])
-        assertEquals("yes", map["target-colorspace-hint"])
+        assertEquals("libmpv", map["vo"])
+        assertEquals("auto-copy", map["hwdec"])
+        assertEquals("yes", map["sws-fast"])
         assertEquals("no", map["osc"])
+        assertEquals("0", map["osd-level"])
+    }
+
+    @Test
+    fun `clampRenderSize preserves aspect ratio and enforces even bounds`() {
+        assertEquals(1920 to 1080, DesktopMpvPlayerController.clampRenderSize(3840, 2160))
+        assertEquals(1280 to 720, DesktopMpvPlayerController.clampRenderSize(1280, 720))
+        assertEquals(16 to 16, DesktopMpvPlayerController.clampRenderSize(4, 6))
+        val (w, h) = DesktopMpvPlayerController.clampRenderSize(2561, 1081)
+        assertTrue(w in 16..1920 && w % 2 == 0)
+        assertTrue(h in 16..1080 && h % 2 == 0)
     }
 
     @Test
@@ -77,5 +95,72 @@ class DesktopMpvPlayerControllerTest {
         assertEquals(AspectRatioMode.CROP, controller.cycleAspectRatioMode())
         assertEquals(AspectRatioMode.STRETCH, controller.cycleAspectRatioMode())
         assertEquals(AspectRatioMode.FIT, controller.cycleAspectRatioMode())
+    }
+
+    @Test
+    fun `setHwdec before initialization persists desiredHwdec and sanitizes input`() {
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+            )
+        assertEquals("auto-copy", controller.desiredHwdec)
+
+        controller.setHwdec("auto-safe")
+        assertEquals("auto-safe", controller.desiredHwdec)
+
+        controller.setHwdec("  no  ")
+        assertEquals("no", controller.desiredHwdec)
+
+        controller.setHwdec("   ")
+        assertEquals("auto-copy", controller.desiredHwdec)
+    }
+
+    @Test
+    fun `libmpv software render context initializes and frees cleanly`() {
+        val candidates =
+            listOf(
+                File(
+                    "../../app/desktop/build/compose/binaries/main/app/Findroid/app/resources/libmpv-2.dll",
+                ),
+                File(
+                    "../../app/desktop/build/libmpv-resources/windows/libmpv-2.dll",
+                ),
+                File(
+                    "app/desktop/build/compose/binaries/main/app/Findroid/app/resources/libmpv-2.dll",
+                ),
+            )
+        val dll = candidates.firstOrNull { it.isFile }
+        Assume.assumeTrue("Bundled libmpv-2.dll not present", dll != null && dll.isFile)
+
+        val lib = Native.load(dll!!.absolutePath, MpvNativeLibrary::class.java)
+        val handle = lib.mpv_create()
+        assertNotNull("mpv_create() returned null", handle)
+        var renderCtx: Pointer? = null
+        try {
+            assertEquals(0, lib.mpv_set_option_string(handle!!, "vo", "libmpv"))
+            assertEquals(0, lib.mpv_initialize(handle))
+
+            val apiTypeMem = Memory(3L).apply { setString(0, "sw") }
+            @Suppress("UNCHECKED_CAST")
+            val params =
+                MpvNativeLibrary.MpvRenderParam().toArray(2)
+                    as Array<MpvNativeLibrary.MpvRenderParam>
+            params[0].type = MpvNativeLibrary.MPV_RENDER_PARAM_API_TYPE
+            params[0].data = apiTypeMem
+            params[0].write()
+            params[1].type = MpvNativeLibrary.MPV_RENDER_PARAM_INVALID
+            params[1].data = null
+            params[1].write()
+
+            val ctxRef = PointerByReference()
+            val rc = lib.mpv_render_context_create(ctxRef, handle, params[0].pointer)
+            assertEquals("mpv_render_context_create failed with $rc", 0, rc)
+            renderCtx = ctxRef.value
+            assertNotNull("mpv_render_context_create returned null context", renderCtx)
+        } finally {
+            renderCtx?.let { lib.mpv_render_context_free(it) }
+            handle?.let { lib.mpv_terminate_destroy(it) }
+        }
     }
 }

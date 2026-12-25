@@ -1,15 +1,18 @@
 package dev.jdtech.jellyfin.player.desktop
 
+import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.ptr.DoubleByReference
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.LongByReference
+import com.sun.jna.ptr.PointerByReference
 
 /**
- * Minimal JNA binding to the `libmpv` C client API (`libmpv-2.dll` on Windows, `libmpv.so.2` on
- * Linux). Keeps desktop video playback free of any local C++/CMake build toolchain.
+ * Minimal JNA binding to the `libmpv` C client and Render APIs (`libmpv-2.dll` on Windows,
+ * `libmpv.so.2` on Linux). Keeps desktop video playback free of any local C++/CMake build toolchain
+ * while allowing pure Compose rendering without AWT heavyweight surfaces.
  */
 interface MpvNativeLibrary : Library {
     fun mpv_create(): Pointer?
@@ -42,9 +45,33 @@ interface MpvNativeLibrary : Library {
 
     fun mpv_wait_event(ctx: Pointer, timeout: Double): MpvEvent?
 
-    fun mpv_free(data: Pointer)
-
     fun mpv_error_string(error: Int): String?
+
+    fun mpv_render_context_create(res: PointerByReference, mpv: Pointer, params: Pointer): Int
+
+    fun mpv_render_context_set_update_callback(
+        ctx: Pointer,
+        callback: MpvRenderUpdateCallback?,
+        callbackCtx: Pointer?,
+    )
+
+    fun mpv_render_context_update(ctx: Pointer): Long
+
+    fun mpv_render_context_render(ctx: Pointer, params: Pointer): Int
+
+    fun mpv_render_context_report_swap(ctx: Pointer)
+
+    fun mpv_render_context_free(ctx: Pointer)
+
+    interface MpvRenderUpdateCallback : Callback {
+        fun invoke(ctx: Pointer?)
+    }
+
+    @Structure.FieldOrder("type", "data")
+    open class MpvRenderParam : Structure() {
+        @JvmField var type: Int = 0
+        @JvmField var data: Pointer? = null
+    }
 
     @Structure.FieldOrder("event_id", "error", "reply_userdata", "data")
     open class MpvEvent : Structure() {
@@ -93,5 +120,14 @@ interface MpvNativeLibrary : Library {
 
         const val MPV_END_FILE_REASON_EOF = 0
         const val MPV_END_FILE_REASON_ERROR = 4
+
+        const val MPV_RENDER_PARAM_INVALID = 0
+        const val MPV_RENDER_PARAM_API_TYPE = 1
+        const val MPV_RENDER_PARAM_SW_SIZE = 17
+        const val MPV_RENDER_PARAM_SW_FORMAT = 18
+        const val MPV_RENDER_PARAM_SW_STRIDE = 19
+        const val MPV_RENDER_PARAM_SW_POINTER = 20
+
+        const val MPV_RENDER_UPDATE_FRAME = 1L
     }
 }
