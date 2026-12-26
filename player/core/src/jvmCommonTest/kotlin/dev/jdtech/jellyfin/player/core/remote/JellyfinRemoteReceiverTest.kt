@@ -1,7 +1,5 @@
 package dev.jdtech.jellyfin.player.core.remote
 
-import android.content.Context
-import android.media.AudioManager
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocket
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
@@ -48,8 +46,7 @@ class JellyfinRemoteReceiverTest {
     private lateinit var sessionChanges: MutableSharedFlow<Unit>
     private lateinit var connectionState: MutableStateFlow<ServerConnectionState>
 
-    private lateinit var context: Context
-    private lateinit var audioManager: AudioManager
+    private lateinit var volumeController: RemoteVolumeController
     private lateinit var jellyfinApi: JellyfinApi
     private lateinit var apiClient: ApiClient
     private lateinit var webSocket: JellyfinWebSocket
@@ -64,10 +61,14 @@ class JellyfinRemoteReceiverTest {
         sessionChanges = MutableSharedFlow(extraBufferCapacity = 4)
         connectionState = MutableStateFlow(ServerConnectionState(isOffline = false))
 
-        audioManager = mockk(relaxed = true)
-        context =
+        volumeController =
             mockk(relaxed = true) {
-                every { getSystemService(AudioManager::class.java) } returns audioManager
+                every { volumeUp() } returns true
+                every { volumeDown() } returns true
+                every { mute() } returns true
+                every { unmute() } returns true
+                every { toggleMute() } returns true
+                every { setVolumePercent(any()) } returns true
             }
         apiClient =
             mockk(relaxed = true) {
@@ -96,12 +97,12 @@ class JellyfinRemoteReceiverTest {
 
     private fun createReceiver(scope: TestScope): JellyfinRemoteReceiver =
         JellyfinRemoteReceiver(
-            context = context,
             jellyfinApi = jellyfinApi,
             repository = repository,
             serverConnectionManager = serverConnectionManager,
             syncPlayManager = lazyOf(syncPlayManager),
             appScope = scope.backgroundScope,
+            volumeController = volumeController,
         )
 
     @Test
@@ -285,6 +286,33 @@ class JellyfinRemoteReceiverTest {
             )
             verify { target.onRemoteAudioTrackSelected(2) }
             verify { target.onRemoteSubtitleTrackSelected(-1) }
+
+            // Volume commands delegate to RemoteVolumeController and notify active target
+            receiver.handleWebSocketMessage(
+                GeneralCommandMessage(
+                    data =
+                        GeneralCommand(
+                            name = GeneralCommandType.VOLUME_UP,
+                            controllingUserId = Uuid.random().toJavaUuid(),
+                            arguments = emptyMap(),
+                        ),
+                    messageId = Uuid.random().toJavaUuid(),
+                ),
+            )
+            receiver.handleWebSocketMessage(
+                GeneralCommandMessage(
+                    data =
+                        GeneralCommand(
+                            name = GeneralCommandType.SET_VOLUME,
+                            controllingUserId = Uuid.random().toJavaUuid(),
+                            arguments = mapOf("Volume" to "65"),
+                        ),
+                    messageId = Uuid.random().toJavaUuid(),
+                ),
+            )
+            verify { volumeController.volumeUp() }
+            verify { volumeController.setVolumePercent(65) }
+            verify(exactly = 2) { target.onRemoteVolumeChanged() }
 
             // DisplayContent is intentionally ignored (must not emit navigation events)
             receiver.handleWebSocketMessage(

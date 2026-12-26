@@ -285,3 +285,17 @@ sealed interface SyncPlayNavigationEvent {
         val startPositionMs: Long,
     ) : SyncPlayNavigationEvent
 }
+
+interface SyncPlayErrorMessages {
+    val loadGroupsError: String
+    val createGroupError: String
+    val joinGroupError: String
+    val websocketConnectError: String
+}
+
+object DefaultSyncPlayErrorMessages : SyncPlayErrorMessages {
+    override val loadGroupsError: String = "Failed to load SyncPlay groups"
+    override val createGroupError: String = "Failed to create SyncPlay group"
+    override val joinGroupError: String = "Failed to join SyncPlay group"
+    override val websocketConnectError: String = "Unable to connect to SyncPlay WebSocket"
+}

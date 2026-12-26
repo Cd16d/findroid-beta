@@ -3,8 +3,9 @@ package dev.jdtech.jellyfin.desktop.di
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountManagementViewModel
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountUnlockViewModel
 import dev.jdtech.jellyfin.desktop.logging.DesktopLogging
-import dev.jdtech.jellyfin.desktop.syncplay.DesktopSyncPlayController
-import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
+import dev.jdtech.jellyfin.desktop.remote.DesktopMpvRemoteVolumeController
+import dev.jdtech.jellyfin.player.core.remote.RemoteVolumeController
+import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
 import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
@@ -20,12 +21,8 @@ val desktopAppModule = module {
         )
     }
 
-    single {
-        DesktopSyncPlayController(
-            jellyfinApi = get(),
-            connectionMonitor = get(),
-            scope = get(ApplicationScopeQualifier),
-        )
+    single<RemoteVolumeController> {
+        DesktopMpvRemoteVolumeController(get<DesktopMpvPlayerController>())
     }
 
     viewModelOf(::DesktopAccountUnlockViewModel)

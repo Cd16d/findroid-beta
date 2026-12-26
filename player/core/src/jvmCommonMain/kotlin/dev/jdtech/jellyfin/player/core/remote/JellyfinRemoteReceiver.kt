@@ -1,12 +1,11 @@
 package dev.jdtech.jellyfin.player.core.remote
 
-import android.content.Context
-import android.media.AudioManager
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
 import dev.jdtech.jellyfin.models.toDomain
 import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.concurrent.atomic.AtomicLong
@@ -28,7 +27,6 @@ import org.jellyfin.sdk.model.api.PlayCommand
 import org.jellyfin.sdk.model.api.PlayMessage
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
-import timber.log.Timber
 
 sealed interface RemoteNavigationEvent {
     data class LaunchPlayer(
@@ -74,17 +72,34 @@ interface RemotePlaybackTarget {
     fun onRemoteVolumeChanged()
 }
 
+/** Platform-neutral volume controller for incoming Jellyfin remote-control commands. */
+interface RemoteVolumeController {
+    fun volumeUp(): Boolean = false
+
+    fun volumeDown(): Boolean = false
+
+    fun mute(): Boolean = false
+
+    fun unmute(): Boolean = false
+
+    fun toggleMute(): Boolean = false
+
+    fun setVolumePercent(percent: Int): Boolean = false
+}
+
+object NoOpRemoteVolumeController : RemoteVolumeController
+
 /**
  * Coordinates the shared [JellyfinApi.webSocket] lifecycle, advertises remote-control capabilities
- * (Phone and TV), and dispatches incoming Jellyfin remote-control commands.
+ * (Phone, TV, and Desktop), and dispatches incoming Jellyfin remote-control commands.
  */
 class JellyfinRemoteReceiver(
-    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val repository: JellyfinRepository,
     private val serverConnectionManager: ServerConnectionManager,
     private val syncPlayManager: Lazy<SyncPlayManager>,
     private val appScope: CoroutineScope,
+    private val volumeController: RemoteVolumeController = NoOpRemoteVolumeController,
 ) {
     private val _navigationEvents =
         MutableSharedFlow<RemoteNavigationEvent>(
@@ -226,7 +241,7 @@ class JellyfinRemoteReceiver(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.w(e, "Failed to post remote capabilities")
+            Logger.w(TAG, "Failed to post remote capabilities", e)
         }
     }
 
@@ -288,15 +303,23 @@ class JellyfinRemoteReceiver(
         val command = message.data ?: return
         val args = command.arguments.orEmpty()
         when (command.name) {
-            GeneralCommandType.VOLUME_UP -> adjustAudioVolume(AudioManager.ADJUST_RAISE)
-            GeneralCommandType.VOLUME_DOWN -> adjustAudioVolume(AudioManager.ADJUST_LOWER)
-            GeneralCommandType.MUTE -> adjustAudioVolume(AudioManager.ADJUST_MUTE)
-            GeneralCommandType.UNMUTE -> adjustAudioVolume(AudioManager.ADJUST_UNMUTE)
-            GeneralCommandType.TOGGLE_MUTE -> adjustAudioVolume(AudioManager.ADJUST_TOGGLE_MUTE)
+            GeneralCommandType.VOLUME_UP ->
+                if (volumeController.volumeUp()) activePlaybackTarget?.onRemoteVolumeChanged()
+            GeneralCommandType.VOLUME_DOWN ->
+                if (volumeController.volumeDown()) activePlaybackTarget?.onRemoteVolumeChanged()
+            GeneralCommandType.MUTE ->
+                if (volumeController.mute()) activePlaybackTarget?.onRemoteVolumeChanged()
+            GeneralCommandType.UNMUTE ->
+                if (volumeController.unmute()) activePlaybackTarget?.onRemoteVolumeChanged()
+            GeneralCommandType.TOGGLE_MUTE ->
+                if (volumeController.toggleMute()) activePlaybackTarget?.onRemoteVolumeChanged()
             GeneralCommandType.SET_VOLUME -> {
                 val volumePercent = args.argIgnoreCase("Volume")?.toFloatOrNull()?.roundToInt()
-                if (volumePercent != null) {
-                    setAudioVolumePercent(volumePercent.coerceIn(0, 100))
+                if (
+                    volumePercent != null &&
+                        volumeController.setVolumePercent(volumePercent.coerceIn(0, 100))
+                ) {
+                    activePlaybackTarget?.onRemoteVolumeChanged()
                 }
             }
             GeneralCommandType.SET_AUDIO_STREAM_INDEX -> {
@@ -344,37 +367,6 @@ class JellyfinRemoteReceiver(
         }
     }
 
-    private fun adjustAudioVolume(direction: Int) {
-        val audioManager = context.getSystemService(AudioManager::class.java) ?: return
-        try {
-            audioManager.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                direction,
-                AudioManager.FLAG_SHOW_UI,
-            )
-            activePlaybackTarget?.onRemoteVolumeChanged()
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to adjust stream volume")
-        }
-    }
-
-    private fun setAudioVolumePercent(percent: Int) {
-        val audioManager = context.getSystemService(AudioManager::class.java) ?: return
-        try {
-            val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            if (maxVolume <= 0) return
-            val targetIndex = ((percent / 100f) * maxVolume).roundToInt().coerceIn(0, maxVolume)
-            audioManager.setStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                targetIndex,
-                AudioManager.FLAG_SHOW_UI,
-            )
-            activePlaybackTarget?.onRemoteVolumeChanged()
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to set stream volume")
-        }
-    }
-
     private fun Map<String, String>.argIgnoreCase(key: String): String? =
         entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
 
@@ -384,6 +376,7 @@ class JellyfinRemoteReceiver(
             jellyfinApi.userId != null
 
     companion object {
+        private const val TAG = "JellyfinRemoteReceiver"
         private const val BACKGROUND_GRACE_MS = 5_000L
 
         val TV_NAV_COMMANDS: List<GeneralCommandType> =

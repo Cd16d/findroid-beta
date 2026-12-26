@@ -486,6 +486,10 @@ fun DesktopInWindowPlayerScreen(
     showSkipButtonCommercial: Boolean = true,
     nextEpisodeThresholdSeconds: Int = 0,
     syncPlaySummary: String? = null,
+    syncPlayBannerMessage: String? = null,
+    syncPlayTelemetrySummary: String? = null,
+    onSyncPlayTogglePlayPause: (() -> Unit)? = null,
+    onSyncPlaySeekTo: ((Long) -> Unit)? = null,
     onOpenSyncPlayPanel: (() -> Unit)? = null,
     currentItem: FindroidItem? = null,
     seasons: List<FindroidSeason> = emptyList(),
@@ -548,6 +552,7 @@ fun DesktopInWindowPlayerScreen(
     val currentGestureSeekEnabled by rememberUpdatedState(gestureSeekEnabled)
     val currentGestureQuickSpeedEnabled by rememberUpdatedState(gestureQuickSpeedEnabled)
     val currentSyncPlaySummary by rememberUpdatedState(syncPlaySummary)
+    val currentOnSyncPlaySeekTo by rememberUpdatedState(onSyncPlaySeekTo)
     val currentSeekBackMs by rememberUpdatedState(seekBackMs)
     val currentSeekForwardMs by rememberUpdatedState(seekForwardMs)
     val currentOnToggleFullscreen by rememberUpdatedState(onToggleFullscreen)
@@ -858,17 +863,38 @@ fun DesktopInWindowPlayerScreen(
                     when (event.key) {
                         Key.Spacebar,
                         Key.K -> {
-                            controller.togglePlayPause()
+                            if (onSyncPlayTogglePlayPause != null) {
+                                onSyncPlayTogglePlayPause()
+                            } else {
+                                controller.togglePlayPause()
+                            }
                             true
                         }
                         Key.DirectionLeft,
                         Key.J -> {
-                            controller.seekBy(-seekBackMs)
+                            if (onSyncPlaySeekTo != null) {
+                                onSyncPlaySeekTo(
+                                    (state.positionMs - seekBackMs).coerceAtLeast(0L),
+                                )
+                            } else {
+                                controller.seekBy(-seekBackMs)
+                            }
                             true
                         }
                         Key.DirectionRight,
                         Key.L -> {
-                            controller.seekBy(seekForwardMs)
+                            if (onSyncPlaySeekTo != null) {
+                                val maxDur = state.durationMs.coerceAtLeast(0L)
+                                val target =
+                                    if (maxDur > 0L) {
+                                        (state.positionMs + seekForwardMs).coerceAtMost(maxDur)
+                                    } else {
+                                        state.positionMs + seekForwardMs
+                                    }
+                                onSyncPlaySeekTo(target)
+                            } else {
+                                controller.seekBy(seekForwardMs)
+                            }
                             true
                         }
                         Key.DirectionUp -> {
@@ -1028,7 +1054,11 @@ fun DesktopInWindowPlayerScreen(
                         isSeries = isSeries,
                         onSeek = { fraction ->
                             val target = (fraction * state.durationMs.coerceAtLeast(1L)).toLong()
-                            controller.seekTo(target)
+                            if (onSyncPlaySeekTo != null) {
+                                onSyncPlaySeekTo(target)
+                            } else {
+                                controller.seekTo(target)
+                            }
                             lastInteraction++
                         },
                         onScrubbingChanged = { scrubbing, posMs, _ ->
@@ -1046,11 +1076,24 @@ fun DesktopInWindowPlayerScreen(
                         hasPreviousItem = hasPreviousItem,
                         hasNextItem = hasNextItem,
                         onPlayPause = {
-                            controller.togglePlayPause()
+                            if (onSyncPlayTogglePlayPause != null) {
+                                onSyncPlayTogglePlayPause()
+                            } else {
+                                controller.togglePlayPause()
+                            }
                             lastInteraction++
                         },
                         onSeekRelative = { delta ->
-                            controller.seekBy(delta)
+                            if (onSyncPlaySeekTo != null) {
+                                val maxDur = state.durationMs.coerceAtLeast(0L)
+                                val target =
+                                    (state.positionMs + delta).coerceAtLeast(0L).let {
+                                        if (maxDur > 0L) it.coerceAtMost(maxDur) else it
+                                    }
+                                onSyncPlaySeekTo(target)
+                            } else {
+                                controller.seekBy(delta)
+                            }
                             lastInteraction++
                         },
                         onPreviousItem = onPreviousItem,
@@ -1123,11 +1166,39 @@ fun DesktopInWindowPlayerScreen(
                                                 return@detectTapGestures
                                             }
                                             val w = containerWidthPx.toFloat().coerceAtLeast(1f)
+                                            val seekCb = currentOnSyncPlaySeekTo
                                             when {
-                                                offset.x < w / 3f ->
-                                                    controller.seekBy(-currentSeekBackMs)
-                                                offset.x > w * 2f / 3f ->
-                                                    controller.seekBy(currentSeekForwardMs)
+                                                offset.x < w / 3f -> {
+                                                    if (seekCb != null) {
+                                                        seekCb(
+                                                            (currentState.positionMs -
+                                                                    currentSeekBackMs)
+                                                                .coerceAtLeast(0L),
+                                                        )
+                                                    } else {
+                                                        controller.seekBy(-currentSeekBackMs)
+                                                    }
+                                                }
+                                                offset.x > w * 2f / 3f -> {
+                                                    if (seekCb != null) {
+                                                        val maxDur =
+                                                            currentState.durationMs.coerceAtLeast(
+                                                                0L,
+                                                            )
+                                                        val raw =
+                                                            currentState.positionMs +
+                                                                currentSeekForwardMs
+                                                        seekCb(
+                                                            if (maxDur > 0L) {
+                                                                raw.coerceAtMost(maxDur)
+                                                            } else {
+                                                                raw
+                                                            },
+                                                        )
+                                                    } else {
+                                                        controller.seekBy(currentSeekForwardMs)
+                                                    }
+                                                }
                                                 else -> currentOnToggleFullscreen()
                                             }
                                             lastInteraction++
@@ -1230,20 +1301,38 @@ fun DesktopInWindowPlayerScreen(
                     isSubtitleOptionsExpanded = isSubtitleOptionsExpanded,
                     sleepTimerStatus = sleepTimerStatus,
                     syncPlaySummary = syncPlaySummary,
+                    syncPlayTelemetrySummary = syncPlayTelemetrySummary,
                     hasPreviousItem = hasPreviousItem,
                     hasNextItem = hasNextItem,
                     onBack = ::handleBackAction,
                     onTogglePlayPause = {
-                        controller.togglePlayPause()
+                        if (onSyncPlayTogglePlayPause != null) {
+                            onSyncPlayTogglePlayPause()
+                        } else {
+                            controller.togglePlayPause()
+                        }
                         lastInteraction++
                     },
                     onSeekBy = { delta ->
-                        controller.seekBy(delta)
+                        if (onSyncPlaySeekTo != null) {
+                            val maxDur = state.durationMs.coerceAtLeast(0L)
+                            val target =
+                                (state.positionMs + delta).coerceAtLeast(0L).let {
+                                    if (maxDur > 0L) it.coerceAtMost(maxDur) else it
+                                }
+                            onSyncPlaySeekTo(target)
+                        } else {
+                            controller.seekBy(delta)
+                        }
                         lastInteraction++
                     },
                     onSeekProgress = { fraction ->
                         val target = (fraction * state.durationMs.coerceAtLeast(1L)).toLong()
-                        controller.seekTo(target)
+                        if (onSyncPlaySeekTo != null) {
+                            onSyncPlaySeekTo(target)
+                        } else {
+                            controller.seekTo(target)
+                        }
                         lastInteraction++
                     },
                     onScrubbingChanged = { scrubbing, posMs, touchX ->
@@ -1301,6 +1390,40 @@ fun DesktopInWindowPlayerScreen(
                     onPreviousItem = onPreviousItem,
                     onNextItem = onNextItem,
                 )
+
+                // SyncPlay status / notification glass banner pill
+                AnimatedVisibility(
+                    visible = !syncPlayBannerMessage.isNullOrBlank() && !isQuickSpeedActive,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = GlassBackgroundColor,
+                        border = GlassBorderStroke,
+                        contentColor = Color.White,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_syncplay),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = syncPlayBannerMessage.orEmpty(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
 
                 // Quick speed 2.0x indicator pill
                 AnimatedVisibility(
@@ -1509,6 +1632,7 @@ private fun DesktopPlayerHudContent(
     isSubtitleOptionsExpanded: Boolean,
     sleepTimerStatus: DesktopSleepTimerStatus,
     syncPlaySummary: String?,
+    syncPlayTelemetrySummary: String? = null,
     hasPreviousItem: Boolean,
     hasNextItem: Boolean,
     onBack: () -> Unit,
@@ -1581,6 +1705,7 @@ private fun DesktopPlayerHudContent(
                 isPlaying = state.isPlaying,
                 isBuffering = isBuffering,
                 syncPlaySummary = syncPlaySummary,
+                syncPlayTelemetrySummary = syncPlayTelemetrySummary,
                 onBack = onBack,
                 onOpenSleepTimer = onOpenSleepTimer,
                 onOpenSyncPlay = onOpenSyncPlay,
@@ -1789,6 +1914,7 @@ private fun DesktopPlayerTopBar(
     isPlaying: Boolean,
     isBuffering: Boolean,
     syncPlaySummary: String?,
+    syncPlayTelemetrySummary: String? = null,
     onBack: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenSyncPlay: () -> Unit,
@@ -1891,29 +2017,49 @@ private fun DesktopPlayerTopBar(
             }
 
             if (!syncPlaySummary.isNullOrBlank()) {
-                Surface(
-                    onClick = onOpenSyncPlay,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    if (!syncPlayTelemetrySummary.isNullOrBlank()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = GlassBackgroundColor,
+                            border = GlassBorderStroke,
+                            contentColor = Color.White.copy(alpha = 0.85f),
+                        ) {
+                            Text(
+                                text = syncPlayTelemetrySummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onOpenSyncPlay,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_syncplay),
-                            contentDescription = stringResource(Res.string.syncplay_title),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = syncPlaySummary,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_syncplay),
+                                contentDescription = stringResource(Res.string.syncplay_title),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = syncPlaySummary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -4047,6 +4193,62 @@ private fun DesktopPlayerV4SettingsPopupPreview() {
                 isSubtitleOptionsExpanded = false,
                 sleepTimerStatus = DesktopSleepTimerStatus(),
                 syncPlaySummary = null,
+                hasPreviousItem = true,
+                hasNextItem = true,
+                onBack = {},
+                onTogglePlayPause = {},
+                onSeekBy = {},
+                onSeekProgress = {},
+                onScrubbingChanged = { _, _, _ -> },
+                onVolumeChange = {},
+                onToggleMute = {},
+                onToggleFullscreen = {},
+                onEnterPip = {},
+                onTogglePopup = {},
+                onDismissPopup = {},
+                onSettingsSubPageChange = {},
+                onOpenChapters = {},
+                onSelectAudio = {},
+                onSelectSubtitle = {},
+                onToggleSubtitleOptions = {},
+                onSubtitleDelayChange = {},
+                onLoadExternalSubtitle = {},
+                onSelectDialogueBoost = {},
+                onSelectSpeed = {},
+                onSelectAspectRatio = {},
+                onAmbientModeToggle = {},
+                onSelectSleepTimer = {},
+                onOpenSleepTimer = {},
+                onOpenSyncPlay = {},
+                onPreviousItem = {},
+                onNextItem = {},
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopPlayerSyncPlayHudPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(1100.dp).height(640.dp).background(Color(0xFF141820))) {
+            DesktopPlayerHudContent(
+                title = "S01E01 - Pilot",
+                subtitle = "Breaking Bad",
+                state = samplePreviewPlayerState(),
+                isVisible = true,
+                isFullscreen = false,
+                isScrubbing = false,
+                scrubPositionMs = 0L,
+                showChapterMarkers = true,
+                isSeries = true,
+                activePopup = null,
+                settingsSubPage = DesktopSettingsSubPage.MAIN,
+                isAmbientModeEnabled = true,
+                isSubtitleOptionsExpanded = false,
+                sleepTimerStatus = DesktopSleepTimerStatus(),
+                syncPlaySummary = "Movie Night (3)",
+                syncPlayTelemetrySummary = "RTT 34 ms · Drift +12 ms",
                 hasPreviousItem = true,
                 hasNextItem = true,
                 onBack = {},

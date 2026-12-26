@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.cancel
@@ -123,6 +124,7 @@ import dev.jdtech.jellyfin.desktop.resources.player_pause
 import dev.jdtech.jellyfin.desktop.resources.player_play
 import dev.jdtech.jellyfin.desktop.resources.player_previous
 import dev.jdtech.jellyfin.desktop.resources.remote_devices
+import dev.jdtech.jellyfin.desktop.resources.remote_message_default_header
 import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.player.core.controller.PlayerChapterInfo
@@ -2028,5 +2030,77 @@ private fun DesktopRemoteDeviceDialogPreview() {
             onDisconnect = {},
             onDismiss = {},
         )
+    }
+}
+
+/** Floating toast banner shown when a Jellyfin `DisplayMessage` remote command arrives. */
+@Composable
+fun DesktopRemoteMessageBanner(
+    header: String?,
+    text: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = CentralShapes.LargeCard,
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shadowElevation = 8.dp,
+        modifier = modifier.widthIn(min = 280.dp, max = 480.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_cast),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text =
+                        header?.takeIf { it.isNotBlank() }
+                            ?: stringResource(Res.string.remote_message_default_header),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (text.isNotBlank()) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_x),
+                    contentDescription = stringResource(Res.string.close),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopRemoteMessageBannerPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.padding(24.dp)) {
+            DesktopRemoteMessageBanner(
+                header = "Jellyfin Server",
+                text = "Scheduled maintenance in 10 minutes.",
+                onDismiss = {},
+            )
+        }
     }
 }

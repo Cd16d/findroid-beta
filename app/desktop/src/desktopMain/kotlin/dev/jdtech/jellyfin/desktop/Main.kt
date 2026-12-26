@@ -1,5 +1,8 @@
 package dev.jdtech.jellyfin.desktop
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +49,7 @@ import dev.jdtech.jellyfin.desktop.components.DesktopAccountUnlockOverlay
 import dev.jdtech.jellyfin.desktop.components.DesktopCastExpandedSidePanel
 import dev.jdtech.jellyfin.desktop.components.DesktopCastMiniPlayer
 import dev.jdtech.jellyfin.desktop.components.DesktopRemoteDeviceDialog
+import dev.jdtech.jellyfin.desktop.components.DesktopRemoteMessageBanner
 import dev.jdtech.jellyfin.desktop.components.DesktopSettingsCategory
 import dev.jdtech.jellyfin.desktop.components.DesktopSettingsModal
 import dev.jdtech.jellyfin.desktop.components.DesktopShell
@@ -57,10 +61,27 @@ import dev.jdtech.jellyfin.desktop.logging.DesktopLogging
 import dev.jdtech.jellyfin.desktop.player.DesktopTrickplayCache
 import dev.jdtech.jellyfin.desktop.player.DesktopVideoQualityOption
 import dev.jdtech.jellyfin.desktop.player.resolvePlaybackRequest
+import dev.jdtech.jellyfin.desktop.remote.DesktopRemotePlaybackTarget
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.chapter_fallback
 import dev.jdtech.jellyfin.desktop.resources.syncplay_active_summary
+import dev.jdtech.jellyfin.desktop.resources.syncplay_group_left
+import dev.jdtech.jellyfin.desktop.resources.syncplay_group_not_found
+import dev.jdtech.jellyfin.desktop.resources.syncplay_library_access_denied
+import dev.jdtech.jellyfin.desktop.resources.syncplay_paused_by_group
+import dev.jdtech.jellyfin.desktop.resources.syncplay_reconnected
+import dev.jdtech.jellyfin.desktop.resources.syncplay_resumed_by_group
+import dev.jdtech.jellyfin.desktop.resources.syncplay_seeked_by_group
+import dev.jdtech.jellyfin.desktop.resources.syncplay_skip_to_sync
+import dev.jdtech.jellyfin.desktop.resources.syncplay_status_disconnected
+import dev.jdtech.jellyfin.desktop.resources.syncplay_status_reconnecting
+import dev.jdtech.jellyfin.desktop.resources.syncplay_stopped_by_group
+import dev.jdtech.jellyfin.desktop.resources.syncplay_telemetry_drift_ms
+import dev.jdtech.jellyfin.desktop.resources.syncplay_telemetry_rtt_ms
+import dev.jdtech.jellyfin.desktop.resources.syncplay_user_joined
+import dev.jdtech.jellyfin.desktop.resources.syncplay_user_left
+import dev.jdtech.jellyfin.desktop.resources.syncplay_waiting_for_group
 import dev.jdtech.jellyfin.desktop.screens.DesktopAccountManagementScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopAddServerScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopDownloadsScreen
@@ -81,7 +102,7 @@ import dev.jdtech.jellyfin.desktop.screens.DesktopServerAddressesScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopServersScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopShowDetailScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopUsersScreen
-import dev.jdtech.jellyfin.desktop.syncplay.DesktopSyncPlayController
+import dev.jdtech.jellyfin.desktop.syncplay.DesktopSyncPlayBridge
 import dev.jdtech.jellyfin.di.desktopCoreModule
 import dev.jdtech.jellyfin.film.di.commonFilmModule
 import dev.jdtech.jellyfin.film.presentation.account.AccountAction
@@ -101,6 +122,15 @@ import dev.jdtech.jellyfin.platform.PlatformPaths
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
 import dev.jdtech.jellyfin.player.core.controller.RemoteSessionController
 import dev.jdtech.jellyfin.player.core.di.desktopPlayerCoreModule
+import dev.jdtech.jellyfin.player.core.presentation.remote.RemoteControlViewModel
+import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.remote.RemoteNavigationEvent
+import dev.jdtech.jellyfin.player.core.remote.RemoteUiEvent
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayConnectionStatus
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNavigationEvent
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNotification
+import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeSync
 import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
 import dev.jdtech.jellyfin.player.desktop.di.desktopPlayerModule
 import dev.jdtech.jellyfin.repository.JellyfinRepository
@@ -120,8 +150,12 @@ import java.awt.event.WindowFocusListener
 import java.awt.event.WindowStateListener
 import java.net.URI
 import java.util.Locale
+import kotlin.math.roundToLong
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.GroupStateType
+import org.jellyfin.sdk.model.api.SendCommandType
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.KoinApplication
@@ -237,16 +271,20 @@ private fun ApplicationScope.DesktopRoot() {
     val repository: JellyfinRepository = koinInject()
     val playerController: DesktopMpvPlayerController = koinInject()
     val remoteController: RemoteSessionController = koinInject()
-    val syncPlayController: DesktopSyncPlayController = koinInject()
+    val syncPlayManager: SyncPlayManager = koinInject()
+    val syncPlayTimeSync: SyncPlayTimeSync = koinInject()
     val accountSecurityManager: AccountSecurityManager = koinInject()
     val mainViewModel: MainViewModel = koinViewModel()
     val accountViewModel: AccountViewModel = koinViewModel()
+    val syncPlayViewModel: SyncPlayViewModel = koinViewModel()
+    val remoteControlViewModel: RemoteControlViewModel = koinViewModel()
 
     val mainState by mainViewModel.state.collectAsState()
     val accountState by accountViewModel.state.collectAsState()
     val playerState by playerController.state.collectAsState()
     val remoteState by remoteController.state.collectAsState()
-    val syncPlayState by syncPlayController.state.collectAsState()
+    val syncPlayState by syncPlayViewModel.state.collectAsState()
+    val syncPlayTelemetry by syncPlayManager.telemetry.collectAsState()
     val themePref by
         appPreferences.observe(appPreferences.theme).collectAsState(Theme.SYSTEM.name.lowercase())
     val playerGesturesEnabled by
@@ -445,10 +483,44 @@ private fun ApplicationScope.DesktopRoot() {
         syncPlayState.activeGroup?.let { group ->
             stringResource(
                 Res.string.syncplay_active_summary,
-                group.name,
-                syncPlayState.participantCount,
+                group.groupName,
+                syncPlayState.totalSessionCount,
             )
         }
+    val syncPlayTelemetrySummary =
+        if (syncPlayState.isActive && syncPlayTelemetry.isCalibrated) {
+            val rttText =
+                stringResource(Res.string.syncplay_telemetry_rtt_ms, syncPlayTelemetry.rttMs)
+            val driftText =
+                stringResource(
+                    Res.string.syncplay_telemetry_drift_ms,
+                    syncPlayTelemetry.driftMs.roundToLong(),
+                )
+            "$rttText · $driftText"
+        } else {
+            null
+        }
+    var syncPlayTransientBanner by remember { mutableStateOf<String?>(null) }
+    var syncPlayTransientSeq by remember { mutableStateOf(0L) }
+    var activeRemoteMessage by remember { mutableStateOf<RemoteUiEvent.DisplayMessage?>(null) }
+    var activeRemoteMessageSeq by remember { mutableStateOf(0L) }
+
+    val syncPlayPersistentBanner =
+        when {
+            syncPlayState.isActive &&
+                (syncPlayState.connectionStatus == SyncPlayConnectionStatus.RECONNECTING ||
+                    syncPlayState.connectionStatus == SyncPlayConnectionStatus.CONNECTING) ->
+                stringResource(Res.string.syncplay_status_reconnecting)
+            syncPlayState.isActive &&
+                syncPlayState.connectionStatus == SyncPlayConnectionStatus.DISCONNECTED ->
+                stringResource(Res.string.syncplay_status_disconnected)
+            syncPlayState.isActive &&
+                (syncPlayState.activeGroup?.state == GroupStateType.WAITING ||
+                    syncPlayState.isCommandPending) ->
+                stringResource(Res.string.syncplay_waiting_for_group)
+            else -> null
+        }
+    val syncPlayBannerMessage = syncPlayPersistentBanner ?: syncPlayTransientBanner
 
     var activePlayerItem by remember { mutableStateOf<FindroidItem?>(null) }
     var activeQualityKey by remember {
@@ -474,16 +546,79 @@ private fun ApplicationScope.DesktopRoot() {
     }
 
     LaunchedEffect(Unit) {
-        syncPlayController.refreshGroups()
+        remoteControlViewModel.receiver.configureDeviceCapabilities(supportsTvNavigation = false)
+        remoteControlViewModel.receiver.onAppForegrounded()
+        syncPlayViewModel.refreshGroups()
         accountViewModel.loadData()
         accountViewModel.events.collect { event ->
             if (event is AccountEvent.UserSwitched) {
                 appState.isAccountMenuOpen = false
                 accountViewModel.loadData()
-                syncPlayController.refreshGroups()
+                syncPlayViewModel.refreshGroups()
                 appState.navigate(DesktopRoute.Home, clearHistory = true)
             }
         }
+    }
+
+    LaunchedEffect(remoteState.isConnected) {
+        if (remoteState.isConnected) {
+            syncPlayViewModel.onBeforeCastConnected()
+        }
+    }
+
+    LaunchedEffect(syncPlayManager) {
+        syncPlayManager.notifications.collect { notification ->
+            val msg =
+                when (notification) {
+                    is SyncPlayNotification.UserJoined ->
+                        getString(Res.string.syncplay_user_joined, notification.username)
+                    is SyncPlayNotification.UserLeft ->
+                        getString(Res.string.syncplay_user_left, notification.username)
+                    is SyncPlayNotification.RemoteCommandReceived ->
+                        when (notification.command) {
+                            SendCommandType.PAUSE -> getString(Res.string.syncplay_paused_by_group)
+                            SendCommandType.UNPAUSE ->
+                                getString(Res.string.syncplay_resumed_by_group)
+                            SendCommandType.SEEK -> getString(Res.string.syncplay_seeked_by_group)
+                            SendCommandType.STOP -> getString(Res.string.syncplay_stopped_by_group)
+                        }
+                    SyncPlayNotification.Reconnected -> getString(Res.string.syncplay_reconnected)
+                    SyncPlayNotification.GroupLeft -> getString(Res.string.syncplay_group_left)
+                    SyncPlayNotification.GroupDoesNotExist ->
+                        getString(Res.string.syncplay_group_not_found)
+                    SyncPlayNotification.LibraryAccessDenied ->
+                        getString(Res.string.syncplay_library_access_denied)
+                    SyncPlayNotification.SkipToSync -> getString(Res.string.syncplay_skip_to_sync)
+                    is SyncPlayNotification.Error -> notification.message
+                }
+            if (msg.isNotBlank()) {
+                syncPlayTransientBanner = msg
+                syncPlayTransientSeq++
+            }
+        }
+    }
+
+    LaunchedEffect(syncPlayTransientBanner, syncPlayTransientSeq) {
+        if (syncPlayTransientBanner != null) {
+            delay(2_500L)
+            syncPlayTransientBanner = null
+        }
+    }
+
+    LaunchedEffect(remoteControlViewModel) {
+        remoteControlViewModel.uiEvents.collect { event ->
+            if (event is RemoteUiEvent.DisplayMessage) {
+                activeRemoteMessage = event
+                activeRemoteMessageSeq++
+            }
+        }
+    }
+
+    LaunchedEffect(activeRemoteMessage, activeRemoteMessageSeq) {
+        val current = activeRemoteMessage ?: return@LaunchedEffect
+        val timeoutMs = (current.timeoutMs ?: 5_000L).coerceIn(1_500L, 15_000L)
+        delay(timeoutMs)
+        activeRemoteMessage = null
     }
 
     LaunchedEffect(
@@ -526,6 +661,7 @@ private fun ApplicationScope.DesktopRoot() {
         replaceCurrentPlayer: Boolean = false,
         qualityKeyOverride: String? = null,
         startPositionOverrideMs: Long? = null,
+        skipSyncPlayQueueStart: Boolean = false,
     ) {
         scope.launch {
             val chosenKey =
@@ -537,6 +673,9 @@ private fun ApplicationScope.DesktopRoot() {
                 MAIN_LOG_TAG,
                 "Preparing local playback for item=${item.id} ('${item.name}', quality=${quality.key}, replace=$replaceCurrentPlayer)",
             )
+            if (!skipSyncPlayQueueStart && syncPlayState.isActive) {
+                syncPlayViewModel.startPlayback(item.id, startPosMs)
+            }
             val chapterFallbackLabel = getString(Res.string.chapter_fallback, 1)
             val chapterPrefix = chapterFallbackLabel.substringBefore("1").trim()
             val req =
@@ -562,6 +701,88 @@ private fun ApplicationScope.DesktopRoot() {
             appState.navigate(DesktopRoute.Player(req))
         }
     }
+
+    LaunchedEffect(syncPlayViewModel) {
+        syncPlayViewModel.navigationEvents.collect { event ->
+            if (event is SyncPlayNavigationEvent.LaunchPlayer) {
+                val item =
+                    runCatching { repository.getItem(event.itemId) }
+                        .onFailure {
+                            Logger.w(
+                                MAIN_LOG_TAG,
+                                "Failed to load SyncPlay item=${event.itemId}",
+                                it,
+                            )
+                        }
+                        .getOrNull() ?: return@collect
+                playItemLocally(
+                    item = item,
+                    replaceCurrentPlayer = true,
+                    startPositionOverrideMs = event.startPositionMs,
+                    skipSyncPlayQueueStart = true,
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(remoteControlViewModel) {
+        remoteControlViewModel.navigationEvents.collect { event ->
+            if (event is RemoteNavigationEvent.LaunchPlayer) {
+                val item =
+                    runCatching { repository.getItem(event.itemId) }
+                        .onFailure {
+                            Logger.w(
+                                MAIN_LOG_TAG,
+                                "Failed to load remote Play item=${event.itemId}",
+                                it,
+                            )
+                        }
+                        .getOrNull() ?: return@collect
+                playItemLocally(
+                    item = item,
+                    replaceCurrentPlayer = true,
+                    startPositionOverrideMs = event.startPositionMs,
+                    skipSyncPlayQueueStart = true,
+                )
+            }
+        }
+    }
+
+    val syncPlayBridge =
+        remember(playerController, syncPlayManager, syncPlayTimeSync) {
+            DesktopSyncPlayBridge(
+                controller = playerController,
+                syncPlayManager = syncPlayManager,
+                timeSync = syncPlayTimeSync,
+                scope = scope,
+                onLoadGroupItem = { itemId, startPosMs ->
+                    scope.launch {
+                        val item =
+                            runCatching { repository.getItem(itemId) }
+                                .onFailure {
+                                    Logger.w(
+                                        MAIN_LOG_TAG,
+                                        "Failed to load SyncPlay queue item=$itemId",
+                                        it,
+                                    )
+                                }
+                                .getOrNull() ?: return@launch
+                        playItemLocally(
+                            item = item,
+                            replaceCurrentPlayer = true,
+                            startPositionOverrideMs = startPosMs,
+                            skipSyncPlayQueueStart = true,
+                        )
+                    }
+                },
+                onClosePlayer = {
+                    playerController.stop()
+                    if (appState.currentRoute is DesktopRoute.Player) {
+                        appState.goBack()
+                    }
+                },
+            )
+        }
 
     SharedFindroidTheme(darkTheme = isDarkTheme) {
         // Main borderless desktop window with integrated work-area header controls
@@ -708,6 +929,9 @@ private fun ApplicationScope.DesktopRoot() {
                     object : WindowFocusListener {
                         override fun windowGainedFocus(e: WindowEvent?) {
                             accountSecurityManager.onAppForegrounded()
+                            syncPlayViewModel.onAppForegrounded()
+                            syncPlayManager.setAppBackgrounded(false)
+                            remoteControlViewModel.receiver.onAppForegrounded()
                         }
 
                         override fun windowLostFocus(e: WindowEvent?) {
@@ -719,8 +943,13 @@ private fun ApplicationScope.DesktopRoot() {
                     val isIconified = (e.newState and java.awt.Frame.ICONIFIED) != 0
                     if (!wasIconified && isIconified) {
                         accountSecurityManager.onAppBackgrounded()
+                        syncPlayManager.setAppBackgrounded(true)
+                        remoteControlViewModel.receiver.onAppBackgrounded()
                     } else if (wasIconified && !isIconified) {
                         accountSecurityManager.onAppForegrounded()
+                        syncPlayViewModel.onAppForegrounded()
+                        syncPlayManager.setAppBackgrounded(false)
+                        remoteControlViewModel.receiver.onAppForegrounded()
                     }
                 }
                 window.addWindowFocusListener(focusListener)
@@ -728,6 +957,64 @@ private fun ApplicationScope.DesktopRoot() {
                 onDispose {
                     window.removeWindowFocusListener(focusListener)
                     window.removeWindowStateListener(stateListener)
+                }
+            }
+
+            val isLocalPlaybackActive = isPlayerRoute || playerState.isPipActive
+            DisposableEffect(isLocalPlaybackActive) {
+                if (!isLocalPlaybackActive) return@DisposableEffect onDispose {}
+                val target =
+                    DesktopRemotePlaybackTarget(
+                        playerController = playerController,
+                        onPlayItem = { itemId, startPosMs, _, _ ->
+                            scope.launch {
+                                val item =
+                                    runCatching { repository.getItem(itemId) }.getOrNull()
+                                        ?: return@launch
+                                playItemLocally(
+                                    item = item,
+                                    replaceCurrentPlayer = true,
+                                    startPositionOverrideMs = startPosMs,
+                                    skipSyncPlayQueueStart = true,
+                                )
+                            }
+                        },
+                        onPlay = { syncPlayBridge.onUserPlay() },
+                        onPause = { syncPlayBridge.onUserPause() },
+                        onTogglePlayPause = { syncPlayBridge.onUserTogglePlayPause() },
+                        onStop = {
+                            playerController.stop()
+                            playerController.setPipActive(false)
+                            if (appState.currentRoute is DesktopRoute.Player) {
+                                appState.goBack()
+                            }
+                        },
+                        onSeekTo = { syncPlayBridge.onUserSeek(it) },
+                        onSeekBy = { delta ->
+                            val maxDur = playerController.state.value.durationMs.coerceAtLeast(0L)
+                            val targetPos =
+                                (playerController.state.value.positionMs + delta)
+                                    .coerceAtLeast(0L)
+                                    .let { if (maxDur > 0L) it.coerceAtMost(maxDur) else it }
+                            syncPlayBridge.onUserSeek(targetPos)
+                        },
+                        onNextTrack = { syncPlayBridge.onUserNextItem() },
+                        onPreviousTrack = { syncPlayBridge.onUserPreviousItem() },
+                        seekBackMs = { playerSeekBackMs.coerceAtLeast(1_000L) },
+                        seekForwardMs = { playerSeekForwardMs.coerceAtLeast(1_000L) },
+                    )
+                remoteControlViewModel.receiver.registerPlaybackTarget(target)
+                onDispose { remoteControlViewModel.receiver.unregisterPlaybackTarget(target) }
+            }
+
+            DisposableEffect(isPlayerRoute, syncPlayBridge) {
+                if (isPlayerRoute) {
+                    syncPlayBridge.attach()
+                }
+                onDispose {
+                    if (isPlayerRoute) {
+                        syncPlayBridge.detach()
+                    }
                 }
             }
 
@@ -1071,8 +1358,12 @@ private fun ApplicationScope.DesktopRoot() {
                         nextEpisodeThresholdSeconds =
                             (mediaSegmentsNextEpisodeThresholdMs / 1000L).toInt().coerceAtLeast(0),
                         syncPlaySummary = syncPlaySummary,
+                        syncPlayBannerMessage = syncPlayBannerMessage,
+                        syncPlayTelemetrySummary = syncPlayTelemetrySummary,
+                        onSyncPlayTogglePlayPause = { syncPlayBridge.onUserTogglePlayPause() },
+                        onSyncPlaySeekTo = { syncPlayBridge.onUserSeek(it) },
                         onOpenSyncPlayPanel = {
-                            syncPlayController.refreshGroups()
+                            syncPlayViewModel.refreshGroups()
                             appState.isSyncPlayOpen = true
                         },
                         currentItem = resolvedItem,
@@ -1138,24 +1429,32 @@ private fun ApplicationScope.DesktopRoot() {
                         gestureQuickSpeedEnabled = playerGesturesQuickSpeed,
                         nextEpisode = nextEpisode,
                         onPreviousItem =
-                            if (isSeriesEpisode) {
-                                {
-                                    previousEpisode?.let {
-                                        playItemLocally(it, replaceCurrentPlayer = true)
+                            when {
+                                syncPlayState.isActive -> {
+                                    { syncPlayBridge.onUserPreviousItem() }
+                                }
+                                isSeriesEpisode -> {
+                                    {
+                                        previousEpisode?.let {
+                                            playItemLocally(it, replaceCurrentPlayer = true)
+                                        }
                                     }
                                 }
-                            } else {
-                                null
+                                else -> null
                             },
                         onNextItem =
-                            if (isSeriesEpisode) {
-                                {
-                                    nextEpisode?.let {
-                                        playItemLocally(it, replaceCurrentPlayer = true)
+                            when {
+                                syncPlayState.isActive -> {
+                                    { syncPlayBridge.onUserNextItem() }
+                                }
+                                isSeriesEpisode -> {
+                                    {
+                                        nextEpisode?.let {
+                                            playItemLocally(it, replaceCurrentPlayer = true)
+                                        }
                                     }
                                 }
-                            } else {
-                                null
+                                else -> null
                             },
                     )
                 }
@@ -1271,13 +1570,13 @@ private fun ApplicationScope.DesktopRoot() {
                             onNavigate = { appState.navigate(it) },
                             onAvatarClick = {
                                 accountViewModel.loadData()
-                                syncPlayController.refreshGroups()
+                                syncPlayViewModel.refreshGroups()
                                 appState.isAccountMenuOpen = !appState.isAccountMenuOpen
                             },
                             isSyncPlayActive = syncPlayState.isActive,
                             syncPlayLabel = syncPlaySummary,
                             onOpenSyncPlay = {
-                                syncPlayController.refreshGroups()
+                                syncPlayViewModel.refreshGroups()
                                 appState.isSyncPlayOpen = true
                             },
                             sidePanel =
@@ -1484,7 +1783,7 @@ private fun ApplicationScope.DesktopRoot() {
                                 appState.isSettingsOpen = true
                             },
                             onOpenSyncPlay = {
-                                syncPlayController.refreshGroups()
+                                syncPlayViewModel.refreshGroups()
                                 appState.isSyncPlayOpen = true
                             },
                             onOpenAbout = {
@@ -1513,16 +1812,40 @@ private fun ApplicationScope.DesktopRoot() {
                         if (appState.isSyncPlayOpen) {
                             DesktopSyncPlayDialog(
                                 state = syncPlayState,
+                                telemetry = syncPlayTelemetry,
                                 defaultGroupName = accountState.user?.name.orEmpty(),
                                 isOffline = mainState.isOfflineMode,
                                 isCastConnected = remoteState.isConnected,
-                                onRefresh = { syncPlayController.refreshGroups() },
-                                onCreateGroup = { syncPlayController.createGroup(it) },
-                                onJoinGroup = { syncPlayController.joinGroup(it) },
-                                onLeaveGroup = { syncPlayController.leaveGroup() },
-                                onClearError = { syncPlayController.clearError() },
+                                onRefresh = { syncPlayViewModel.refreshGroups() },
+                                onReconnect = { syncPlayViewModel.reconnectNow() },
+                                onRejoinStream = {
+                                    syncPlayViewModel.rejoinActiveStream()
+                                    appState.isSyncPlayOpen = false
+                                },
+                                onCreateGroup = { syncPlayViewModel.createGroup(it) },
+                                onJoinGroup = { syncPlayViewModel.joinGroup(it) },
+                                onLeaveGroup = { syncPlayViewModel.leaveGroup() },
+                                onUpdateExtraOffset = {
+                                    syncPlayManager.updateExtraTimeOffsetMs(it)
+                                },
+                                onClearError = { syncPlayViewModel.clearError() },
                                 onDismiss = { appState.isSyncPlayOpen = false },
                             )
+                        }
+
+                        AnimatedVisibility(
+                            visible = activeRemoteMessage != null,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
+                        ) {
+                            activeRemoteMessage?.let { msg ->
+                                DesktopRemoteMessageBanner(
+                                    header = msg.header,
+                                    text = msg.text,
+                                    onDismiss = { activeRemoteMessage = null },
+                                )
+                            }
                         }
 
                         if (appState.isRemotePickerOpen) {

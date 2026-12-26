@@ -1,13 +1,12 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
-import android.content.Context
-import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
 import dev.jdtech.jellyfin.models.toJavaUuid
 import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
-import dev.jdtech.jellyfin.player.core.R
+import dev.jdtech.jellyfin.platform.Logger
+import dev.jdtech.jellyfin.platform.monotonicMillis
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
@@ -68,7 +67,6 @@ import org.jellyfin.sdk.model.api.SyncPlayStateUpdate
 import org.jellyfin.sdk.model.api.SyncPlayUserAccessType
 import org.jellyfin.sdk.model.api.SyncPlayUserJoinedUpdate
 import org.jellyfin.sdk.model.api.SyncPlayUserLeftUpdate
-import timber.log.Timber
 
 /**
  * Central SyncPlay state machine and WebSocket/REST coordinator modeled after `jellyfin-web`'s
@@ -77,7 +75,6 @@ import timber.log.Timber
  */
 class SyncPlayManager
 constructor(
-    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val repository: JellyfinRepository,
     private val serverConnectionManager: ServerConnectionManager,
@@ -86,6 +83,7 @@ constructor(
     private val queueManager: SyncPlayQueueManager,
     private val appPreferences: AppPreferences,
     private val appScope: CoroutineScope,
+    private val errorMessages: SyncPlayErrorMessages = DefaultSyncPlayErrorMessages,
 ) {
     private sealed interface InboundEvent {
         data class GroupUpdateEvent(val update: GroupUpdate) : InboundEvent
@@ -474,13 +472,13 @@ constructor(
     /** Marks [itemId] as an in-flight local queue launch before async resolution begins. */
     fun markQueueStartInFlight(itemId: Uuid) {
         lastLocallyInitiatedQueueItemId = itemId
-        lastLocallyInitiatedQueueAtElapsedMs = SystemClock.elapsedRealtime()
+        lastLocallyInitiatedQueueAtElapsedMs = monotonicMillis()
     }
 
     /** Returns true if a local detail screen just initiated a queue launch for [itemId]. */
     fun isQueueStartInFlightFor(itemId: Uuid): Boolean =
         lastLocallyInitiatedQueueItemId == itemId &&
-            (SystemClock.elapsedRealtime() - lastLocallyInitiatedQueueAtElapsedMs) <
+            (monotonicMillis() - lastLocallyInitiatedQueueAtElapsedMs) <
                 LOCAL_QUEUE_LAUNCH_WINDOW_MS
 
     /**
@@ -571,7 +569,7 @@ constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.w(e, "Failed to refresh SyncPlay user access policy")
+            Logger.w(TAG, "Failed to refresh SyncPlay user access policy", e)
             _state.value.accessType
         }
     }
@@ -649,10 +647,8 @@ constructor(
                             delay(REQUEST_RETRY_BACKOFF_MS[attempt].milliseconds)
                         }
                     }
-                    Timber.e(lastError, "Failed to fetch SyncPlay groups")
-                    val message =
-                        lastError?.localizedMessage
-                            ?: context.getString(R.string.syncplay_error_load_groups)
+                    Logger.e(TAG, "Failed to fetch SyncPlay groups", lastError)
+                    val message = lastError?.localizedMessage ?: errorMessages.loadGroupsError
                     _state.update { it.copy(isLoadingGroups = false, errorMessage = message) }
                     _notifications.tryEmit(SyncPlayNotification.Error(message))
                     emptyList()
@@ -713,7 +709,7 @@ constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.d(e, "Failed to refresh SyncPlay group %s", groupId)
+            Logger.d(TAG, "Failed to refresh SyncPlay group $groupId: ${e.message}")
         }
     }
 
@@ -770,10 +766,8 @@ constructor(
                     _state.update { it.copy(isBusy = false) }
                     throw e
                 } catch (e: Exception) {
-                    Timber.e(e, "Failed to create SyncPlay group")
-                    val message =
-                        e.localizedMessage
-                            ?: context.getString(R.string.syncplay_error_create_group)
+                    Logger.e(TAG, "Failed to create SyncPlay group", e)
+                    val message = e.localizedMessage ?: errorMessages.createGroupError
                     _state.update { it.copy(isBusy = false, errorMessage = message) }
                     _notifications.tryEmit(SyncPlayNotification.Error(message))
                     Result.failure(e)
@@ -851,12 +845,11 @@ constructor(
                     _state.update { it.copy(isBusy = false) }
                     throw e
                 } catch (e: Exception) {
-                    Timber.e(e, "Failed to join SyncPlay group %s", groupId)
+                    Logger.e(TAG, "Failed to join SyncPlay group $groupId", e)
                     if (_state.value.activeGroup == null) {
                         desiredGroupId = null
                     }
-                    val message =
-                        e.localizedMessage ?: context.getString(R.string.syncplay_error_join_group)
+                    val message = e.localizedMessage ?: errorMessages.joinGroupError
                     _state.update { it.copy(isBusy = false, errorMessage = message) }
                     _notifications.tryEmit(SyncPlayNotification.Error(message))
                     Result.failure(e)
@@ -885,7 +878,7 @@ constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Timber.w(e, "Failed to notify server when leaving SyncPlay group")
+                    Logger.w(TAG, "Failed to notify server when leaving SyncPlay group", e)
                 } finally {
                     isLeavingGroup = false
                 }
@@ -932,7 +925,7 @@ constructor(
     ) {
         if (!_state.value.isActive || itemIds.isEmpty()) return
         lastLocallyInitiatedQueueItemId = itemIds.getOrNull(playingItemPosition)
-        lastLocallyInitiatedQueueAtElapsedMs = SystemClock.elapsedRealtime()
+        lastLocallyInitiatedQueueAtElapsedMs = monotonicMillis()
         hasUserManuallyExitedPlayback = false
         isDetachedFromPlayback = false
         syncEffectiveIgnoreWaitAsync()
@@ -964,8 +957,7 @@ constructor(
         if (!_state.value.isActive) return
         lastLocallyInitiatedQueueItemId = null
         recordLocalActionHint(SendCommandType.SEEK)
-        suppressNextUnpauseNotificationUntilMs =
-            SystemClock.elapsedRealtime() + SEEK_UNPAUSE_SUPPRESS_WINDOW_MS
+        suppressNextUnpauseNotificationUntilMs = monotonicMillis() + SEEK_UNPAUSE_SUPPRESS_WINDOW_MS
         markCommandPending()
         outboundCommandChannel.send(
             OutboundCommand.Playback(SendCommandType.SEEK, positionMs.coerceAtLeast(0L)),
@@ -1018,14 +1010,13 @@ constructor(
     }
 
     private fun recordLocalActionHint(type: SendCommandType) {
-        lastLocalAction = type to SystemClock.elapsedRealtime()
+        lastLocalAction = type to monotonicMillis()
     }
 
     private fun consumeLocalActionHint(type: SendCommandType): Boolean {
         val hint = lastLocalAction ?: return false
         val isRecent =
-            hint.first == type &&
-                (SystemClock.elapsedRealtime() - hint.second) < LOCAL_ACTION_HINT_WINDOW_MS
+            hint.first == type && (monotonicMillis() - hint.second) < LOCAL_ACTION_HINT_WINDOW_MS
         if (isRecent) {
             lastLocalAction = null
         }
@@ -1209,7 +1200,7 @@ constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.w(e, "Failed to post capabilities before SyncPlay session")
+            Logger.w(TAG, "Failed to post capabilities before SyncPlay session", e)
         }
     }
 
@@ -1245,7 +1236,7 @@ constructor(
         _commands.tryEmit(SyncPlayCommandEnvelope(command = command))
 
         val isLocalHint = consumeLocalActionHint(command.command)
-        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowElapsed = monotonicMillis()
         val shouldSuppress =
             when {
                 isLocalHint -> true
@@ -1337,7 +1328,7 @@ constructor(
                     jellyfinApi.syncPlayApi.syncPlayGetGroup(groupId.toJavaUuid()).content
 
                 val syncedGroup = refreshed.toSyncPlayGroup()
-                lastRecoverySucceededAtElapsedMs = SystemClock.elapsedRealtime()
+                lastRecoverySucceededAtElapsedMs = monotonicMillis()
                 recoveryRetryAttempt = 0
                 _state.update { current ->
                     if (desiredGroupId != groupId) return@update current
@@ -1365,20 +1356,19 @@ constructor(
                 throw e
             } catch (e: InvalidStatusException) {
                 if (e.status == 404 || e.status == 400) {
-                    Timber.i(
-                        "SyncPlay group %s no longer exists on server (HTTP %d)",
-                        groupId,
-                        e.status,
+                    Logger.i(
+                        TAG,
+                        "SyncPlay group $groupId no longer exists on server (HTTP ${e.status})",
                     )
                     desiredGroupId = null
                     resetLocalSession(notifyLeft = false)
                     _notifications.tryEmit(SyncPlayNotification.GroupDoesNotExist)
                 } else {
-                    Timber.w(e, "SyncPlay recovery HTTP %d for group %s", e.status, groupId)
+                    Logger.w(TAG, "SyncPlay recovery HTTP ${e.status} for group $groupId", e)
                     shouldScheduleRetry = e.status == 408 || e.status == 429 || e.status >= 500
                 }
             } catch (e: Exception) {
-                Timber.w(e, "Transient error recovering SyncPlay group %s", groupId)
+                Logger.w(TAG, "Transient error recovering SyncPlay group $groupId", e)
                 shouldScheduleRetry = true
             } finally {
                 isRecoveryInFlight = false
@@ -1539,7 +1529,7 @@ constructor(
                     suppressNextUnpauseNotificationUntilMs =
                         maxOf(
                             suppressNextUnpauseNotificationUntilMs,
-                            SystemClock.elapsedRealtime() + WAITING_UNPAUSE_SUPPRESS_WINDOW_MS,
+                            monotonicMillis() + WAITING_UNPAUSE_SUPPRESS_WINDOW_MS,
                         )
                 }
                 if (
@@ -1702,7 +1692,7 @@ constructor(
             }
             is SyncPlayNotInGroupUpdate -> {
                 val groupId = desiredGroupId
-                val now = SystemClock.elapsedRealtime()
+                val now = monotonicMillis()
                 when {
                     groupId == null -> resetLocalSession(notifyLeft = false)
                     isRecoveryInFlight ||
@@ -1813,9 +1803,7 @@ constructor(
         }
         val connected = jellyfinApi.webSocket.awaitConnected(SOCKET_CONNECT_WAIT_MS)
         if (!connected) {
-            throw IOException(
-                context.getString(R.string.syncplay_error_websocket_connect),
-            )
+            throw IOException(errorMessages.websocketConnectError)
         }
     }
 
@@ -1909,7 +1897,7 @@ constructor(
         if (activeGroup.groupId != groupId) return
         if (activeGroup.state == GroupStateType.IDLE || current.activeGroupMedia != null) return
 
-        val now = SystemClock.elapsedRealtime()
+        val now = monotonicMillis()
         if (
             lastMissingQueueResyncElapsedMs > 0L &&
                 now - lastMissingQueueResyncElapsedMs < MISSING_QUEUE_RESYNC_COOLDOWN_MS
@@ -1938,15 +1926,16 @@ constructor(
                     resetLocalSession(notifyLeft = false)
                     _notifications.tryEmit(SyncPlayNotification.GroupDoesNotExist)
                 } else {
-                    Timber.d(
-                        e,
-                        "Failed to resync missing SyncPlay play queue for group %s (HTTP %d)",
-                        groupId,
-                        e.status,
+                    Logger.d(
+                        TAG,
+                        "Failed to resync missing SyncPlay play queue for group $groupId (HTTP ${e.status}): ${e.message}",
                     )
                 }
             } catch (e: Exception) {
-                Timber.d(e, "Failed to resync missing SyncPlay play queue for group %s", groupId)
+                Logger.d(
+                    TAG,
+                    "Failed to resync missing SyncPlay play queue for group $groupId: ${e.message}",
+                )
             }
         }
     }
@@ -1954,7 +1943,7 @@ constructor(
     private fun probeGroupMembership(groupId: Uuid) {
         if (desiredGroupId != groupId || isRecoveryInFlight) return
         if (serverConnectionManager.state.value.isOffline) return
-        val now = SystemClock.elapsedRealtime()
+        val now = monotonicMillis()
         if (
             lastMembershipProbeElapsedMs > 0L &&
                 now - lastMembershipProbeElapsedMs < MEMBERSHIP_PROBE_COOLDOWN_MS
@@ -1973,7 +1962,10 @@ constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Timber.d(e, "Failed to probe SyncPlay membership for group %s", groupId)
+                Logger.d(
+                    TAG,
+                    "Failed to probe SyncPlay membership for group $groupId: ${e.message}",
+                )
             }
         }
     }
@@ -1993,12 +1985,12 @@ constructor(
                 throw e
             } catch (e: InvalidStatusException) {
                 if (!isRetryableRequestError(e) || attempt == MAX_REQUEST_ATTEMPTS - 1) {
-                    Timber.w(e, "SyncPlay %s failed with HTTP %d", operationName, e.status)
+                    Logger.w(TAG, "SyncPlay $operationName failed with HTTP ${e.status}", e)
                     return false
                 }
             } catch (e: Exception) {
                 if (!isRetryableRequestError(e) || attempt == MAX_REQUEST_ATTEMPTS - 1) {
-                    Timber.w(e, "SyncPlay %s request failed", operationName)
+                    Logger.w(TAG, "SyncPlay $operationName request failed", e)
                     return false
                 }
             }
@@ -2040,6 +2032,7 @@ constructor(
         )
 
     companion object {
+        private const val TAG = "SyncPlayManager"
         private const val SOCKET_CONNECT_WAIT_MS = 6_000L
         private const val JOIN_STATE_WAIT_MS = 1_500L
         private const val BEST_EFFORT_LEAVE_TIMEOUT_MS = 1_500L

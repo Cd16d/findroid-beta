@@ -608,4 +608,43 @@
     <string name="player_up_next_in">Playing in %1$ds</string>
     <string name="player_up_next_play_now">Play now</string>
     <string name="player_quick_speed_badge">2.0×</string>
+
+    <!-- Phase 4: Shared SyncPlay & Remote Receiver -->
+    <string name="syncplay_status_connected">Connected</string>
+    <string name="syncplay_status_connecting">Connecting…</string>
+    <string name="syncplay_status_reconnecting">Reconnecting…</string>
+    <string name="syncplay_status_disconnected">Disconnected</string>
+    <string name="syncplay_state_playing">Playing</string>
+    <string name="syncplay_state_paused">Paused</string>
+    <string name="syncplay_state_waiting">Waiting</string>
+    <string name="syncplay_state_idle">Idle</string>
+    <string name="syncplay_reconnect">Reconnect</string>
+    <string name="syncplay_rejoin_stream">Rejoin stream</string>
+    <string name="syncplay_now_playing_in_group">Now playing in group</string>
+    <string name="syncplay_active_stream_fallback">Active group stream</string>
+    <string name="syncplay_telemetry_rtt_ms">RTT %1$d ms</string>
+    <string name="syncplay_telemetry_offset_ms">Offset %1$d ms</string>
+    <string name="syncplay_telemetry_drift_ms">Drift %1$+d ms</string>
+    <string name="syncplay_extra_offset_label">Extra time offset</string>
+    <string name="syncplay_extra_offset_zero">0 ms</string>
+    <string name="syncplay_extra_offset_value">%1$+d ms</string>
+    <string name="syncplay_extra_offset_minus">-25 ms</string>
+    <string name="syncplay_extra_offset_plus">+25 ms</string>
+    <string name="syncplay_extra_offset_reset">Reset</string>
+    <string name="syncplay_user_joined">%1$s joined</string>
+    <string name="syncplay_user_left">%1$s left</string>
+    <string name="syncplay_paused_by_group">Paused by group</string>
+    <string name="syncplay_resumed_by_group">Resumed by group</string>
+    <string name="syncplay_seeked_by_group">Seeked by group</string>
+    <string name="syncplay_stopped_by_group">Stopped by group</string>
+    <string name="syncplay_reconnected">SyncPlay reconnected</string>
+    <string name="syncplay_group_left">Left SyncPlay group</string>
+    <string name="syncplay_group_not_found">SyncPlay group no longer exists</string>
+    <string name="syncplay_library_access_denied">Library access denied for SyncPlay item</string>
+    <string name="syncplay_skip_to_sync">Skipped to stay in sync</string>
+    <string name="syncplay_waiting_for_group">Waiting for group…</string>
+    <string name="syncplay_participant_multi_device">%1$s (%2$d)</string>
+    <string name="syncplay_no_permission">Your account does not have permission to join SyncPlay groups.</string>
+    <string name="syncplay_episode_subtitle">S%1$dE%2$d · %3$s</string>
+    <string name="remote_message_default_header">Remote message</string>
 </resources>

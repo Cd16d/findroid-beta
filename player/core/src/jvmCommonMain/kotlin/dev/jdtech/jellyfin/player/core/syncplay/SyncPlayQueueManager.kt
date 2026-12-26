@@ -4,6 +4,7 @@ import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.toKotlinUuid
+import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
@@ -15,7 +16,6 @@ import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.SendCommand
 import org.jellyfin.sdk.model.api.SendCommandType
-import timber.log.Timber
 
 /**
  * Manages SyncPlay shared queue projections and active item metadata resolution (mirroring
@@ -148,7 +148,10 @@ constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        Timber.d(e, "Failed to resolve metadata for SyncPlay item %s", itemId)
+                        Logger.d(
+                            TAG,
+                            "Failed to resolve metadata for SyncPlay item $itemId: ${e.message}",
+                        )
                         null
                     }
                 if (item != null) {
@@ -267,7 +270,10 @@ constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Timber.d(e, "Failed to resolve SyncPlay admin participant avatars")
+                    Logger.d(
+                        TAG,
+                        "Failed to resolve SyncPlay admin participant avatars: ${e.message}",
+                    )
                 }
             }
         }
@@ -297,5 +303,9 @@ constructor(
         activeMediaCache.clear()
         participantAvatarUrls.clear()
         adminAvatarsLoadedKey = null
+    }
+
+    private companion object {
+        const val TAG = "SyncPlayQueueManager"
     }
 }

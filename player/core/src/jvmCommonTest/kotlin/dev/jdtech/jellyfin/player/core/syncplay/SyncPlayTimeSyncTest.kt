@@ -1,13 +1,12 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
-import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.UtcTimeProbeResult
+import dev.jdtech.jellyfin.platform.PlatformClock
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,16 +25,21 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SyncPlayTimeSyncTest {
     private var monoClockMs = 1_000L
+    private lateinit var prevMonoMillisProvider: () -> Long
+    private lateinit var prevMonoNanosProvider: () -> Long
 
     @Before
     fun setUp() {
-        mockkStatic(SystemClock::class)
-        every { SystemClock.elapsedRealtime() } answers { monoClockMs }
-        every { SystemClock.elapsedRealtimeNanos() } answers { monoClockMs * 1_000_000L }
+        prevMonoMillisProvider = PlatformClock.monotonicMillisProvider
+        prevMonoNanosProvider = PlatformClock.monotonicNanosProvider
+        PlatformClock.monotonicMillisProvider = { monoClockMs }
+        PlatformClock.monotonicNanosProvider = { monoClockMs * 1_000_000L }
     }
 
     @After
     fun tearDown() {
+        PlatformClock.monotonicMillisProvider = prevMonoMillisProvider
+        PlatformClock.monotonicNanosProvider = prevMonoNanosProvider
         unmockkAll()
     }
 

@@ -6,7 +6,9 @@ import dev.jdtech.jellyfin.player.core.domain.PlaybackManager
 import dev.jdtech.jellyfin.player.core.domain.PlaylistManager
 import dev.jdtech.jellyfin.player.core.presentation.remote.RemoteControlViewModel
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
+import dev.jdtech.jellyfin.player.core.remote.AndroidRemoteVolumeController
 import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
+import dev.jdtech.jellyfin.player.core.syncplay.AndroidSyncPlayErrorMessages
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayQueueManager
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeSync
@@ -31,7 +33,6 @@ val playerCoreModule = module {
     }
     single {
         SyncPlayManager(
-            context = androidContext(),
             jellyfinApi = get(),
             repository = get(),
             serverConnectionManager = get(),
@@ -40,16 +41,17 @@ val playerCoreModule = module {
             queueManager = get(),
             appPreferences = get(),
             appScope = get(ApplicationScopeQualifier),
+            errorMessages = AndroidSyncPlayErrorMessages(androidContext()),
         )
     }
     single {
         JellyfinRemoteReceiver(
-            context = androidContext(),
             jellyfinApi = get(),
             repository = get(),
             serverConnectionManager = get(),
             syncPlayManager = lazy { get<SyncPlayManager>() },
             appScope = get(ApplicationScopeQualifier),
+            volumeController = AndroidRemoteVolumeController(androidContext()),
         )
     }
 

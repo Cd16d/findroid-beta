@@ -1,9 +1,11 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
-import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.platform.Logger
+import dev.jdtech.jellyfin.platform.monotonicNanos
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToLong
@@ -21,7 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.PingRequestDto
-import timber.log.Timber
 
 /**
  * SDK `DateTimeSerializer` converts UTC ISO-8601 strings to/from `ZoneId.systemDefault()`, so epoch
@@ -41,8 +42,8 @@ fun Long.toSdkDateTime(): DateTime =
 
 /**
  * Maintains a sub-millisecond NTP clock offset and RTT estimate against the Jellyfin server,
- * anchored to monotonic [SystemClock.elapsedRealtime] so system wall-clock jumps never disrupt
- * playback sync (mirroring `jellyfin-web`'s `TimeSyncServer` + `TimeSyncManager`).
+ * anchored to monotonic [monotonicNanos] so system wall-clock jumps never disrupt playback sync
+ * (mirroring `jellyfin-web`'s `TimeSyncServer` + `TimeSyncManager`).
  */
 class SyncPlayTimeSync
 constructor(
@@ -93,7 +94,7 @@ constructor(
         }
     }
 
-    private fun elapsedRealtimeMsDouble(): Double = SystemClock.elapsedRealtimeNanos() / 1_000_000.0
+    private fun elapsedRealtimeMsDouble(): Double = monotonicNanos() / 1_000_000.0
 
     /**
      * Returns the pure estimated server UTC epoch milliseconds using `Double` precision (without
@@ -259,19 +260,23 @@ constructor(
                     )
                 }
             }
-            Timber.d(
-                "SyncPlay time-sync probe rtt=%.2fms offset=%.2fms (best rtt=%.2fms offset=%.2fms samples=%d)",
-                rttMs,
-                offsetMs,
-                bestSample.rttMs,
-                bestSample.offsetMs,
-                sampleCount,
+            Logger.d(
+                TAG,
+                String.format(
+                    Locale.ROOT,
+                    "SyncPlay time-sync probe rtt=%.2fms offset=%.2fms (best rtt=%.2fms offset=%.2fms samples=%d)",
+                    rttMs,
+                    offsetMs,
+                    bestSample.rttMs,
+                    bestSample.offsetMs,
+                    sampleCount,
+                ),
             )
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.w(e, "SyncPlay time-sync probe failed")
+            Logger.w(TAG, "SyncPlay time-sync probe failed", e)
             false
         }
     }
@@ -300,11 +305,12 @@ constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.d(e, "SyncPlay ping report failed")
+            Logger.w(TAG, "SyncPlay ping report failed", e)
         }
     }
 
     companion object {
+        private const val TAG = "SyncPlayTimeSync"
         private const val GREEDY_BURST_COUNT = 5
         private const val GREEDY_BURST_INTERVAL_MS = 1_000L
         private const val STEADY_INTERVAL_MS = 30_000L

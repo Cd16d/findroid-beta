@@ -65,6 +65,7 @@ kotlin {
         val desktopTest by getting {
             dependencies {
                 implementation(libs.junit)
+                implementation(libs.mockk)
                 implementation(libs.kotlinx.coroutines.test)
             }
         }

@@ -1,7 +1,5 @@
 package dev.jdtech.jellyfin.player.core.syncplay
 
-import android.content.Context
-import android.os.SystemClock
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocket
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
@@ -9,6 +7,7 @@ import dev.jdtech.jellyfin.models.toJavaUuid
 import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.network.ServerConnectionState
+import dev.jdtech.jellyfin.platform.PlatformClock
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.NetworkConnectivity
@@ -16,7 +15,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlin.uuid.Uuid
@@ -67,6 +65,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SyncPlayManagerTest {
     private var monoClockMs = 10_000L
+    private lateinit var prevMonoMillisProvider: () -> Long
 
     private lateinit var wsMessages: MutableSharedFlow<OutboundWebSocketMessage>
     private lateinit var wsState: MutableStateFlow<JellyfinWebSocketState>
@@ -87,8 +86,8 @@ class SyncPlayManagerTest {
 
     @Before
     fun setUp() {
-        mockkStatic(SystemClock::class)
-        every { SystemClock.elapsedRealtime() } answers { monoClockMs }
+        prevMonoMillisProvider = PlatformClock.monotonicMillisProvider
+        PlatformClock.monotonicMillisProvider = { monoClockMs }
 
         wsMessages = MutableSharedFlow(extraBufferCapacity = 32)
         wsState = MutableStateFlow(JellyfinWebSocketState.Connected)
@@ -183,6 +182,7 @@ class SyncPlayManagerTest {
 
     @After
     fun tearDown() {
+        PlatformClock.monotonicMillisProvider = prevMonoMillisProvider
         unmockkAll()
     }
 
@@ -193,7 +193,6 @@ class SyncPlayManagerTest {
         val prefs = AppPreferences.inMemory(isTv = autoOpenPlayer)
         prefs.setValue(prefs.syncPlayAutoOpenPlayer, autoOpenPlayer)
         return SyncPlayManager(
-                context = mockk<Context>(relaxed = true),
                 jellyfinApi = jellyfinApi,
                 repository = repository,
                 serverConnectionManager = serverConnectionManager,
@@ -202,6 +201,7 @@ class SyncPlayManagerTest {
                 queueManager = queueManager,
                 appPreferences = prefs,
                 appScope = testScope.backgroundScope,
+                errorMessages = DefaultSyncPlayErrorMessages,
             )
             .also { testScope.runCurrent() }
     }
