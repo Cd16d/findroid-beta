@@ -30,9 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,22 +65,12 @@ import dev.jdtech.jellyfin.desktop.resources.collection_empty
 import dev.jdtech.jellyfin.desktop.resources.collection_episodes
 import dev.jdtech.jellyfin.desktop.resources.collection_movies
 import dev.jdtech.jellyfin.desktop.resources.collection_shows
-import dev.jdtech.jellyfin.desktop.resources.download_pause
-import dev.jdtech.jellyfin.desktop.resources.download_remove
-import dev.jdtech.jellyfin.desktop.resources.download_resume
-import dev.jdtech.jellyfin.desktop.resources.download_status_completed
-import dev.jdtech.jellyfin.desktop.resources.download_status_failed
-import dev.jdtech.jellyfin.desktop.resources.download_status_paused
-import dev.jdtech.jellyfin.desktop.resources.download_status_pending
-import dev.jdtech.jellyfin.desktop.resources.download_status_running
-import dev.jdtech.jellyfin.desktop.resources.downloads_empty
 import dev.jdtech.jellyfin.desktop.resources.favorites_empty
 import dev.jdtech.jellyfin.desktop.resources.filter_all
 import dev.jdtech.jellyfin.desktop.resources.filter_continue
 import dev.jdtech.jellyfin.desktop.resources.filter_movies
 import dev.jdtech.jellyfin.desktop.resources.filter_next_up
 import dev.jdtech.jellyfin.desktop.resources.filter_shows
-import dev.jdtech.jellyfin.desktop.resources.hero_play
 import dev.jdtech.jellyfin.desktop.resources.home_continue_watching
 import dev.jdtech.jellyfin.desktop.resources.home_empty
 import dev.jdtech.jellyfin.desktop.resources.home_latest_in
@@ -91,11 +78,8 @@ import dev.jdtech.jellyfin.desktop.resources.home_next_up
 import dev.jdtech.jellyfin.desktop.resources.home_offline_banner
 import dev.jdtech.jellyfin.desktop.resources.home_offline_downloads
 import dev.jdtech.jellyfin.desktop.resources.home_switch_server
-import dev.jdtech.jellyfin.desktop.resources.ic_pause
-import dev.jdtech.jellyfin.desktop.resources.ic_play
 import dev.jdtech.jellyfin.desktop.resources.ic_server
 import dev.jdtech.jellyfin.desktop.resources.ic_server_off
-import dev.jdtech.jellyfin.desktop.resources.ic_trash
 import dev.jdtech.jellyfin.desktop.resources.library_empty
 import dev.jdtech.jellyfin.desktop.resources.library_filter_unwatched
 import dev.jdtech.jellyfin.desktop.resources.library_sort_asc
@@ -156,20 +140,12 @@ import dev.jdtech.jellyfin.models.FindroidItemFilter
 import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
-import dev.jdtech.jellyfin.platform.Logger
-import dev.jdtech.jellyfin.repository.JellyfinRepository
-import dev.jdtech.jellyfin.utils.Downloader
-import dev.jdtech.jellyfin.utils.download.DownloadStatus
 import dev.jdtech.jellyfin.utils.toHeroCardColors
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
-import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-
-private const val BROWSE_LOG_TAG = "DesktopBrowse"
 
 private enum class HomeFilterChip {
     ALL,
@@ -1153,169 +1129,6 @@ private fun <T : FindroidItem> PagingMediaRowSection(
                     landscape = landscape,
                     hideSpoilers = hideSpoilers,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun DesktopDownloadsScreen(
-    refreshTrigger: Int,
-    onItemClick: (FindroidItem) -> Unit,
-    onPlayItem: (FindroidItem) -> Unit,
-    repository: JellyfinRepository = koinInject(),
-    downloader: Downloader = koinInject(),
-) {
-    val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(true) }
-    var downloaded by remember { mutableStateOf<List<FindroidItem>>(emptyList()) }
-    var active by remember {
-        mutableStateOf<List<Triple<FindroidItem, Long, Downloader.Progress>>>(emptyList())
-    }
-
-    suspend fun reload() {
-        loading = true
-        runCatching { repository.getDownloads() }
-            .onSuccess { downloaded = it }
-            .onFailure { Logger.w(BROWSE_LOG_TAG, "Failed to load downloaded items", it) }
-        val act = runCatching {
-            downloader.getActiveDownloads()
-        }
-            .onFailure { Logger.w(BROWSE_LOG_TAG, "Failed to load active downloads", it) }
-            .getOrDefault(emptyList())
-        active = act.map { (item, id) -> Triple(item, id, downloader.getProgress(id)) }
-        loading = false
-    }
-
-    LaunchedEffect(refreshTrigger) { reload() }
-
-    if (loading) {
-        DesktopLoadingState()
-        return
-    }
-    if (downloaded.isEmpty() && active.isEmpty()) {
-        DesktopMessageState(message = stringResource(Res.string.downloads_empty))
-        return
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(active, key = { "active-${it.second}" }) { (item, id, progress) ->
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            item.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text =
-                                when (progress.status) {
-                                    DownloadStatus.RUNNING ->
-                                        stringResource(
-                                            Res.string.download_status_running,
-                                            progress.progress,
-                                        )
-                                    DownloadStatus.PAUSED ->
-                                        stringResource(
-                                            Res.string.download_status_paused,
-                                            progress.progress,
-                                        )
-                                    DownloadStatus.SUCCESSFUL ->
-                                        stringResource(Res.string.download_status_completed)
-                                    DownloadStatus.FAILED ->
-                                        stringResource(Res.string.download_status_failed)
-                                    else -> stringResource(Res.string.download_status_pending)
-                                },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row {
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    if (progress.status == DownloadStatus.RUNNING) {
-                                        downloader.pauseDownload(id)
-                                    } else {
-                                        downloader.resumeDownload(id)
-                                    }
-                                    reload()
-                                }
-                            },
-                        ) {
-                            Icon(
-                                painter =
-                                    painterResource(
-                                        if (progress.status == DownloadStatus.RUNNING)
-                                            Res.drawable.ic_pause
-                                        else Res.drawable.ic_play,
-                                    ),
-                                contentDescription =
-                                    stringResource(
-                                        if (progress.status == DownloadStatus.RUNNING)
-                                            Res.string.download_pause
-                                        else Res.string.download_resume,
-                                    ),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    downloader.cancelDownload(item, id)
-                                    reload()
-                                }
-                            },
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_trash),
-                                contentDescription = stringResource(Res.string.download_remove),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        items(downloaded, key = { "dl-${it.id}" }) { item ->
-            Surface(
-                onClick = { onItemClick(item) },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            item.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stringResource(Res.string.download_status_completed),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    OutlinedButton(onClick = { onPlayItem(item) }, shape = CircleShape) {
-                        Text(stringResource(Res.string.hero_play))
-                    }
-                }
             }
         }
     }

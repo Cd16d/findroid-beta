@@ -3,6 +3,9 @@ package dev.jdtech.jellyfin.utils
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.FindroidImages
+import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
@@ -128,6 +131,159 @@ class JvmDownloaderTest {
             coVerify { database.deleteUserDownload(userId, itemId) }
             coVerify { database.deleteSource("src-1") }
             coVerify { database.deleteMovie(itemId) }
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun resolveDownloadUrlAndEstimateBytesHandlePresetsAndSmartFallback() {
+        val itemId = Uuid.random()
+        val tmp = Files.createTempDirectory("findroid-dl-preset").toFile()
+        try {
+            val okioTmp = tmp.toOkioPath()
+            val paths =
+                object : PlatformPaths {
+                    override val filesDir: Path = okioTmp
+                    override val cacheDir: Path = okioTmp
+                    override val noBackupFilesDir: Path = okioTmp
+                    override val downloadsDir: Path = okioTmp
+                    override val configDir: Path = okioTmp
+                }
+            val prefs =
+                mockk<AppPreferences>(relaxed = true) {
+                    every { customTranscodePresetsJson } returns mockk(relaxed = true)
+                    every {
+                        getValue(
+                            any<dev.jdtech.jellyfin.settings.domain.models.Preference<String>>(),
+                        )
+                    } returns ""
+                }
+            val downloader =
+                JvmDownloader(
+                    database = mockk(relaxed = true),
+                    jellyfinRepository = mockk(relaxed = true),
+                    jellyfinApi = mockk(relaxed = true),
+                    appPreferences = prefs,
+                    paths = paths,
+                    userAvatarStore = mockk(relaxed = true),
+                )
+
+            val runtimeOneHour = 3_600L * 10_000_000L
+            val movie =
+                FindroidMovie(
+                    id = itemId,
+                    name = "Test",
+                    originalTitle = null,
+                    overview = "",
+                    sources = emptyList(),
+                    played = false,
+                    favorite = false,
+                    canPlay = true,
+                    canDownload = true,
+                    runtimeTicks = runtimeOneHour,
+                    playbackPositionTicks = 0L,
+                    premiereDate = null,
+                    people = emptyList(),
+                    genres = emptyList(),
+                    communityRating = null,
+                    officialRating = null,
+                    status = "",
+                    productionYear = 2024,
+                    endDate = null,
+                    trailer = null,
+                    images = FindroidImages(),
+                    chapters = emptyList(),
+                    trickplayInfo = null,
+                )
+            val highSource =
+                FindroidSource(
+                    id = "src-4k",
+                    name = "4K.mkv",
+                    type = FindroidSourceType.REMOTE,
+                    path = "https://example.invalid/4k.mkv",
+                    size = 10_000_000_000L,
+                    mediaStreams =
+                        listOf(
+                            FindroidMediaStream(
+                                index = 0,
+                                title = "Video",
+                                displayTitle = "4K HEVC",
+                                language = "eng",
+                                type = FindroidMediaStreamType.VIDEO,
+                                codec = "hevc",
+                                isExternal = false,
+                                isDefault = true,
+                                path = "",
+                                channelLayout = null,
+                                videoRangeType = null,
+                                height = 2160,
+                                width = 3840,
+                                videoDoViTitle = null,
+                            ),
+                        ),
+                )
+            val lowSource =
+                highSource.copy(
+                    id = "src-sd",
+                    size = 400_000_000L,
+                    mediaStreams =
+                        listOf(
+                            highSource.mediaStreams.first().copy(height = 480, width = 854),
+                        ),
+                )
+            val directUrl = "https://example.invalid/direct"
+
+            // Original preset returns direct URL unchanged
+            assertEquals(
+                directUrl,
+                downloader.resolveDownloadUrl(
+                    movie,
+                    highSource,
+                    directUrl,
+                    "https://example.invalid/",
+                    "original",
+                ),
+            )
+
+            // 720p_mobile transcodes high bitrate 4K source with audioStreamIndex
+            val transcodeUrl =
+                downloader.resolveDownloadUrl(
+                    movie,
+                    highSource,
+                    directUrl,
+                    "https://example.invalid/",
+                    "720p_mobile",
+                    audioStreamIndex = 2,
+                )
+            assertTrue(
+                transcodeUrl.startsWith("https://example.invalid/Videos/$itemId/stream.mp4?"),
+            )
+            assertTrue(transcodeUrl.contains("maxHeight=720"))
+            assertTrue(transcodeUrl.contains("audioStreamIndex=2"))
+
+            // Smart fallback skips transcoding when source already fits preset bounds
+            assertEquals(
+                directUrl,
+                downloader.resolveDownloadUrl(
+                    movie,
+                    lowSource,
+                    directUrl,
+                    "https://example.invalid/",
+                    "720p_mobile",
+                ),
+            )
+
+            // Estimated transcode bytes for 1 hour of 720p_mobile (2.5 Mbps + 160 kbps)
+            val expectedBytes = ((2_660_000L * 3600.0) / 8.0).toLong()
+            assertEquals(
+                expectedBytes,
+                downloader.estimateDownloadBytes(movie, highSource, "720p_mobile", true),
+            )
+            assertEquals(
+                highSource.size,
+                downloader.estimateDownloadBytes(movie, highSource, "original", false),
+            )
         } finally {
             tmp.deleteRecursively()
         }

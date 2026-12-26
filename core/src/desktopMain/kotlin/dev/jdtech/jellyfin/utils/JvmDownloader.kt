@@ -3,8 +3,10 @@ package dev.jdtech.jellyfin.utils
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.UiText
@@ -41,6 +43,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Pure JVM coroutine + Ktor streaming [Downloader] for desktop (Windows/Linux) with Room 3
@@ -71,6 +75,72 @@ class JvmDownloader(
 
     private val idCounter = AtomicLong(System.currentTimeMillis())
     private val tasks = ConcurrentHashMap<Long, ActiveTask>()
+    private val downloadSemaphore: Semaphore by lazy {
+        val maxConcurrent = runCatching {
+            appPreferences.getValue(appPreferences.maxConcurrentDownloads)
+        }
+            .getOrDefault(DEFAULT_MAX_CONCURRENT_DOWNLOADS)
+            .coerceIn(1, 5)
+        Semaphore(maxConcurrent)
+    }
+
+    internal fun resolveDownloadUrl(
+        item: FindroidItem,
+        source: FindroidSource,
+        directStreamUrl: String,
+        baseUrl: String,
+        presetId: String,
+        audioStreamIndex: Int? = null,
+    ): String {
+        if (!DownloadQualityPresets.isTranscodingPreset(presetId, appPreferences)) {
+            return directStreamUrl
+        }
+        val preset = DownloadQualityPresets.getById(presetId, appPreferences)
+        val videoStream =
+            source.mediaStreams.firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
+        val originalHeight = videoStream?.height ?: 1080
+        val originalBitrate =
+            if (item.runtimeTicks > 0L && source.size > 0L) {
+                (source.size * 8L) / (item.runtimeTicks / 10_000_000L).coerceAtLeast(1L)
+            } else {
+                0L
+            }
+
+        // Skip transcoding when the original source already fits within the preset bounds.
+        if (originalBitrate in 1L..preset.maxBitrateBps && originalHeight <= preset.maxHeight) {
+            Logger.i(
+                TAG,
+                "Original source bitrate ($originalBitrate bps) fits preset ${preset.id}; downloading direct stream",
+            )
+            return directStreamUrl
+        }
+
+        val cleanBase = baseUrl.trimEnd('/')
+        val audioCodec = preset.audioCodec.ifBlank { "aac" }
+        val audioChannels = preset.audioChannels.coerceIn(1, 8)
+        val audioStreamParam =
+            if (audioStreamIndex != null) "&audioStreamIndex=$audioStreamIndex" else ""
+
+        return "$cleanBase/Videos/${item.id}/stream.mp4?static=false&mediaSourceId=${source.id}" +
+            "&videoCodec=h264,hevc&audioCodec=$audioCodec&videoBitRate=${preset.maxBitrateBps}" +
+            "&audioBitRate=${preset.audioBitrateBps}&maxWidth=${preset.maxWidth}" +
+            "&maxHeight=${preset.maxHeight}&audioChannels=$audioChannels" +
+            "&transcodingMaxAudioChannels=$audioChannels&audioSampleRate=${preset.audioSampleRate}" +
+            "&allowVideoStreamCopy=true&allowAudioStreamCopy=true&breakOnNonKeyFrames=true$audioStreamParam"
+    }
+
+    internal fun estimateDownloadBytes(
+        item: FindroidItem,
+        source: FindroidSource,
+        presetId: String,
+        isTranscoding: Boolean,
+    ): Long {
+        if (!isTranscoding || item.runtimeTicks <= 0L) return source.size
+        val preset = DownloadQualityPresets.getById(presetId, appPreferences)
+        return ((preset.totalBitrateBps * (item.runtimeTicks / 10_000_000.0)) / 8.0)
+            .toLong()
+            .coerceAtLeast(0L)
+    }
 
     override suspend fun downloadItem(
         item: FindroidItem,
@@ -89,16 +159,41 @@ class JvmDownloader(
                     sources.firstOrNull()
                 } ?: return -1L to UiText.StringKey(UiTextKey.UNKNOWN_ERROR)
 
-            val streamUrl =
+            val directStreamUrl =
                 jellyfinRepository.getStreamUrl(item.id, source.id).takeIf { it.isNotBlank() }
                     ?: return -1L to UiText.StringKey(UiTextKey.UNKNOWN_ERROR)
+
+            val activePresetId =
+                presetId
+                    ?: runCatching {
+                            appPreferences.getValue(appPreferences.defaultTranscodePresetId)
+                        }
+                        .getOrDefault("original")
+            val baseUrl = jellyfinApi.api.baseUrl.orEmpty()
+            val downloadUrl =
+                resolveDownloadUrl(
+                    item = item,
+                    source = source,
+                    directStreamUrl = directStreamUrl,
+                    baseUrl = baseUrl,
+                    presetId = activePresetId,
+                    audioStreamIndex = audioStreamIndex,
+                )
+            val isTranscoding = downloadUrl != directStreamUrl
+            val estimatedBytes =
+                estimateDownloadBytes(
+                    item = item,
+                    source = source,
+                    presetId = activePresetId,
+                    isTranscoding = isTranscoding,
+                )
 
             val downloadId = idCounter.incrementAndGet()
             val serverId = appPreferences.getValue(appPreferences.currentServer)
             val userId = jellyfinRepository.getUserId()
 
             val dir = File(paths.downloadsDir.toString()).apply { mkdirs() }
-            val ext = sanitizeExtension(source.path, source.name)
+            val ext = if (isTranscoding) "mp4" else sanitizeExtension(source.path, source.name)
             val finalFile = File(dir, "${item.id}_${source.id}.$ext")
             val partFile = File(dir, "${item.id}_${source.id}.$ext.download")
 
@@ -117,12 +212,12 @@ class JvmDownloader(
                     downloadId = downloadId,
                     item = item,
                     sourceId = source.id,
-                    url = streamUrl,
+                    url = downloadUrl,
                     partFile = partFile,
                     finalFile = finalFile,
                     status = DownloadStatus.PENDING,
                     bytesDownloaded = existingBytes,
-                    totalBytes = source.size,
+                    totalBytes = estimatedBytes,
                 )
             tasks[downloadId] = task
             startStreaming(task)
@@ -267,53 +362,60 @@ class JvmDownloader(
         task.job =
             scope.launch(ioDispatcher) {
                 try {
-                    task.status = DownloadStatus.RUNNING
-                    val resumeFrom = if (task.partFile.exists()) task.partFile.length() else 0L
-                    task.bytesDownloaded = resumeFrom
+                    task.status = DownloadStatus.PENDING
+                    downloadSemaphore.withPermit {
+                        task.status = DownloadStatus.RUNNING
+                        val resumeFrom = if (task.partFile.exists()) task.partFile.length() else 0L
+                        task.bytesDownloaded = resumeFrom
+                        val accessToken = jellyfinApi.api.accessToken?.takeIf { it.isNotBlank() }
 
-                    jellyfinApi.httpClient
-                        .prepareGet(task.url) {
-                            if (resumeFrom > 0L) {
-                                header("Range", "bytes=$resumeFrom-")
-                            }
-                        }
-                        .execute { response ->
-                            if (!response.status.isSuccess()) {
-                                task.status = DownloadStatus.FAILED
-                                Logger.w(
-                                    TAG,
-                                    "Download HTTP ${response.status.value} for ${task.item.name}",
-                                )
-                                return@execute
-                            }
-                            val isPartial = response.status.value == 206
-                            val contentLen = response.contentLength() ?: -1L
-                            if (contentLen > 0L) {
-                                task.totalBytes =
-                                    if (isPartial) resumeFrom + contentLen else contentLen
-                            }
-                            val channel = response.bodyAsChannel()
-                            val startOffset = if (isPartial) resumeFrom else 0L
-                            if (!isPartial && resumeFrom > 0L) {
-                                task.bytesDownloaded = 0L
-                            }
-                            RandomAccessFile(task.partFile, "rw").use { raf ->
-                                raf.seek(startOffset)
-                                val buffer = ByteArray(DEFAULT_BUFFER_BYTES)
-                                while (true) {
-                                    val read = channel.readAvailable(buffer, 0, buffer.size)
-                                    if (read < 0) break
-                                    if (read == 0) continue
-                                    raf.write(buffer, 0, read)
-                                    task.bytesDownloaded += read
+                        jellyfinApi.httpClient
+                            .prepareGet(task.url) {
+                                if (accessToken != null) {
+                                    header("X-Emby-Token", accessToken)
+                                }
+                                if (resumeFrom > 0L) {
+                                    header("Range", "bytes=$resumeFrom-")
                                 }
                             }
-                        }
+                            .execute { response ->
+                                if (!response.status.isSuccess()) {
+                                    task.status = DownloadStatus.FAILED
+                                    Logger.w(
+                                        TAG,
+                                        "Download HTTP ${response.status.value} for ${task.item.name}",
+                                    )
+                                    return@execute
+                                }
+                                val isPartial = response.status.value == 206
+                                val contentLen = response.contentLength() ?: -1L
+                                if (contentLen > 0L) {
+                                    task.totalBytes =
+                                        if (isPartial) resumeFrom + contentLen else contentLen
+                                }
+                                val channel = response.bodyAsChannel()
+                                val startOffset = if (isPartial) resumeFrom else 0L
+                                if (!isPartial && resumeFrom > 0L) {
+                                    task.bytesDownloaded = 0L
+                                }
+                                RandomAccessFile(task.partFile, "rw").use { raf ->
+                                    raf.seek(startOffset)
+                                    val buffer = ByteArray(DEFAULT_BUFFER_BYTES)
+                                    while (true) {
+                                        val read = channel.readAvailable(buffer, 0, buffer.size)
+                                        if (read < 0) break
+                                        if (read == 0) continue
+                                        raf.write(buffer, 0, read)
+                                        task.bytesDownloaded += read
+                                    }
+                                }
+                            }
 
-                    if (task.status == DownloadStatus.RUNNING) {
-                        val ok = finalizeDownload(task.downloadId)
-                        if (!ok) {
-                            task.status = DownloadStatus.FAILED
+                        if (task.status == DownloadStatus.RUNNING) {
+                            val ok = finalizeDownload(task.downloadId)
+                            if (!ok) {
+                                task.status = DownloadStatus.FAILED
+                            }
                         }
                     }
                 } catch (e: CancellationException) {
@@ -398,5 +500,6 @@ class JvmDownloader(
     private companion object {
         const val TAG = "JvmDownloader"
         const val DEFAULT_BUFFER_BYTES = 64 * 1024
+        const val DEFAULT_MAX_CONCURRENT_DOWNLOADS = 2
     }
 }

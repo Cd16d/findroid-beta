@@ -708,4 +708,35 @@
     <string name="detail_source_default">Version %1$d</string>
     <string name="person_movies">Movies</string>
     <string name="person_shows">TV Shows</string>
+
+    <!-- Phase 6: Advanced Downloads -->
+    <string name="download_preset_dialog_title">Download quality</string>
+    <string name="download_preset_dialog_subtitle">Choose a quality preset for “%1$s”</string>
+    <string name="download_preset_remember_default">Use as default for future downloads</string>
+    <string name="download_preset_start">Start download</string>
+    <string name="download_preset_original_desc">Direct file copy • Source quality</string>
+    <string name="download_preset_estimated_size">Est. %1$s</string>
+    <string name="download_season">Download season</string>
+
+    <string name="downloads_storage_title">Offline storage</string>
+    <string name="downloads_storage_summary">%1$s used • %2$d item(s)</string>
+    <string name="downloads_storage_free">%1$s free on drive</string>
+    <string name="downloads_open_folder">Open folder</string>
+    <string name="downloads_section_active">Active downloads</string>
+    <string name="downloads_section_movies">Movies</string>
+    <string name="downloads_section_shows">TV Shows</string>
+    <string name="downloads_section_other">Other</string>
+    <string name="downloads_episodes_count">%1$d episode(s)</string>
+    <string name="downloads_select_mode">Select</string>
+    <string name="downloads_selected_count">%1$d selected</string>
+    <string name="downloads_select_all">Select all</string>
+    <string name="downloads_delete_selected">Delete (%1$d)</string>
+    <string name="downloads_delete_confirm_title">Delete download?</string>
+    <string name="downloads_delete_confirm_desc">Remove “%1$s” from local storage?</string>
+    <string name="downloads_delete_batch_confirm_title">Delete selected downloads?</string>
+    <string name="downloads_delete_batch_confirm_desc">Remove %1$d downloaded item(s) from local storage?</string>
+    <string name="downloads_cancel_confirm_title">Cancel download?</string>
+    <string name="downloads_cancel_confirm_desc">Stop downloading “%1$s” and remove the partial file?</string>
+    <string name="downloads_speed_eta">%1$s/s • %2$s left</string>
+    <string name="downloads_speed_only">%1$s/s</string>
 </resources>

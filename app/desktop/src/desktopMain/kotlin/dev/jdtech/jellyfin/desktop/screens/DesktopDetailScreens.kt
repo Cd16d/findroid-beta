@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +53,7 @@ import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
+import dev.jdtech.jellyfin.desktop.components.DesktopDownloadPresetDialog
 import dev.jdtech.jellyfin.desktop.components.DesktopLoadingState
 import dev.jdtech.jellyfin.desktop.components.DesktopMediaRow
 import dev.jdtech.jellyfin.desktop.components.DesktopMessageState
@@ -78,6 +80,7 @@ import dev.jdtech.jellyfin.desktop.resources.detail_spoiler_hidden
 import dev.jdtech.jellyfin.desktop.resources.detail_subtitle_tracks
 import dev.jdtech.jellyfin.desktop.resources.detail_video_tracks
 import dev.jdtech.jellyfin.desktop.resources.detail_writers
+import dev.jdtech.jellyfin.desktop.resources.download_season
 import dev.jdtech.jellyfin.desktop.resources.episode_code
 import dev.jdtech.jellyfin.desktop.resources.ic_cast
 import dev.jdtech.jellyfin.desktop.resources.ic_check
@@ -112,6 +115,7 @@ import dev.jdtech.jellyfin.film.presentation.show.ShowViewModel
 import dev.jdtech.jellyfin.models.AudioChannel
 import dev.jdtech.jellyfin.models.AudioCodec
 import dev.jdtech.jellyfin.models.DisplayProfile
+import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.models.FindroidChapter
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -120,6 +124,7 @@ import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.Resolution
 import dev.jdtech.jellyfin.models.VideoCodec
 import dev.jdtech.jellyfin.models.VideoMetadata
+import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
@@ -159,10 +164,12 @@ fun DesktopMovieDetailScreen(
     onOpenUrl: (String) -> Unit = {},
     viewModel: MovieViewModel = koinViewModel(key = "movie-$itemId"),
     downloader: Downloader = koinInject(),
+    appPreferences: AppPreferences = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
     var selectedSourceIndex by remember(itemId) { mutableIntStateOf(0) }
+    var showPresetDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(itemId, refreshTrigger) {
         viewModel.loadMovie(itemId)
@@ -218,7 +225,21 @@ fun DesktopMovieDetailScreen(
                 onPlay = { onPlay(item, null, selectedSource?.id) },
                 onPlayRemote = { onPlayRemote(item.id, item.playbackPositionTicks / TICKS_PER_MS) },
                 onOpenTrailer = onOpenUrl,
-                onDownload = { scope.launch { downloader.downloadItem(item) } },
+                onDownload = {
+                    if (appPreferences.getValue(appPreferences.askPresetBeforeDownload)) {
+                        showPresetDialog = true
+                    } else {
+                        val presetId =
+                            appPreferences.getValue(appPreferences.defaultTranscodePresetId)
+                        scope.launch {
+                            downloader.downloadItem(
+                                item = item,
+                                sourceId = selectedSource?.id,
+                                presetId = presetId,
+                            )
+                        }
+                    }
+                },
                 onToggleFavorite = {
                     viewModel.onAction(
                         if (item.favorite) MovieAction.UnmarkAsFavorite
@@ -286,6 +307,30 @@ fun DesktopMovieDetailScreen(
         if (state.actors.isNotEmpty()) {
             item("cast") { CastSection(state.actors, onPersonClick) }
         }
+    }
+
+    if (showPresetDialog) {
+        DesktopDownloadPresetDialog(
+            itemTitle = item.name,
+            runtimeTicks = item.runtimeTicks,
+            originalSizeBytes = selectedSource?.size ?: 0L,
+            presets = DownloadQualityPresets.loadPresets(appPreferences),
+            initialPresetId = appPreferences.getValue(appPreferences.defaultTranscodePresetId),
+            onConfirm = { chosenPresetId, rememberDefault ->
+                showPresetDialog = false
+                if (rememberDefault) {
+                    appPreferences.setValue(appPreferences.defaultTranscodePresetId, chosenPresetId)
+                }
+                scope.launch {
+                    downloader.downloadItem(
+                        item = item,
+                        sourceId = selectedSource?.id,
+                        presetId = chosenPresetId,
+                    )
+                }
+            },
+            onDismiss = { showPresetDialog = false },
+        )
     }
 }
 
@@ -409,8 +454,12 @@ fun DesktopSeasonDetailScreen(
     onEpisodeClick: (FindroidEpisode) -> Unit,
     onPlayEpisode: (FindroidEpisode) -> Unit,
     viewModel: SeasonViewModel = koinViewModel(key = "season-$seasonId"),
+    downloader: Downloader = koinInject(),
+    appPreferences: AppPreferences = koinInject(),
 ) {
+    val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
+    var showPresetDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(seriesId, seasonId, refreshTrigger) {
         viewModel.loadSeason(seasonId)
@@ -451,6 +500,43 @@ fun DesktopSeasonDetailScreen(
                 )
                 if (season != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.episodes.any { it.canDownload && !it.missing }) {
+                            FilledTonalButton(
+                                onClick = {
+                                    if (
+                                        appPreferences.getValue(
+                                            appPreferences.askPresetBeforeDownload,
+                                        )
+                                    ) {
+                                        showPresetDialog = true
+                                    } else {
+                                        val presetId =
+                                            appPreferences.getValue(
+                                                appPreferences.defaultTranscodePresetId,
+                                            )
+                                        scope.launch {
+                                            state.episodes
+                                                .filter { it.canDownload && !it.missing }
+                                                .forEach { ep ->
+                                                    downloader.downloadItem(
+                                                        ep,
+                                                        presetId = presetId,
+                                                    )
+                                                }
+                                        }
+                                    }
+                                },
+                                shape = CircleShape,
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_download),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(Res.string.download_season))
+                            }
+                        }
                         OutlinedButton(
                             onClick = {
                                 viewModel.onAction(
@@ -511,6 +597,29 @@ fun DesktopSeasonDetailScreen(
                 onPlay = { onPlayEpisode(ep) },
             )
         }
+    }
+
+    if (showPresetDialog) {
+        val downloadable = state.episodes.filter { it.canDownload && !it.missing }
+        DesktopDownloadPresetDialog(
+            itemTitle = title.ifBlank { season?.name.orEmpty() },
+            runtimeTicks = downloadable.sumOf { it.runtimeTicks },
+            originalSizeBytes = downloadable.sumOf { it.sources.firstOrNull()?.size ?: 0L },
+            presets = DownloadQualityPresets.loadPresets(appPreferences),
+            initialPresetId = appPreferences.getValue(appPreferences.defaultTranscodePresetId),
+            onConfirm = { chosenPresetId, rememberDefault ->
+                showPresetDialog = false
+                if (rememberDefault) {
+                    appPreferences.setValue(appPreferences.defaultTranscodePresetId, chosenPresetId)
+                }
+                scope.launch {
+                    downloadable.forEach { ep ->
+                        downloader.downloadItem(ep, presetId = chosenPresetId)
+                    }
+                }
+            },
+            onDismiss = { showPresetDialog = false },
+        )
     }
 }
 
@@ -617,10 +726,12 @@ fun DesktopEpisodeDetailScreen(
     onPersonClick: (Uuid) -> Unit = {},
     viewModel: EpisodeViewModel = koinViewModel(key = "episode-$itemId"),
     downloader: Downloader = koinInject(),
+    appPreferences: AppPreferences = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
     var selectedSourceIndex by remember(itemId) { mutableIntStateOf(0) }
+    var showPresetDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(itemId, refreshTrigger) {
         viewModel.loadEpisode(itemId)
@@ -669,7 +780,21 @@ fun DesktopEpisodeDetailScreen(
                 onPlay = { onPlay(item, null, selectedSource?.id) },
                 onPlayRemote = { onPlayRemote(item.id, item.playbackPositionTicks / TICKS_PER_MS) },
                 onOpenTrailer = {},
-                onDownload = { scope.launch { downloader.downloadItem(item) } },
+                onDownload = {
+                    if (appPreferences.getValue(appPreferences.askPresetBeforeDownload)) {
+                        showPresetDialog = true
+                    } else {
+                        val presetId =
+                            appPreferences.getValue(appPreferences.defaultTranscodePresetId)
+                        scope.launch {
+                            downloader.downloadItem(
+                                item = item,
+                                sourceId = selectedSource?.id,
+                                presetId = presetId,
+                            )
+                        }
+                    }
+                },
                 onToggleFavorite = {
                     viewModel.onAction(
                         if (item.favorite) EpisodeAction.UnmarkAsFavorite
@@ -731,6 +856,30 @@ fun DesktopEpisodeDetailScreen(
         if (state.actors.isNotEmpty()) {
             item("cast") { CastSection(state.actors, onPersonClick) }
         }
+    }
+
+    if (showPresetDialog) {
+        DesktopDownloadPresetDialog(
+            itemTitle = item.name,
+            runtimeTicks = item.runtimeTicks,
+            originalSizeBytes = selectedSource?.size ?: 0L,
+            presets = DownloadQualityPresets.loadPresets(appPreferences),
+            initialPresetId = appPreferences.getValue(appPreferences.defaultTranscodePresetId),
+            onConfirm = { chosenPresetId, rememberDefault ->
+                showPresetDialog = false
+                if (rememberDefault) {
+                    appPreferences.setValue(appPreferences.defaultTranscodePresetId, chosenPresetId)
+                }
+                scope.launch {
+                    downloader.downloadItem(
+                        item = item,
+                        sourceId = selectedSource?.id,
+                        presetId = chosenPresetId,
+                    )
+                }
+            },
+            onDismiss = { showPresetDialog = false },
+        )
     }
 }
 

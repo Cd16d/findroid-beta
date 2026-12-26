@@ -57,6 +57,7 @@ import dev.jdtech.jellyfin.desktop.components.DesktopSyncPlayDialog
 import dev.jdtech.jellyfin.desktop.components.DesktopWindowTitleBar
 import dev.jdtech.jellyfin.desktop.components.backdropUrl
 import dev.jdtech.jellyfin.desktop.di.desktopAppModule
+import dev.jdtech.jellyfin.desktop.downloads.handleDesktopEpisodeCompleted
 import dev.jdtech.jellyfin.desktop.logging.DesktopLogging
 import dev.jdtech.jellyfin.desktop.player.DesktopTrickplayCache
 import dev.jdtech.jellyfin.desktop.player.DesktopVideoQualityOption
@@ -120,6 +121,7 @@ import dev.jdtech.jellyfin.platform.DesktopPlatformPaths
 import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.platform.PlatformPaths
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
+import dev.jdtech.jellyfin.player.core.controller.PlaybackStatus
 import dev.jdtech.jellyfin.player.core.controller.RemoteSessionController
 import dev.jdtech.jellyfin.player.core.di.desktopPlayerCoreModule
 import dev.jdtech.jellyfin.player.core.presentation.remote.RemoteControlViewModel
@@ -141,6 +143,7 @@ import dev.jdtech.jellyfin.settings.domain.Constants.MediaSegmentType
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.settings.domain.Constants.Theme
 import dev.jdtech.jellyfin.setup.di.jvmSetupModule
+import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
 import java.awt.Desktop
 import java.awt.Rectangle
@@ -148,6 +151,7 @@ import java.awt.Toolkit
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.awt.event.WindowStateListener
+import java.io.File
 import java.net.URI
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -269,6 +273,7 @@ private fun ApplicationScope.DesktopRoot() {
     val appBuildInfo: AppBuildInfo = koinInject()
     val platformPaths: PlatformPaths = koinInject()
     val repository: JellyfinRepository = koinInject()
+    val downloader: Downloader = koinInject()
     val playerController: DesktopMpvPlayerController = koinInject()
     val remoteController: RemoteSessionController = koinInject()
     val syncPlayManager: SyncPlayManager = koinInject()
@@ -1206,6 +1211,35 @@ private fun ApplicationScope.DesktopRoot() {
                         remember(playerRoute.request.itemId) {
                             mutableStateOf<FindroidEpisode?>(null)
                         }
+                    var handledEpisodeCompletion by
+                        remember(playerRoute.request.itemId) { mutableStateOf(false) }
+
+                    LaunchedEffect(
+                        resolvedItem?.id,
+                        playerState.status,
+                        playerState.positionMs,
+                        playerState.durationMs,
+                    ) {
+                        val ep = resolvedItem as? FindroidEpisode ?: return@LaunchedEffect
+                        if (handledEpisodeCompletion) return@LaunchedEffect
+                        val completed =
+                            playerState.status == PlaybackStatus.ENDED ||
+                                (playerState.durationMs > 0L &&
+                                    playerState.positionMs >=
+                                        (playerState.durationMs * 0.90).toLong())
+                        if (completed) {
+                            handledEpisodeCompletion = true
+                            scope.launch {
+                                handleDesktopEpisodeCompleted(
+                                    episode = ep,
+                                    repository = repository,
+                                    downloader = downloader,
+                                    appPreferences = appPreferences,
+                                    downloadsDir = File(platformPaths.downloadsDir.toString()),
+                                )
+                            }
+                        }
+                    }
 
                     LaunchedEffect(playerRoute.request.itemId) {
                         previousEpisode = null
@@ -1661,6 +1695,7 @@ private fun ApplicationScope.DesktopRoot() {
                                 DesktopRoute.Downloads ->
                                     DesktopDownloadsScreen(
                                         refreshTrigger = appState.refreshTrigger,
+                                        downloadsDir = platformPaths.downloadsDir.toString(),
                                         onItemClick = { appState.navigateToItem(it) },
                                         onPlayItem = ::playItemLocally,
                                     )
