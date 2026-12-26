@@ -647,4 +647,65 @@
     <string name="syncplay_no_permission">Your account does not have permission to join SyncPlay groups.</string>
     <string name="syncplay_episode_subtitle">S%1$dE%2$d · %3$s</string>
     <string name="remote_message_default_header">Remote message</string>
+
+    <!-- Phase 5: Home, Browsing, Advanced Search & Details -->
+    <string name="home_offline_banner">You are offline. Showing cached data and downloads.</string>
+    <string name="home_offline_downloads">Offline downloads</string>
+    <string name="home_switch_server">Server: %1$s</string>
+    <string name="home_hero_prev">Previous featured item</string>
+    <string name="home_hero_next">Next featured item</string>
+
+    <string name="library_filter_unwatched">Unwatched only</string>
+    <string name="library_sort_asc">Ascending</string>
+    <string name="library_sort_desc">Descending</string>
+    <string name="collection_movies">Movies</string>
+    <string name="collection_shows">TV Shows</string>
+    <string name="collection_episodes">Episodes</string>
+    <string name="collection_empty">No items in this collection.</string>
+    <string name="loading_more">Loading more…</string>
+
+    <string name="search_filters_title">Filters</string>
+    <string name="search_filter_type">Type</string>
+    <string name="search_filter_quality">Quality</string>
+    <string name="search_filter_features">Features</string>
+    <string name="search_filter_genres">Genres</string>
+    <string name="search_filter_years">Years</string>
+    <string name="search_filter_play_state">Play state</string>
+    <string name="search_filter_clear_all">Clear all (%1$d)</string>
+    <string name="search_random">Surprise me</string>
+    <string name="search_suggestions_title">Suggestions</string>
+    <string name="search_section_movies">Movies</string>
+    <string name="search_section_shows">TV Shows</string>
+    <string name="search_section_episodes">Episodes</string>
+    <string name="search_type_movies">Movies</string>
+    <string name="search_type_shows">TV Shows</string>
+    <string name="search_type_seasons">Seasons</string>
+    <string name="search_type_episodes">Episodes</string>
+    <string name="search_feature_subtitles">Subtitles</string>
+    <string name="search_feature_trailer">Trailer</string>
+    <string name="search_feature_extras">Extras</string>
+    <string name="search_feature_theme_song">Theme song</string>
+    <string name="search_feature_theme_video">Theme video</string>
+    <string name="search_state_unplayed">Unplayed</string>
+    <string name="search_state_played">Played</string>
+    <string name="search_state_favorites">Favorites</string>
+    <string name="search_year_all">Any year</string>
+    <string name="search_year_decade">%1$ds</string>
+
+    <string name="action_trailer">Trailer</string>
+    <string name="section_chapters">Chapters</string>
+    <string name="section_next_up">Next Up</string>
+    <string name="section_extra_info">Extra info</string>
+    <string name="section_versions">Versions</string>
+    <string name="detail_director">Director: %1$s</string>
+    <string name="detail_writers">Writers: %1$s</string>
+    <string name="detail_genres">Genres</string>
+    <string name="detail_file_size">File size</string>
+    <string name="detail_video_tracks">Video</string>
+    <string name="detail_audio_tracks">Audio</string>
+    <string name="detail_subtitle_tracks">Subtitles</string>
+    <string name="detail_spoiler_hidden">Hidden to avoid spoilers. Mark as watched to reveal.</string>
+    <string name="detail_source_default">Version %1$d</string>
+    <string name="person_movies">Movies</string>
+    <string name="person_shows">TV Shows</string>
 </resources>

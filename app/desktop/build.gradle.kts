@@ -47,6 +47,7 @@ kotlin {
 
                 implementation(libs.androidx.lifecycle.runtime.compose)
                 implementation(libs.androidx.lifecycle.viewmodel.kmp)
+                implementation(libs.androidx.paging.compose)
                 implementation(libs.coil.compose)
                 implementation(libs.coil.network.okhttp)
                 implementation(libs.coil.svg)

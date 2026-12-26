@@ -84,6 +84,7 @@ import dev.jdtech.jellyfin.desktop.resources.syncplay_user_left
 import dev.jdtech.jellyfin.desktop.resources.syncplay_waiting_for_group
 import dev.jdtech.jellyfin.desktop.screens.DesktopAccountManagementScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopAddServerScreen
+import dev.jdtech.jellyfin.desktop.screens.DesktopCollectionScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopDownloadsScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopEpisodeDetailScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopFavoritesScreen
@@ -108,7 +109,6 @@ import dev.jdtech.jellyfin.film.di.commonFilmModule
 import dev.jdtech.jellyfin.film.presentation.account.AccountAction
 import dev.jdtech.jellyfin.film.presentation.account.AccountEvent
 import dev.jdtech.jellyfin.film.presentation.account.AccountViewModel
-import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
@@ -662,6 +662,7 @@ private fun ApplicationScope.DesktopRoot() {
         qualityKeyOverride: String? = null,
         startPositionOverrideMs: Long? = null,
         skipSyncPlayQueueStart: Boolean = false,
+        mediaSourceIdOverride: String? = null,
     ) {
         scope.launch {
             val chosenKey =
@@ -691,6 +692,7 @@ private fun ApplicationScope.DesktopRoot() {
                     chapterFallbackFormatter = { idx ->
                         if (chapterPrefix.isNotEmpty()) "$chapterPrefix $idx" else "$idx"
                     },
+                    mediaSourceIdOverride = mediaSourceIdOverride,
                 ) ?: return@launch
             activeQualityKey = quality.key
             activePlayerItem = item
@@ -1625,6 +1627,9 @@ private fun ApplicationScope.DesktopRoot() {
                                         onOpenLibrary = { id, name, type ->
                                             appState.navigate(DesktopRoute.Library(id, name, type))
                                         },
+                                        onOpenServers = {
+                                            appState.navigate(DesktopRoute.SetupServers)
+                                        },
                                     )
                                 DesktopRoute.Libraries ->
                                     DesktopLibrariesScreen(
@@ -1642,10 +1647,9 @@ private fun ApplicationScope.DesktopRoot() {
                                         onItemClick = { appState.navigateToItem(it) },
                                     )
                                 is DesktopRoute.Collection ->
-                                    DesktopLibraryScreen(
+                                    DesktopCollectionScreen(
                                         parentId = route.parentId,
                                         name = route.name,
-                                        collectionType = CollectionType.BoxSets,
                                         refreshTrigger = appState.refreshTrigger,
                                         onItemClick = { appState.navigateToItem(it) },
                                     )
@@ -1665,19 +1669,27 @@ private fun ApplicationScope.DesktopRoot() {
                                         query = route.query,
                                         refreshTrigger = appState.refreshTrigger,
                                         onItemClick = { appState.navigateToItem(it) },
+                                        onSubmitQuery = { appState.submitSearch(it) },
                                     )
                                 is DesktopRoute.Movie ->
                                     DesktopMovieDetailScreen(
                                         itemId = route.itemId,
                                         refreshTrigger = appState.refreshTrigger,
                                         hasRemoteDevice = remoteState.isConnected,
-                                        onPlay = ::playItemLocally,
+                                        onPlay = { item, posMs, sourceId ->
+                                            playItemLocally(
+                                                item = item,
+                                                startPositionOverrideMs = posMs,
+                                                mediaSourceIdOverride = sourceId,
+                                            )
+                                        },
                                         onPlayRemote = { id, pos ->
                                             remoteController.playItem(id, pos)
                                         },
                                         onPersonClick = {
                                             appState.navigate(DesktopRoute.Person(it))
                                         },
+                                        onOpenUrl = ::openExternalUrl,
                                     )
                                 is DesktopRoute.Show ->
                                     DesktopShowDetailScreen(
@@ -1692,6 +1704,8 @@ private fun ApplicationScope.DesktopRoot() {
                                             appState.navigate(DesktopRoute.Person(it))
                                         },
                                         onItemClick = { appState.navigateToItem(it) },
+                                        onPlayEpisode = ::playItemLocally,
+                                        onOpenUrl = ::openExternalUrl,
                                     )
                                 is DesktopRoute.Season ->
                                     DesktopSeasonDetailScreen(
@@ -1709,9 +1723,18 @@ private fun ApplicationScope.DesktopRoot() {
                                         itemId = route.itemId,
                                         refreshTrigger = appState.refreshTrigger,
                                         hasRemoteDevice = remoteState.isConnected,
-                                        onPlay = ::playItemLocally,
+                                        onPlay = { item, posMs, sourceId ->
+                                            playItemLocally(
+                                                item = item,
+                                                startPositionOverrideMs = posMs,
+                                                mediaSourceIdOverride = sourceId,
+                                            )
+                                        },
                                         onPlayRemote = { id, pos ->
                                             remoteController.playItem(id, pos)
+                                        },
+                                        onPersonClick = {
+                                            appState.navigate(DesktopRoute.Person(it))
                                         },
                                     )
                                 is DesktopRoute.Person ->

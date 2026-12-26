@@ -178,6 +178,7 @@ suspend fun resolvePlaybackRequest(
     startPositionMs: Long,
     backdropUrl: String?,
     chapterFallbackFormatter: (Int) -> String,
+    mediaSourceIdOverride: String? = null,
 ): MediaPlaybackRequest? {
     val isTranscodeRequest = quality.isTranscode && quality.maxBitrateBps != null
     val effectiveMaxBitrateBps =
@@ -197,7 +198,12 @@ suspend fun resolvePlaybackRequest(
         }
         .getOrDefault(emptyList())
     val baseSource =
-        initialSources.firstOrNull()
+        (if (!mediaSourceIdOverride.isNullOrBlank()) {
+            initialSources.firstOrNull { it.id == mediaSourceIdOverride }
+        } else {
+            null
+        })
+            ?: initialSources.firstOrNull()
             ?: run {
                 Logger.w(PLAYBACK_HELPER_TAG, "No media sources returned for item=${item.id}")
                 return null

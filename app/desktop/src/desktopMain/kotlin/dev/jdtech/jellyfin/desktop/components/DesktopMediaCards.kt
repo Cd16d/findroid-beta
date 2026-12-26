@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -54,7 +56,10 @@ import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.hero_details
 import dev.jdtech.jellyfin.desktop.resources.hero_play
 import dev.jdtech.jellyfin.desktop.resources.home_empty
+import dev.jdtech.jellyfin.desktop.resources.home_hero_next
+import dev.jdtech.jellyfin.desktop.resources.home_hero_prev
 import dev.jdtech.jellyfin.desktop.resources.ic_check
+import dev.jdtech.jellyfin.desktop.resources.ic_chevron_left
 import dev.jdtech.jellyfin.desktop.resources.ic_chevron_right
 import dev.jdtech.jellyfin.desktop.resources.ic_film
 import dev.jdtech.jellyfin.desktop.resources.ic_play
@@ -343,17 +348,24 @@ fun DesktopHeroBanner(
     item: FindroidItem,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
+    showLogos: Boolean = false,
+    pageIndex: Int = 0,
+    pageCount: Int = 1,
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val heroColors =
         remember(item.images.backdrop?.blurHash) {
             item.images.backdrop?.blurHash.toHeroCardColors()
         }
+    val logoUrl = if (showLogos) item.images.logo?.uri ?: item.images.showLogo?.uri else null
+
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = heroColors.surfaceTint,
         tonalElevation = 4.dp,
-        modifier = modifier.fillMaxWidth().height(280.dp).padding(horizontal = 24.dp),
+        modifier = modifier.fillMaxWidth().height(300.dp).padding(horizontal = 24.dp),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             item.backdropUrl()?.let { url ->
@@ -364,6 +376,22 @@ fun DesktopHeroBanner(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            // BlurHash radial ambient glow highlight
+            Box(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors =
+                                    listOf(
+                                        heroColors.glowColor.copy(alpha = 0.30f),
+                                        Color.Transparent,
+                                    ),
+                                center = Offset(220f, 120f),
+                                radius = 520f,
+                            ),
+                        ),
+            )
             Box(
                 modifier =
                     Modifier.fillMaxSize()
@@ -382,14 +410,24 @@ fun DesktopHeroBanner(
                         .padding(horizontal = 32.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = heroColors.titleTint,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (logoUrl != null) {
+                    AsyncImage(
+                        model = logoUrl,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.CenterStart,
+                        modifier = Modifier.heightIn(min = 36.dp, max = 76.dp).fillMaxWidth(0.75f),
+                    )
+                } else {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = heroColors.titleTint,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (item.overview.isNotBlank()) {
                     Text(
                         text = item.overview,
@@ -423,6 +461,63 @@ fun DesktopHeroBanner(
                         shape = CircleShape,
                     ) {
                         Text(stringResource(Res.string.hero_details))
+                    }
+                }
+            }
+            if (pageCount > 1) {
+                Row(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (onPrevious != null) {
+                        IconButton(
+                            onClick = onPrevious,
+                            colors =
+                                IconButtonDefaults.iconButtonColors(
+                                    containerColor = Color.Black.copy(alpha = 0.45f),
+                                    contentColor = Color.White,
+                                ),
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_chevron_left),
+                                contentDescription = stringResource(Res.string.home_hero_prev),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        repeat(minOf(pageCount, 8)) { idx ->
+                            val selected = idx == pageIndex % minOf(pageCount, 8)
+                            Box(
+                                modifier =
+                                    Modifier.height(6.dp)
+                                        .width(if (selected) 18.dp else 6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) heroColors.buttonContainer
+                                            else Color.White.copy(alpha = 0.4f),
+                                        ),
+                            )
+                        }
+                    }
+                    if (onNext != null) {
+                        IconButton(
+                            onClick = onNext,
+                            colors =
+                                IconButtonDefaults.iconButtonColors(
+                                    containerColor = Color.Black.copy(alpha = 0.45f),
+                                    contentColor = Color.White,
+                                ),
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_chevron_right),
+                                contentDescription = stringResource(Res.string.home_hero_next),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -468,6 +563,51 @@ fun DesktopMessageState(
             if (actionLabel != null && onAction != null) {
                 FilledTonalButton(onClick = onAction, shape = CircleShape) { Text(actionLabel) }
             }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopHeroBannerPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface {
+            DesktopHeroBanner(
+                item =
+                    FindroidMovie(
+                        id = kotlin.uuid.Uuid.random(),
+                        name = "Interstellar",
+                        originalTitle = null,
+                        overview =
+                            "When Earth becomes uninhabitable in the future, a farmer and ex-NASA pilot is tasked to pilot a spacecraft.",
+                        sources = emptyList(),
+                        played = false,
+                        favorite = true,
+                        canPlay = true,
+                        canDownload = true,
+                        runtimeTicks = 0L,
+                        playbackPositionTicks = 0L,
+                        premiereDate = null,
+                        people = emptyList(),
+                        genres = listOf("Sci-Fi"),
+                        communityRating = 8.7f,
+                        officialRating = "PG-13",
+                        status = "",
+                        productionYear = 2014,
+                        endDate = null,
+                        trailer = null,
+                        images = dev.jdtech.jellyfin.models.FindroidImages(),
+                        chapters = emptyList(),
+                        trickplayInfo = null,
+                    ),
+                onPlay = {},
+                onDetails = {},
+                pageIndex = 0,
+                pageCount = 4,
+                onPrevious = {},
+                onNext = {},
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
         }
     }
 }
