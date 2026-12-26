@@ -62,6 +62,17 @@ data class PlayerStatsInfo(
     val fps: Double? = null,
     val droppedFrames: Long? = null,
     val bitrateBps: Long? = null,
+    val decoderDroppedFrames: Long? = null,
+    val videoBitrateBps: Long? = null,
+    val audioBitrateBps: Long? = null,
+    val audioOutput: String? = null,
+    val videoOutput: String? = null,
+    val videoProfile: String? = null,
+    val bitDepth: Int? = null,
+    val dynamicRange: String? = null,
+    val audioChannels: Int? = null,
+    val audioSampleRate: Int? = null,
+    val bufferHealthSeconds: Float? = null,
 )
 
 /** Request payload used to load a media item into any [PlayerController]. */

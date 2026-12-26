@@ -12,8 +12,12 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import io.mockk.mockk
 import java.io.File
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume
 import org.junit.Test
@@ -27,6 +31,7 @@ class DesktopMpvPlayerControllerTest {
         assertEquals("yes", map["sws-fast"])
         assertEquals("no", map["osc"])
         assertEquals("0", map["osd-level"])
+        assertEquals("no", map["sub-use-margins"])
     }
 
     @Test
@@ -37,6 +42,98 @@ class DesktopMpvPlayerControllerTest {
         val (w, h) = DesktopMpvPlayerController.clampRenderSize(2561, 1081)
         assertTrue(w in 16..1920 && w % 2 == 0)
         assertTrue(h in 16..1080 && h % 2 == 0)
+    }
+
+    @Test
+    fun `computeRenderDimensions fits native aspect ratio without letterbox or upscaling`() {
+        // 16:9 inside 16:9
+        assertEquals(
+            1920 to 1080,
+            DesktopMpvPlayerController.computeRenderDimensions(1920, 1080, 1920, 1080),
+        )
+        assertEquals(
+            1280 to 720,
+            DesktopMpvPlayerController.computeRenderDimensions(1280, 720, 3840, 2160),
+        )
+
+        // 2.39:1 ultrawide inside 16:9 has zero baked-in letterbox height
+        assertEquals(
+            1920 to 804,
+            DesktopMpvPlayerController.computeRenderDimensions(1920, 1080, 1920, 804),
+        )
+        assertEquals(
+            1280 to 536,
+            DesktopMpvPlayerController.computeRenderDimensions(1280, 720, 3840, 1608),
+        )
+        assertEquals(
+            1280 to 532,
+            DesktopMpvPlayerController.computeRenderDimensions(1280, 720, 1920, 800),
+        )
+
+        // 4:3 inside 16:9 has zero pillarbox width
+        assertEquals(
+            1440 to 1080,
+            DesktopMpvPlayerController.computeRenderDimensions(1920, 1080, 1440, 1080),
+        )
+        assertEquals(
+            960 to 720,
+            DesktopMpvPlayerController.computeRenderDimensions(1280, 720, 1440, 1080),
+        )
+
+        // Source smaller than viewport avoids upscaling
+        assertEquals(
+            640 to 360,
+            DesktopMpvPlayerController.computeRenderDimensions(1920, 1080, 640, 360),
+        )
+        assertEquals(
+            854 to 480,
+            DesktopMpvPlayerController.computeRenderDimensions(1280, 720, 854, 480),
+        )
+
+        // Invalid or zero source falls back to clampRenderSize
+        assertEquals(
+            DesktopMpvPlayerController.clampRenderSize(1920, 1080),
+            DesktopMpvPlayerController.computeRenderDimensions(1920, 1080, 0, 0),
+        )
+        assertEquals(
+            DesktopMpvPlayerController.clampRenderSize(2560, 1440),
+            DesktopMpvPlayerController.computeRenderDimensions(2560, 1440, -1, 1080),
+        )
+        assertEquals(
+            DesktopMpvPlayerController.clampRenderSize(0, 0),
+            DesktopMpvPlayerController.computeRenderDimensions(0, 0, 0, 0),
+        )
+
+        // Odd and tiny dimensions round to even integers >= 16
+        val (oddW, oddH) = DesktopMpvPlayerController.computeRenderDimensions(1920, 1080, 641, 361)
+        assertEquals(640 to 360, oddW to oddH)
+        assertTrue(oddW >= 16 && oddW % 2 == 0)
+        assertTrue(oddH >= 16 && oddH % 2 == 0)
+
+        val (tinyW, tinyH) = DesktopMpvPlayerController.computeRenderDimensions(4, 4, 1920, 1080)
+        assertEquals(16 to 16, tinyW to tinyH)
+    }
+
+    @Test
+    fun `inferDynamicRange and inferBitDepth classify common mpv video params`() {
+        assertNull(DesktopMpvPlayerController.inferDynamicRange(null, null))
+        assertNull(DesktopMpvPlayerController.inferDynamicRange("", " "))
+        assertEquals("HDR10", DesktopMpvPlayerController.inferDynamicRange("pq", "bt.2020"))
+        assertEquals("HDR10", DesktopMpvPlayerController.inferDynamicRange("PQ", null))
+        assertEquals("HLG", DesktopMpvPlayerController.inferDynamicRange("hlg", "bt.2020"))
+        assertEquals("HLG", DesktopMpvPlayerController.inferDynamicRange("hlg", null))
+        assertEquals("SDR", DesktopMpvPlayerController.inferDynamicRange("bt.1886", "bt.2020"))
+        assertEquals("SDR", DesktopMpvPlayerController.inferDynamicRange("bt.1886", "bt.709"))
+        assertEquals("SDR", DesktopMpvPlayerController.inferDynamicRange(null, "bt.709"))
+
+        assertNull(DesktopMpvPlayerController.inferBitDepth(null))
+        assertNull(DesktopMpvPlayerController.inferBitDepth(""))
+        assertEquals(10, DesktopMpvPlayerController.inferBitDepth("p010"))
+        assertEquals(10, DesktopMpvPlayerController.inferBitDepth("yuv420p10le"))
+        assertEquals(12, DesktopMpvPlayerController.inferBitDepth("yuv420p12le"))
+        assertEquals(12, DesktopMpvPlayerController.inferBitDepth("p012"))
+        assertEquals(8, DesktopMpvPlayerController.inferBitDepth("yuv420p"))
+        assertEquals(8, DesktopMpvPlayerController.inferBitDepth("nv12"))
     }
 
     @Test
@@ -90,8 +187,14 @@ class DesktopMpvPlayerControllerTest {
                 title = "Sample Movie",
             ),
         )
-        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
-        assertTrue(controller.state.value.errorMessage?.contains("missing libmpv") == true)
+        runBlocking {
+            val errorState =
+                withTimeout(2_000L) {
+                    controller.state.first { it.status == PlaybackStatus.ERROR }
+                }
+            assertEquals(PlaybackStatus.ERROR, errorState.status)
+            assertTrue(errorState.errorMessage?.contains("missing libmpv") == true)
+        }
         assertEquals(AspectRatioMode.CROP, controller.cycleAspectRatioMode())
         assertEquals(AspectRatioMode.STRETCH, controller.cycleAspectRatioMode())
         assertEquals(AspectRatioMode.FIT, controller.cycleAspectRatioMode())

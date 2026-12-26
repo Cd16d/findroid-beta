@@ -12,11 +12,13 @@ import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
 import dev.jdtech.jellyfin.player.core.controller.PlaybackStatus
 import dev.jdtech.jellyfin.player.core.controller.PlayerController
 import dev.jdtech.jellyfin.player.core.controller.PlayerState
+import dev.jdtech.jellyfin.player.core.controller.PlayerStatsInfo
 import dev.jdtech.jellyfin.player.core.controller.PlayerTrackInfo
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -97,8 +99,14 @@ class DesktopMpvPlayerController(
     @Volatile private var mpvHandle: Pointer? = null
     @Volatile private var renderCtx: Pointer? = null
     @Volatile private var renderApiTypeMem: Memory? = null
+    @Volatile private var viewportWidth: Int = DEFAULT_RENDER_WIDTH
+    @Volatile private var viewportHeight: Int = DEFAULT_RENDER_HEIGHT
+    @Volatile private var videoSourceWidth: Int = 0
+    @Volatile private var videoSourceHeight: Int = 0
     @Volatile private var targetWidth: Int = DEFAULT_RENDER_WIDTH
     @Volatile private var targetHeight: Int = DEFAULT_RENDER_HEIGHT
+    @Volatile private var lastVideoGamma: String? = null
+    @Volatile private var lastVideoPrimaries: String? = null
     @Volatile private var eventLoopDone: CountDownLatch? = null
     @Volatile private var eventLoopThread: Thread? = null
 
@@ -110,21 +118,34 @@ class DesktopMpvPlayerController(
             }
         }
 
+    private var loadJob: Job? = null
     private var renderLoopJob: Job? = null
     private var eventLoopJob: Job? = null
     private var progressReportJob: Job? = null
-    private var lastReportedItemId: String? = null
+    @Volatile private var lastReportedItemId: String? = null
 
     /**
-     * Updates the desired software render buffer dimensions, clamping cleanly to `1920x1080` while
-     * preserving aspect ratio and ensuring even dimensions `>= 16`.
+     * Updates the viewport pixel bounds used to compute the native video aspect-ratio software
+     * render buffer dimensions, capped at `1920x1080` and source resolution.
      */
     fun setViewportSize(widthPx: Int, heightPx: Int) {
         if (widthPx <= 0 || heightPx <= 0) return
-        val (clampedW, clampedH) = clampRenderSize(widthPx, heightPx)
-        if (clampedW != targetWidth || clampedH != targetHeight) {
-            targetWidth = clampedW
-            targetHeight = clampedH
+        viewportWidth = widthPx
+        viewportHeight = heightPx
+        updateTargetRenderSize()
+    }
+
+    private fun updateTargetRenderSize() {
+        val (w, h) =
+            computeRenderDimensions(
+                viewportW = viewportWidth,
+                viewportH = viewportHeight,
+                sourceW = videoSourceWidth,
+                sourceH = videoSourceHeight,
+            )
+        if (w != targetWidth || h != targetHeight) {
+            targetWidth = w
+            targetHeight = h
             frameSignal.trySend(Unit)
         }
     }
@@ -313,6 +334,73 @@ class DesktopMpvPlayerController(
             lib.mpv_observe_property(handle, 13L, "file-format", MpvNativeLibrary.MPV_FORMAT_STRING)
             lib.mpv_observe_property(handle, 14L, "width", MpvNativeLibrary.MPV_FORMAT_INT64)
             lib.mpv_observe_property(handle, 15L, "height", MpvNativeLibrary.MPV_FORMAT_INT64)
+            lib.mpv_observe_property(
+                handle,
+                16L,
+                "estimated-vf-fps",
+                MpvNativeLibrary.MPV_FORMAT_DOUBLE,
+            )
+            lib.mpv_observe_property(
+                handle,
+                17L,
+                "frame-drop-count",
+                MpvNativeLibrary.MPV_FORMAT_INT64,
+            )
+            lib.mpv_observe_property(
+                handle,
+                18L,
+                "decoder-frame-drop-count",
+                MpvNativeLibrary.MPV_FORMAT_INT64,
+            )
+            lib.mpv_observe_property(handle, 19L, "current-ao", MpvNativeLibrary.MPV_FORMAT_STRING)
+            lib.mpv_observe_property(
+                handle,
+                20L,
+                "video-bitrate",
+                MpvNativeLibrary.MPV_FORMAT_DOUBLE,
+            )
+            lib.mpv_observe_property(
+                handle,
+                21L,
+                "audio-bitrate",
+                MpvNativeLibrary.MPV_FORMAT_DOUBLE,
+            )
+            lib.mpv_observe_property(
+                handle,
+                22L,
+                "demuxer-cache-duration",
+                MpvNativeLibrary.MPV_FORMAT_DOUBLE,
+            )
+            lib.mpv_observe_property(
+                handle,
+                23L,
+                "video-params/gamma",
+                MpvNativeLibrary.MPV_FORMAT_STRING,
+            )
+            lib.mpv_observe_property(
+                handle,
+                24L,
+                "video-params/primaries",
+                MpvNativeLibrary.MPV_FORMAT_STRING,
+            )
+            lib.mpv_observe_property(
+                handle,
+                25L,
+                "video-params/pixelformat",
+                MpvNativeLibrary.MPV_FORMAT_STRING,
+            )
+            lib.mpv_observe_property(
+                handle,
+                26L,
+                "audio-params/samplerate",
+                MpvNativeLibrary.MPV_FORMAT_INT64,
+            )
+            lib.mpv_observe_property(
+                handle,
+                27L,
+                "audio-params/channel-count",
+                MpvNativeLibrary.MPV_FORMAT_INT64,
+            )
 
             val doneLatch = CountDownLatch(1)
             renderApiTypeMem = apiTypeMem
@@ -327,8 +415,27 @@ class DesktopMpvPlayerController(
         }
 
     override fun load(request: MediaPlaybackRequest) {
-        _state.update {
-            it.copy(
+        videoSourceWidth = 0
+        videoSourceHeight = 0
+        lastVideoGamma = null
+        lastVideoPrimaries = null
+        _state.update { current ->
+            val sameItem = current.currentRequest?.itemId == request.itemId
+            val nextStats =
+                if (sameItem) {
+                    current.stats.copy(
+                        backendName = "libmpv",
+                        playMethod = request.playMethod,
+                        videoOutput = current.stats.videoOutput ?: "libmpv-sw",
+                    )
+                } else {
+                    PlayerStatsInfo(
+                        backendName = "libmpv",
+                        playMethod = request.playMethod,
+                        videoOutput = "libmpv-sw",
+                    )
+                }
+            current.copy(
                 status = PlaybackStatus.LOADING,
                 isBuffering = true,
                 currentRequest = request,
@@ -338,7 +445,7 @@ class DesktopMpvPlayerController(
                 subtitleDelayMs = 0L,
                 positionMs = request.startPositionMs,
                 errorMessage = null,
-                stats = it.stats.copy(backendName = "libmpv", playMethod = request.playMethod),
+                stats = nextStats,
             )
         }
         val sanitizedUrl = LogSanitizer.sanitizeUrl(request.streamUrl)
@@ -346,75 +453,94 @@ class DesktopMpvPlayerController(
             TAG,
             "Loading playback item=${request.itemId} ('${request.title}', method=${request.playMethod}, startMs=${request.startPositionMs}, local=${request.isLocalFile}, url=$sanitizedUrl)",
         )
-        if (!ensureInitialized()) return
 
-        var commandSubmitted = false
-        withMpv { lib, handle ->
-            applyAspectRatio(lib, handle, _state.value.aspectRatioMode)
-            applyDialogueBoost(lib, handle, _state.value.dialogueBoostLevel)
+        // Initialize libmpv and dispatch loadfile off the caller thread so AWT/Compose stays
+        // responsive during startup and quality switches.
+        val previousLoad: Job?
+        val currentJob: Job
+        synchronized(mpvLifecycleLock) {
+            if (released) return
+            previousLoad = loadJob
+            currentJob =
+                scope.launch(Dispatchers.IO) {
+                    val myJob = coroutineContext[Job]
+                    if (!ensureInitialized()) return@launch
+                    if (!isActive || released) return@launch
 
-            val options = buildList {
-                if (request.startPositionMs > 0L) {
-                    add("start=${request.startPositionMs / 1000.0}")
+                    var commandSubmitted = false
+                    withMpv { lib, handle ->
+                        if (!isActive || released || loadJob !== myJob) return@withMpv
+                        applyAspectRatio(lib, handle, _state.value.aspectRatioMode)
+                        applyDialogueBoost(lib, handle, _state.value.dialogueBoostLevel)
+
+                        val options = buildList {
+                            if (request.startPositionMs > 0L) {
+                                add("start=${request.startPositionMs / 1000.0}")
+                            }
+                            request.initialAudioStreamIndex?.let { add("aid=$it") }
+                            request.initialSubtitleStreamIndex?.let { idx ->
+                                add(if (idx < 0) "sid=no" else "sid=$idx")
+                            }
+                        }
+                        val args =
+                            if (options.isEmpty()) {
+                                arrayOf<String?>("loadfile", request.streamUrl, "replace", null)
+                            } else {
+                                arrayOf<String?>(
+                                    "loadfile",
+                                    request.streamUrl,
+                                    "replace",
+                                    "-1",
+                                    options.joinToString(","),
+                                    null,
+                                )
+                            }
+                        val loadRc = lib.mpv_command_async(handle, 0L, args)
+                        if (loadRc < 0) {
+                            Logger.w(
+                                TAG,
+                                "mpv loadfile command failed: ${lib.mpv_error_string(loadRc) ?: loadRc}",
+                            )
+                        }
+                        request.externalSubtitleUrls.forEach { (url, _) ->
+                            val subRc =
+                                lib.mpv_command_async(
+                                    handle,
+                                    0L,
+                                    arrayOf<String?>("sub-add", url, "auto", null),
+                                )
+                            if (subRc < 0) {
+                                Logger.w(
+                                    TAG,
+                                    "mpv sub-add failed for ${LogSanitizer.sanitizeUrl(url)}: ${lib.mpv_error_string(subRc) ?: subRc}",
+                                )
+                            }
+                        }
+                        lastReportedItemId = request.itemId.toString()
+                        commandSubmitted = true
+                    }
+                    if (!commandSubmitted || !isActive || released) return@launch
+
+                    runCatching {
+                        repository.postPlaybackStart(
+                            itemId = request.itemId,
+                            positionTicks = request.startPositionMs * TICKS_PER_MS,
+                            playMethod = request.playMethod,
+                            mediaSourceId = request.mediaSourceId,
+                            playSessionId = request.playSessionId,
+                        )
+                    }
+                        .onFailure {
+                            Logger.w(
+                                TAG,
+                                "Failed to post playback start for item=${request.itemId}",
+                                it,
+                            )
+                        }
                 }
-                request.initialAudioStreamIndex?.let { add("aid=$it") }
-                request.initialSubtitleStreamIndex?.let { idx ->
-                    add(if (idx < 0) "sid=no" else "sid=$idx")
-                }
-            }
-            val args =
-                if (options.isEmpty()) {
-                    arrayOf<String?>("loadfile", request.streamUrl, "replace", null)
-                } else {
-                    arrayOf<String?>(
-                        "loadfile",
-                        request.streamUrl,
-                        "replace",
-                        "-1",
-                        options.joinToString(","),
-                        null,
-                    )
-                }
-            val loadRc = lib.mpv_command_async(handle, 0L, args)
-            if (loadRc < 0) {
-                Logger.w(
-                    TAG,
-                    "mpv loadfile command failed: ${lib.mpv_error_string(loadRc) ?: loadRc}",
-                )
-            }
-            request.externalSubtitleUrls.forEach { (url, _) ->
-                val subRc =
-                    lib.mpv_command_async(
-                        handle,
-                        0L,
-                        arrayOf<String?>("sub-add", url, "auto", null),
-                    )
-                if (subRc < 0) {
-                    Logger.w(
-                        TAG,
-                        "mpv sub-add failed for ${LogSanitizer.sanitizeUrl(url)}: ${lib.mpv_error_string(subRc) ?: subRc}",
-                    )
-                }
-            }
-            commandSubmitted = true
+            loadJob = currentJob
         }
-        if (!commandSubmitted) return
-
-        lastReportedItemId = request.itemId.toString()
-        scope.launch {
-            runCatching {
-                repository.postPlaybackStart(
-                    itemId = request.itemId,
-                    positionTicks = request.startPositionMs * TICKS_PER_MS,
-                    playMethod = request.playMethod,
-                    mediaSourceId = request.mediaSourceId,
-                    playSessionId = request.playSessionId,
-                )
-            }
-                .onFailure {
-                    Logger.w(TAG, "Failed to post playback start for item=${request.itemId}", it)
-                }
-        }
+        previousLoad?.cancel()
     }
 
     override fun play() {
@@ -430,6 +556,17 @@ class DesktopMpvPlayerController(
     }
 
     override fun stop() {
+        val activeLoad: Job?
+        synchronized(mpvLifecycleLock) {
+            activeLoad = loadJob
+            loadJob = null
+        }
+        activeLoad?.cancel()
+        videoSourceWidth = 0
+        videoSourceHeight = 0
+        lastVideoGamma = null
+        lastVideoPrimaries = null
+
         val prev = _state.value
         val req = prev.currentRequest
         if (req != null) {
@@ -608,6 +745,7 @@ class DesktopMpvPlayerController(
         val ctx: Pointer?
         val handle: Pointer?
         val lib: MpvNativeLibrary?
+        val activeLoad: Job?
         val renderJob: Job?
         val eventJob: Job?
         val progressJob: Job?
@@ -619,6 +757,7 @@ class DesktopMpvPlayerController(
             ctx = renderCtx
             handle = mpvHandle
             lib = mpvLib
+            activeLoad = loadJob
             renderJob = renderLoopJob
             eventJob = eventLoopJob
             progressJob = progressReportJob
@@ -626,6 +765,7 @@ class DesktopMpvPlayerController(
             renderCtx = null
             mpvHandle = null
             mpvLib = null
+            loadJob = null
             renderLoopJob = null
             eventLoopJob = null
             progressReportJob = null
@@ -634,6 +774,7 @@ class DesktopMpvPlayerController(
                 runCatching { lib.mpv_wakeup(handle) }
             }
         }
+        activeLoad?.cancel()
         renderJob?.cancel()
         eventJob?.cancel()
         progressJob?.cancel()
@@ -902,7 +1043,16 @@ class DesktopMpvPlayerController(
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
                     val strPtr = ptr.getPointer(0)
                     val hwdec = strPtr?.getString(0)
-                    _state.update { it.copy(stats = it.stats.copy(hwdec = hwdec)) }
+                    val hwdecLabel = hwdec?.ifBlank { "sw" } ?: "sw"
+                    _state.update {
+                        it.copy(
+                            stats =
+                                it.stats.copy(
+                                    hwdec = hwdec,
+                                    videoOutput = "libmpv-sw ($hwdecLabel)",
+                                ),
+                        )
+                    }
                 }
             "video-codec" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
@@ -922,12 +1072,83 @@ class DesktopMpvPlayerController(
             "width" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_INT64) {
                     val w = ptr.getLong(0).toInt().takeIf { it > 0 }
+                    if (w != null) {
+                        videoSourceWidth = w
+                        updateTargetRenderSize()
+                    }
                     _state.update { it.copy(stats = it.stats.copy(width = w)) }
                 }
             "height" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_INT64) {
                     val h = ptr.getLong(0).toInt().takeIf { it > 0 }
+                    if (h != null) {
+                        videoSourceHeight = h
+                        updateTargetRenderSize()
+                    }
                     _state.update { it.copy(stats = it.stats.copy(height = h)) }
+                }
+            "estimated-vf-fps" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
+                    val fps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }
+                    _state.update { it.copy(stats = it.stats.copy(fps = fps)) }
+                }
+            "frame-drop-count" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_INT64) {
+                    val dropped = ptr.getLong(0).coerceAtLeast(0L)
+                    _state.update { it.copy(stats = it.stats.copy(droppedFrames = dropped)) }
+                }
+            "decoder-frame-drop-count" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_INT64) {
+                    val dropped = ptr.getLong(0).coerceAtLeast(0L)
+                    _state.update { it.copy(stats = it.stats.copy(decoderDroppedFrames = dropped)) }
+                }
+            "current-ao" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
+                    val ao = ptr.getPointer(0)?.getString(0)?.takeIf { it.isNotBlank() }
+                    _state.update { it.copy(stats = it.stats.copy(audioOutput = ao)) }
+                }
+            "video-bitrate" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
+                    val bps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }?.toLong()
+                    _state.update { it.copy(stats = it.stats.copy(videoBitrateBps = bps)) }
+                }
+            "audio-bitrate" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
+                    val bps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }?.toLong()
+                    _state.update { it.copy(stats = it.stats.copy(audioBitrateBps = bps)) }
+                }
+            "demuxer-cache-duration" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
+                    val seconds = ptr.getDouble(0).takeIf { it >= 0.0 && it.isFinite() }?.toFloat()
+                    _state.update { it.copy(stats = it.stats.copy(bufferHealthSeconds = seconds)) }
+                }
+            "video-params/gamma" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
+                    lastVideoGamma = ptr.getPointer(0)?.getString(0)
+                    val dynamicRange = inferDynamicRange(lastVideoGamma, lastVideoPrimaries)
+                    _state.update { it.copy(stats = it.stats.copy(dynamicRange = dynamicRange)) }
+                }
+            "video-params/primaries" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
+                    lastVideoPrimaries = ptr.getPointer(0)?.getString(0)
+                    val dynamicRange = inferDynamicRange(lastVideoGamma, lastVideoPrimaries)
+                    _state.update { it.copy(stats = it.stats.copy(dynamicRange = dynamicRange)) }
+                }
+            "video-params/pixelformat" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
+                    val pixFmt = ptr.getPointer(0)?.getString(0)
+                    val bitDepth = inferBitDepth(pixFmt)
+                    _state.update { it.copy(stats = it.stats.copy(bitDepth = bitDepth)) }
+                }
+            "audio-params/samplerate" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_INT64) {
+                    val sampleRate = ptr.getLong(0).toInt().takeIf { it > 0 }
+                    _state.update { it.copy(stats = it.stats.copy(audioSampleRate = sampleRate)) }
+                }
+            "audio-params/channel-count" ->
+                if (prop.format == MpvNativeLibrary.MPV_FORMAT_INT64) {
+                    val channels = ptr.getLong(0).toInt().takeIf { it > 0 }
+                    _state.update { it.copy(stats = it.stats.copy(audioChannels = channels)) }
                 }
             "track-list" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
@@ -1090,8 +1311,14 @@ class DesktopMpvPlayerController(
         return raw.equals("true", ignoreCase = true) || raw == "1"
     }
 
-    private fun applyAspectRatio(lib: MpvNativeLibrary, handle: Pointer, mode: AspectRatioMode) {
-        for ((k, v) in aspectRatioProperties(mode)) {
+    private fun applyAspectRatio(
+        lib: MpvNativeLibrary,
+        handle: Pointer,
+        @Suppress("UNUSED_PARAMETER") mode: AspectRatioMode,
+    ) {
+        // Keep libmpv rendering at the native video aspect ratio with no panscan crop so Compose
+        // owns FIT/CROP/STRETCH without double-cropping or baked-in black bars.
+        for ((k, v) in aspectRatioProperties(AspectRatioMode.FIT)) {
             setStringProperty(lib, handle, k, v)
         }
     }
@@ -1125,6 +1352,7 @@ class DesktopMpvPlayerController(
                 "osd-level" to "0",
                 "audio-display" to "no",
                 "sub-auto" to "fuzzy",
+                "sub-use-margins" to "no",
                 "ytdl" to "no",
             )
 
@@ -1170,6 +1398,66 @@ class DesktopMpvPlayerController(
             val evenW = (scaledW and 1.inv()).coerceAtLeast(MIN_RENDER_DIM)
             val evenH = (scaledH and 1.inv()).coerceAtLeast(MIN_RENDER_DIM)
             return evenW to evenH
+        }
+
+        /**
+         * Computes software render buffer dimensions matching the source video's native aspect
+         * ratio inside the viewport, `[maxWidth] x [maxHeight]`, and source bounds without
+         * upscaling above the source resolution. Falls back to [clampRenderSize] when source
+         * dimensions are unknown or non-positive.
+         */
+        fun computeRenderDimensions(
+            viewportW: Int,
+            viewportH: Int,
+            sourceW: Int,
+            sourceH: Int,
+            maxWidth: Int = MAX_RENDER_WIDTH,
+            maxHeight: Int = MAX_RENDER_HEIGHT,
+        ): Pair<Int, Int> {
+            if (sourceW <= 0 || sourceH <= 0) {
+                return clampRenderSize(viewportW, viewportH, maxWidth, maxHeight)
+            }
+            val boundW =
+                minOf(viewportW.coerceAtLeast(MIN_RENDER_DIM), maxWidth, sourceW)
+                    .coerceAtLeast(MIN_RENDER_DIM)
+            val boundH =
+                minOf(viewportH.coerceAtLeast(MIN_RENDER_DIM), maxHeight, sourceH)
+                    .coerceAtLeast(MIN_RENDER_DIM)
+            val scale =
+                minOf(
+                    boundW.toDouble() / sourceW.toDouble(),
+                    boundH.toDouble() / sourceH.toDouble(),
+                )
+            val scaledW = (sourceW * scale).roundToInt().coerceIn(MIN_RENDER_DIM, boundW)
+            val scaledH = (sourceH * scale).roundToInt().coerceIn(MIN_RENDER_DIM, boundH)
+            val evenW = (scaledW and 1.inv()).coerceAtLeast(MIN_RENDER_DIM)
+            val evenH = (scaledH and 1.inv()).coerceAtLeast(MIN_RENDER_DIM)
+            return evenW to evenH
+        }
+
+        /** Infers a display-friendly dynamic range label from `libmpv` gamma and primaries. */
+        fun inferDynamicRange(gamma: String?, primaries: String?): String? {
+            val g = gamma?.trim()?.lowercase().orEmpty()
+            val p = primaries?.trim()?.lowercase().orEmpty()
+            if (g.isEmpty() && p.isEmpty()) return null
+            return when {
+                g == "pq" || (p == "bt.2020" && g == "pq") -> "HDR10"
+                g == "hlg" || (p == "bt.2020" && g == "hlg") -> "HLG"
+                else -> "SDR"
+            }
+        }
+
+        /**
+         * Infers video bit depth from a `libmpv` pixel format string (e.g. `p010`, `yuv420p12`).
+         */
+        fun inferBitDepth(pixelFormat: String?): Int? {
+            val fmt = pixelFormat?.trim()?.lowercase().orEmpty()
+            if (fmt.isEmpty()) return null
+            return when {
+                fmt.contains("p010") || fmt.contains("10") -> 10
+                !fmt.contains("nv12") && fmt.contains("12") -> 12
+                else -> 8
+            }
         }
 
         fun aspectRatioProperties(mode: AspectRatioMode): List<Pair<String, String>> =
