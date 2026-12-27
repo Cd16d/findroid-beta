@@ -67,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -95,6 +96,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -200,6 +204,18 @@ import dev.jdtech.jellyfin.desktop.resources.player_no_episodes
 import dev.jdtech.jellyfin.desktop.resources.player_no_tracks
 import dev.jdtech.jellyfin.desktop.resources.player_none
 import dev.jdtech.jellyfin.desktop.resources.player_now_playing
+import dev.jdtech.jellyfin.desktop.resources.player_osd_aspect
+import dev.jdtech.jellyfin.desktop.resources.player_osd_audio_track
+import dev.jdtech.jellyfin.desktop.resources.player_osd_frame_next
+import dev.jdtech.jellyfin.desktop.resources.player_osd_frame_prev
+import dev.jdtech.jellyfin.desktop.resources.player_osd_muted
+import dev.jdtech.jellyfin.desktop.resources.player_osd_seek_percent
+import dev.jdtech.jellyfin.desktop.resources.player_osd_speed
+import dev.jdtech.jellyfin.desktop.resources.player_osd_subtitle_delay
+import dev.jdtech.jellyfin.desktop.resources.player_osd_subtitle_track
+import dev.jdtech.jellyfin.desktop.resources.player_osd_subtitles_off
+import dev.jdtech.jellyfin.desktop.resources.player_osd_unmuted
+import dev.jdtech.jellyfin.desktop.resources.player_osd_volume
 import dev.jdtech.jellyfin.desktop.resources.player_pause
 import dev.jdtech.jellyfin.desktop.resources.player_pip
 import dev.jdtech.jellyfin.desktop.resources.player_pip_restore
@@ -262,9 +278,12 @@ import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toOptimizedImageModel
+import java.awt.Cursor
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.Point
+import java.awt.Toolkit
+import java.awt.image.BufferedImage
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -272,8 +291,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -579,6 +600,21 @@ fun DesktopInWindowPlayerScreen(
         remember(request.itemId, request.streamUrl) { mutableStateOf<PlayerSegmentInfo?>(null) }
     var autoAdvanceTriggered by
         remember(request.itemId, request.streamUrl) { mutableStateOf(false) }
+    var shortcutFeedbackText by remember { mutableStateOf<String?>(null) }
+    var shortcutFeedbackSeq by remember { mutableLongStateOf(0L) }
+    val feedbackScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    fun showShortcutFeedback(message: String) {
+        shortcutFeedbackText = message
+        shortcutFeedbackSeq++
+    }
+
+    LaunchedEffect(shortcutFeedbackSeq) {
+        if (shortcutFeedbackSeq > 0L) {
+            delay(1_200L)
+            shortcutFeedbackText = null
+        }
+    }
 
     val isSeries = currentItem is FindroidEpisode || seasons.isNotEmpty() || onNextItem != null
 
@@ -655,6 +691,7 @@ fun DesktopInWindowPlayerScreen(
             }
             activePopup != null -> activePopup = null
             isSidePanelOpen -> isSidePanelOpen = false
+            isFullscreen || state.isFullscreen -> onToggleFullscreen()
             else -> onClose()
         }
         lastInteraction++
@@ -883,6 +920,31 @@ fun DesktopInWindowPlayerScreen(
         )
     val effectiveFullscreen = isFullscreen || state.isFullscreen
     val isShrunkOrAnimating = isSidePanelOpen || panelProgress > 0.001f
+    val showWindowControls = showHud || !state.isPlaying || activePopup != null || isSidePanelOpen
+
+    // Hide the mouse cursor during fullscreen playback while the HUD is auto-hidden.
+    val blankCursor = remember {
+        runCatching {
+            val img = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
+            Toolkit.getDefaultToolkit().createCustomCursor(img, Point(0, 0), "blank")
+        }
+            .getOrNull()
+    }
+    val hostWindow = windowScope?.window
+    DisposableEffect(hostWindow, effectiveFullscreen, showWindowControls, blankCursor) {
+        if (hostWindow != null && blankCursor != null) {
+            if (effectiveFullscreen && !showWindowControls) {
+                hostWindow.cursor = blankCursor
+            } else {
+                hostWindow.cursor = Cursor.getDefaultCursor()
+            }
+        }
+        onDispose {
+            if (hostWindow != null) {
+                hostWindow.cursor = Cursor.getDefaultCursor()
+            }
+        }
+    }
 
     LaunchedEffect(activePopup, isSidePanelOpen) { runCatching { focusRequester.requestFocus() } }
 
@@ -922,6 +984,19 @@ fun DesktopInWindowPlayerScreen(
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     lastInteraction++
+                    val shift = event.isShiftPressed
+                    val ctrl = event.isCtrlPressed || event.isMetaPressed
+                    val seekTargetAction: (Long) -> Unit = { targetMs ->
+                        val maxDur = state.durationMs.coerceAtLeast(0L)
+                        val clamped =
+                            if (maxDur > 0L) targetMs.coerceIn(0L, maxDur)
+                            else targetMs.coerceAtLeast(0L)
+                        if (onSyncPlaySeekTo != null) {
+                            onSyncPlaySeekTo(clamped)
+                        } else {
+                            controller.seekTo(clamped)
+                        }
+                    }
                     when (event.key) {
                         Key.Spacebar,
                         Key.K -> {
@@ -934,42 +1009,54 @@ fun DesktopInWindowPlayerScreen(
                         }
                         Key.DirectionLeft,
                         Key.J -> {
-                            if (onSyncPlaySeekTo != null) {
-                                onSyncPlaySeekTo(
-                                    (state.positionMs - seekBackMs).coerceAtLeast(0L),
-                                )
-                            } else {
-                                controller.seekBy(-seekBackMs)
-                            }
+                            val step =
+                                when {
+                                    ctrl -> 60_000L
+                                    shift -> 5_000L
+                                    else -> seekBackMs
+                                }
+                            seekTargetAction(state.positionMs - step)
                             true
                         }
                         Key.DirectionRight,
                         Key.L -> {
-                            if (onSyncPlaySeekTo != null) {
-                                val maxDur = state.durationMs.coerceAtLeast(0L)
-                                val target =
-                                    if (maxDur > 0L) {
-                                        (state.positionMs + seekForwardMs).coerceAtMost(maxDur)
-                                    } else {
-                                        state.positionMs + seekForwardMs
-                                    }
-                                onSyncPlaySeekTo(target)
-                            } else {
-                                controller.seekBy(seekForwardMs)
-                            }
+                            val step =
+                                when {
+                                    ctrl -> 60_000L
+                                    shift -> 5_000L
+                                    else -> seekForwardMs
+                                }
+                            seekTargetAction(state.positionMs + step)
                             true
                         }
                         Key.DirectionUp -> {
-                            controller.setVolume(state.volume + 5)
+                            val nextVol = (state.volume + 5).coerceIn(0, 150)
+                            controller.setVolume(nextVol)
                             if (state.isMuted) controller.setMuted(false)
+                            feedbackScope.launch {
+                                showShortcutFeedback(getString(Res.string.player_osd_volume, nextVol))
+                            }
                             true
                         }
                         Key.DirectionDown -> {
-                            controller.setVolume(state.volume - 5)
+                            val nextVol = (state.volume - 5).coerceIn(0, 150)
+                            controller.setVolume(nextVol)
+                            feedbackScope.launch {
+                                showShortcutFeedback(getString(Res.string.player_osd_volume, nextVol))
+                            }
                             true
                         }
                         Key.M -> {
+                            val nextMuted = !state.isMuted
                             controller.toggleMute()
+                            feedbackScope.launch {
+                                showShortcutFeedback(
+                                    getString(
+                                        if (nextMuted) Res.string.player_osd_muted
+                                        else Res.string.player_osd_unmuted,
+                                    ),
+                                )
+                            }
                             true
                         }
                         Key.F,
@@ -978,26 +1065,289 @@ fun DesktopInWindowPlayerScreen(
                             true
                         }
                         Key.P -> {
-                            onEnterPip()
-                            true
-                        }
-                        Key.A -> {
-                            controller.cycleAspectRatioMode()
-                            true
-                        }
-                        Key.C -> {
-                            openSidePanel()
-                            true
-                        }
-                        Key.LeftBracket -> {
-                            if (syncPlaySummary == null) {
-                                controller.setSpeed(state.speed - 0.25f)
+                            if (shift || ctrl) {
+                                onEnterPip()
+                            } else if (hasPreviousItem && onPreviousItem != null) {
+                                onPreviousItem()
+                            } else {
+                                findAdjacentChapterPositionMs(
+                                        state.chapters,
+                                        state.positionMs,
+                                        forward = false,
+                                    )
+                                    ?.let { seekTargetAction(it) }
                             }
                             true
                         }
-                        Key.RightBracket -> {
+                        Key.PageUp -> {
+                            if (hasPreviousItem && onPreviousItem != null) {
+                                onPreviousItem()
+                            } else {
+                                findAdjacentChapterPositionMs(
+                                        state.chapters,
+                                        state.positionMs,
+                                        forward = false,
+                                    )
+                                    ?.let { seekTargetAction(it) }
+                            }
+                            true
+                        }
+                        Key.N,
+                        Key.PageDown -> {
+                            if (hasNextItem && onNextItem != null) {
+                                onNextItem()
+                            } else {
+                                findAdjacentChapterPositionMs(
+                                        state.chapters,
+                                        state.positionMs,
+                                        forward = true,
+                                    )
+                                    ?.let { seekTargetAction(it) }
+                            }
+                            true
+                        }
+                        Key.V -> {
+                            val nextId =
+                                nextCycleSubtitleTrackId(
+                                    state.subtitleTracks,
+                                    state.selectedSubtitleTrackId,
+                                )
+                            controller.selectSubtitleTrack(nextId)
+                            val label =
+                                state.subtitleTracks.firstOrNull { it.id == nextId }?.title
+                            feedbackScope.launch {
+                                showShortcutFeedback(
+                                    if (nextId == null || label.isNullOrBlank()) {
+                                        getString(Res.string.player_osd_subtitles_off)
+                                    } else {
+                                        getString(Res.string.player_osd_subtitle_track, label)
+                                    },
+                                )
+                            }
+                            true
+                        }
+                        Key.B -> {
+                            val nextId =
+                                nextCycleAudioTrackId(
+                                    state.audioTracks,
+                                    state.selectedAudioTrackId,
+                                )
+                            if (nextId != null) {
+                                controller.selectAudioTrack(nextId)
+                                val label =
+                                    state.audioTracks.firstOrNull { it.id == nextId }?.title
+                                        ?: "#$nextId"
+                                feedbackScope.launch {
+                                    showShortcutFeedback(
+                                        getString(Res.string.player_osd_audio_track, label),
+                                    )
+                                }
+                            }
+                            true
+                        }
+                        Key.A -> {
+                            val nextMode = controller.cycleAspectRatioMode()
+                            feedbackScope.launch {
+                                val modeName =
+                                    getString(
+                                        when (nextMode) {
+                                            AspectRatioMode.FIT -> Res.string.player_aspect_fit
+                                            AspectRatioMode.CROP -> Res.string.player_aspect_crop
+                                            AspectRatioMode.STRETCH ->
+                                                Res.string.player_aspect_stretch
+                                        },
+                                    )
+                                showShortcutFeedback(
+                                    getString(Res.string.player_osd_aspect, modeName),
+                                )
+                            }
+                            true
+                        }
+                        Key.G -> {
+                            val nextDelay =
+                                if (shift) 0L
+                                else (state.subtitleDelayMs - 100L).coerceIn(-10_000L, 10_000L)
+                            controller.setSubtitleDelay(nextDelay)
+                            feedbackScope.launch {
+                                showShortcutFeedback(
+                                    getString(
+                                        Res.string.player_osd_subtitle_delay,
+                                        formatOsdSubtitleDelay(nextDelay),
+                                    ),
+                                )
+                            }
+                            true
+                        }
+                        Key.H -> {
+                            val nextDelay =
+                                if (shift) 0L
+                                else (state.subtitleDelayMs + 100L).coerceIn(-10_000L, 10_000L)
+                            controller.setSubtitleDelay(nextDelay)
+                            feedbackScope.launch {
+                                showShortcutFeedback(
+                                    getString(
+                                        Res.string.player_osd_subtitle_delay,
+                                        formatOsdSubtitleDelay(nextDelay),
+                                    ),
+                                )
+                            }
+                            true
+                        }
+                        Key.Comma -> {
+                            controller.stepFrame(forward = false)
+                            feedbackScope.launch {
+                                showShortcutFeedback(getString(Res.string.player_osd_frame_prev))
+                            }
+                            true
+                        }
+                        Key.Period -> {
+                            controller.stepFrame(forward = true)
+                            feedbackScope.launch {
+                                showShortcutFeedback(getString(Res.string.player_osd_frame_next))
+                            }
+                            true
+                        }
+                        Key.C -> {
+                            if (
+                                isSidePanelOpen &&
+                                    sidePanelMode == DesktopSidePanelMode.CONTENT &&
+                                    selectedNavTab == DesktopPlayerNavTab.CHAPTERS
+                            ) {
+                                isSidePanelOpen = false
+                            } else {
+                                openSidePanel(DesktopPlayerNavTab.CHAPTERS)
+                            }
+                            true
+                        }
+                        Key.E -> {
+                            if (!isSeries) {
+                                false
+                            } else if (
+                                isSidePanelOpen &&
+                                    sidePanelMode == DesktopSidePanelMode.CONTENT &&
+                                    selectedNavTab == DesktopPlayerNavTab.EPISODES
+                            ) {
+                                isSidePanelOpen = false
+                                true
+                            } else {
+                                openSidePanel(DesktopPlayerNavTab.EPISODES)
+                                true
+                            }
+                        }
+                        Key.I -> {
+                            if (
+                                isSidePanelOpen &&
+                                    sidePanelMode == DesktopSidePanelMode.CONTENT &&
+                                    selectedNavTab == DesktopPlayerNavTab.INFO
+                            ) {
+                                isSidePanelOpen = false
+                            } else {
+                                openSidePanel(DesktopPlayerNavTab.INFO)
+                            }
+                            true
+                        }
+                        Key.D -> {
+                            if (
+                                isSidePanelOpen &&
+                                    sidePanelMode == DesktopSidePanelMode.PLAYBACK_INFO
+                            ) {
+                                isSidePanelOpen = false
+                            } else {
+                                openPlaybackInfoPanel()
+                            }
+                            true
+                        }
+                        Key.LeftBracket,
+                        Key.Minus -> {
                             if (syncPlaySummary == null) {
-                                controller.setSpeed(state.speed + 0.25f)
+                                val nextSpeed = (state.speed - 0.25f).coerceIn(0.25f, 4.0f)
+                                controller.setSpeed(nextSpeed)
+                                feedbackScope.launch {
+                                    showShortcutFeedback(
+                                        getString(
+                                            Res.string.player_osd_speed,
+                                            nextSpeed.toString(),
+                                        ),
+                                    )
+                                }
+                            }
+                            true
+                        }
+                        Key.RightBracket,
+                        Key.Equals -> {
+                            if (syncPlaySummary == null) {
+                                val nextSpeed = (state.speed + 0.25f).coerceIn(0.25f, 4.0f)
+                                controller.setSpeed(nextSpeed)
+                                feedbackScope.launch {
+                                    showShortcutFeedback(
+                                        getString(
+                                            Res.string.player_osd_speed,
+                                            nextSpeed.toString(),
+                                        ),
+                                    )
+                                }
+                            }
+                            true
+                        }
+                        Key.Backspace -> {
+                            if (shift) {
+                                controller.setSubtitleDelay(0L)
+                                feedbackScope.launch {
+                                    showShortcutFeedback(
+                                        getString(
+                                            Res.string.player_osd_subtitle_delay,
+                                            formatOsdSubtitleDelay(0L),
+                                        ),
+                                    )
+                                }
+                            } else if (syncPlaySummary == null) {
+                                controller.setSpeed(1.0f)
+                                feedbackScope.launch {
+                                    showShortcutFeedback(
+                                        getString(Res.string.player_osd_speed, "1.0"),
+                                    )
+                                }
+                            }
+                            true
+                        }
+                        Key.S -> {
+                            if (syncPlaySummary == null && state.activeSegment != null) {
+                                controller.skipActiveSegment()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        Key.Zero,
+                        Key.One,
+                        Key.Two,
+                        Key.Three,
+                        Key.Four,
+                        Key.Five,
+                        Key.Six,
+                        Key.Seven,
+                        Key.Eight,
+                        Key.Nine -> {
+                            val digit =
+                                when (event.key) {
+                                    Key.Zero -> 0
+                                    Key.One -> 1
+                                    Key.Two -> 2
+                                    Key.Three -> 3
+                                    Key.Four -> 4
+                                    Key.Five -> 5
+                                    Key.Six -> 6
+                                    Key.Seven -> 7
+                                    Key.Eight -> 8
+                                    else -> 9
+                                }
+                            computePercentageSeekPositionMs(state.durationMs, digit)?.let { target ->
+                                seekTargetAction(target)
+                                feedbackScope.launch {
+                                    showShortcutFeedback(
+                                        getString(Res.string.player_osd_seek_percent, digit * 10),
+                                    )
+                                }
                             }
                             true
                         }
@@ -1827,45 +2177,115 @@ fun DesktopInWindowPlayerScreen(
             }
         }
 
-        // Always-visible top-right window controls inside the player with an edge-flush corner hit
-        // proxy for the Close (×) button.
+        // Transient keyboard shortcut OSD feedback pill
+        AnimatedVisibility(
+            visible = !shortcutFeedbackText.isNullOrBlank() && !isQuickSpeedActive,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = GlassBackgroundColor,
+                border = GlassBorderStroke,
+                contentColor = Color.White,
+            ) {
+                Text(
+                    text = shortcutFeedbackText.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        // Top-right window controls auto-hide with the player HUD (both windowed & fullscreen),
+        // keeping an edge-flush corner hit proxy for the Close (×) button when visible.
         if (onMinimizeWindow != null && onToggleMaximizeWindow != null && onCloseWindow != null) {
             val cornerCloseInteractionSource = remember { MutableInteractionSource() }
             val isCornerCloseHovered by cornerCloseInteractionSource.collectIsHoveredAsState()
-            Box(modifier = Modifier.align(Alignment.TopEnd)) {
-                // Transparent hit proxy reaching exact pixel (width-1, 0) so slamming the cursor
-                // into the top-end corner highlights and activates the inset × button.
-                Box(
-                    modifier =
-                        Modifier.align(Alignment.TopEnd)
-                            .size(width = 54.dp, height = 50.dp)
-                            .hoverable(cornerCloseInteractionSource)
-                            .clickable(
-                                interactionSource = cornerCloseInteractionSource,
-                                indication = null,
-                                onClick = onCloseWindow,
-                            ),
-                )
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = GlassBackgroundColor,
-                    border = GlassBorderStroke,
-                    modifier = Modifier.padding(top = 12.dp, end = 16.dp),
-                ) {
-                    DesktopWindowControlButtons(
-                        isMaximized = isWindowMaximized || effectiveFullscreen,
-                        onMinimize = onMinimizeWindow,
-                        onToggleMaximize = onToggleMaximizeWindow,
-                        onCloseWindow = onCloseWindow,
-                        lightContent = true,
-                        externalCloseHovered = isCornerCloseHovered,
-                        modifier = Modifier.padding(2.dp),
+            AnimatedVisibility(
+                visible = showWindowControls,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.TopEnd),
+            ) {
+                Box {
+                    // Transparent hit proxy reaching exact pixel (width-1, 0) so slamming the cursor
+                    // into the top-end corner highlights and activates the inset × button.
+                    Box(
+                        modifier =
+                            Modifier.align(Alignment.TopEnd)
+                                .size(width = 54.dp, height = 50.dp)
+                                .hoverable(cornerCloseInteractionSource)
+                                .clickable(
+                                    interactionSource = cornerCloseInteractionSource,
+                                    indication = null,
+                                    onClick = onCloseWindow,
+                                ),
                     )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = GlassBackgroundColor,
+                        border = GlassBorderStroke,
+                        modifier = Modifier.padding(top = 12.dp, end = 16.dp),
+                    ) {
+                        DesktopWindowControlButtons(
+                            isMaximized = isWindowMaximized || effectiveFullscreen,
+                            onMinimize = onMinimizeWindow,
+                            onToggleMaximize = onToggleMaximizeWindow,
+                            onCloseWindow = onCloseWindow,
+                            lightContent = true,
+                            externalCloseHovered = isCornerCloseHovered,
+                            modifier = Modifier.padding(2.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/** Cycles subtitle track selection: Off -> track 0 -> ... -> last -> Off. */
+internal fun nextCycleSubtitleTrackId(tracks: List<PlayerTrackInfo>, currentId: Int?): Int? {
+    if (tracks.isEmpty()) return null
+    if (currentId == null) return tracks.first().id
+    val idx = tracks.indexOfFirst { it.id == currentId }
+    return if (idx < 0 || idx == tracks.lastIndex) null else tracks[idx + 1].id
+}
+
+/** Cycles audio track selection wrapping around to the first track. */
+internal fun nextCycleAudioTrackId(tracks: List<PlayerTrackInfo>, currentId: Int?): Int? {
+    if (tracks.isEmpty()) return null
+    val idx = tracks.indexOfFirst { it.id == currentId }
+    return if (idx < 0) tracks.first().id else tracks[(idx + 1) % tracks.size].id
+}
+
+/** Returns the previous or next chapter start timestamp in ms relative to [positionMs]. */
+internal fun findAdjacentChapterPositionMs(
+    chapters: List<PlayerChapterInfo>,
+    positionMs: Long,
+    forward: Boolean,
+): Long? {
+    if (chapters.isEmpty()) return null
+    val sorted = chapters.map { it.startPositionMs }.sorted()
+    return if (forward) {
+        sorted.firstOrNull { it > positionMs + 500L }
+    } else {
+        sorted.lastOrNull { it < positionMs - 2_000L } ?: sorted.first()
+    }
+}
+
+/** Computes target seek timestamp in ms for a `0`..`9` percentage jump shortcut. */
+internal fun computePercentageSeekPositionMs(durationMs: Long, digit: Int): Long? {
+    if (durationMs <= 0L || digit !in 0..9) return null
+    return (durationMs * (digit * 10L)) / 100L
+}
+
+private fun formatOsdSubtitleDelay(delayMs: Long): String =
+    if (delayMs == 0L) "0.00s" else String.format(Locale.ROOT, "%+.2fs", delayMs / 1000f)
 
 private const val PLAYER_UI_LOG_TAG = "DesktopPlayerUI"
 

@@ -829,4 +829,56 @@
     <string name="playback_info_direct_play">Direct Play</string>
     <string name="playback_info_transcode">Transcode</string>
     <string name="playback_info_direct_stream">Direct Stream</string>
+
+    <!-- Player keyboard shortcut feedback & Settings reference -->
+    <string name="player_osd_volume">Volume: %1$d%%</string>
+    <string name="player_osd_muted">Muted</string>
+    <string name="player_osd_unmuted">Unmuted</string>
+    <string name="player_osd_speed">Speed: %1$sx</string>
+    <string name="player_osd_subtitles_off">Subtitles: Off</string>
+    <string name="player_osd_subtitle_track">Subtitles: %1$s</string>
+    <string name="player_osd_audio_track">Audio: %1$s</string>
+    <string name="player_osd_subtitle_delay">Subtitle delay: %1$s</string>
+    <string name="player_osd_aspect">Aspect: %1$s</string>
+    <string name="player_osd_frame_next">Next frame</string>
+    <string name="player_osd_frame_prev">Previous frame</string>
+    <string name="player_osd_seek_percent">Seek: %1$d%%</string>
+
+    <string name="settings_group_shortcuts">Keyboard shortcuts</string>
+    <string name="settings_shortcuts_title">Player shortcuts</string>
+    <string name="settings_shortcuts_sub">VLC &amp; mpv compatible keys during video playback</string>
+    <string name="shortcut_play_pause">Play / Pause</string>
+    <string name="shortcut_seek">Seek backward / forward (Shift: 5s, Ctrl: 60s)</string>
+    <string name="shortcut_volume">Volume up / down</string>
+    <string name="shortcut_mute">Mute / Unmute</string>
+    <string name="shortcut_fullscreen">Toggle fullscreen</string>
+    <string name="shortcut_pip">Picture-in-Picture</string>
+    <string name="shortcut_next_prev">Next / Previous episode or chapter</string>
+    <string name="shortcut_subtitles">Cycle subtitle track</string>
+    <string name="shortcut_audio">Cycle audio track</string>
+    <string name="shortcut_aspect">Cycle aspect ratio</string>
+    <string name="shortcut_speed">Playback speed (-/+ 0.25x, reset 1.0x)</string>
+    <string name="shortcut_sub_delay">Subtitle delay (-/+ 100ms, Shift: reset)</string>
+    <string name="shortcut_frame_step">Step frame backward / forward</string>
+    <string name="shortcut_panels">Chapters / Episodes / Info / Stats</string>
+    <string name="shortcut_jump_pct">Jump to 0%–90% of video</string>
+    <string name="shortcut_skip_segment">Skip active intro/outro segment</string>
+    <string name="shortcut_escape">Close overlay, exit fullscreen, or back</string>
+    <string name="shortcut_keys_play_pause">Space / K</string>
+    <string name="shortcut_keys_seek">← / → or J / L</string>
+    <string name="shortcut_keys_volume">↑ / ↓</string>
+    <string name="shortcut_keys_mute">M</string>
+    <string name="shortcut_keys_fullscreen">F / F11</string>
+    <string name="shortcut_keys_pip">Shift+P / Ctrl+P</string>
+    <string name="shortcut_keys_next_prev">N / P</string>
+    <string name="shortcut_keys_subtitles">V</string>
+    <string name="shortcut_keys_audio">B</string>
+    <string name="shortcut_keys_aspect">A</string>
+    <string name="shortcut_keys_speed">[ / ] · Backspace</string>
+    <string name="shortcut_keys_sub_delay">G / H</string>
+    <string name="shortcut_keys_frame_step">, / .</string>
+    <string name="shortcut_keys_panels">C / E / I / D</string>
+    <string name="shortcut_keys_jump_pct">0–9</string>
+    <string name="shortcut_keys_skip_segment">S</string>
+    <string name="shortcut_keys_escape">Esc</string>
 </resources>

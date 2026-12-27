@@ -627,6 +627,12 @@ class DesktopMpvPlayerController(
         seekTo(_state.value.positionMs + deltaMs)
     }
 
+    /** Steps playback by a single frame forward or backward (automatically pauses in mpv). */
+    fun stepFrame(forward: Boolean) {
+        val cmd = if (forward) "frame-step" else "frame-back-step"
+        withMpv { lib, handle -> lib.mpv_command_async(handle, 0L, arrayOf<String?>(cmd, null)) }
+    }
+
     override fun setSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.25f, 4.0f)
         _state.update { it.copy(speed = clamped) }

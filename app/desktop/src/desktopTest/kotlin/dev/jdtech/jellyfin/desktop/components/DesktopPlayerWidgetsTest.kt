@@ -1,7 +1,14 @@
 package dev.jdtech.jellyfin.desktop.components
 
+import dev.jdtech.jellyfin.desktop.screens.computePercentageSeekPositionMs
+import dev.jdtech.jellyfin.desktop.screens.findAdjacentChapterPositionMs
+import dev.jdtech.jellyfin.desktop.screens.nextCycleAudioTrackId
+import dev.jdtech.jellyfin.desktop.screens.nextCycleSubtitleTrackId
+import dev.jdtech.jellyfin.player.core.controller.PlayerChapterInfo
+import dev.jdtech.jellyfin.player.core.controller.PlayerTrackInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -126,5 +133,40 @@ class DesktopPlayerWidgetsTest {
         )
         assertTrue(parseDesktopTranscodeReasons(null).isEmpty())
         assertTrue(parseDesktopTranscodeReasons("https://example.invalid/stream.mkv").isEmpty())
+    }
+
+    @Test
+    fun `player keyboard shortcut track cycle, chapter jump, and percentage seek helpers`() {
+        val tracks =
+            listOf(
+                PlayerTrackInfo(id = 1, title = "English"),
+                PlayerTrackInfo(id = 2, title = "Italian"),
+            )
+        assertEquals(1, nextCycleSubtitleTrackId(tracks, null))
+        assertEquals(2, nextCycleSubtitleTrackId(tracks, 1))
+        assertNull(nextCycleSubtitleTrackId(tracks, 2))
+        assertNull(nextCycleSubtitleTrackId(emptyList(), null))
+
+        assertEquals(1, nextCycleAudioTrackId(tracks, null))
+        assertEquals(2, nextCycleAudioTrackId(tracks, 1))
+        assertEquals(1, nextCycleAudioTrackId(tracks, 2))
+        assertNull(nextCycleAudioTrackId(emptyList(), 1))
+
+        val chapters =
+            listOf(
+                PlayerChapterInfo(title = "Intro", startPositionMs = 0L),
+                PlayerChapterInfo(title = "Act 1", startPositionMs = 60_000L),
+                PlayerChapterInfo(title = "Act 2", startPositionMs = 180_000L),
+            )
+        assertEquals(60_000L, findAdjacentChapterPositionMs(chapters, 10_000L, forward = true))
+        assertEquals(180_000L, findAdjacentChapterPositionMs(chapters, 60_000L, forward = true))
+        assertNull(findAdjacentChapterPositionMs(chapters, 180_000L, forward = true))
+        assertEquals(60_000L, findAdjacentChapterPositionMs(chapters, 100_000L, forward = false))
+        assertEquals(0L, findAdjacentChapterPositionMs(chapters, 1_000L, forward = false))
+
+        assertEquals(0L, computePercentageSeekPositionMs(100_000L, 0))
+        assertEquals(50_000L, computePercentageSeekPositionMs(100_000L, 5))
+        assertEquals(90_000L, computePercentageSeekPositionMs(100_000L, 9))
+        assertNull(computePercentageSeekPositionMs(0L, 5))
     }
 }

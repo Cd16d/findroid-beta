@@ -160,6 +160,7 @@ import dev.jdtech.jellyfin.desktop.resources.settings_group_seeking
 import dev.jdtech.jellyfin.desktop.resources.settings_group_segment_actions
 import dev.jdtech.jellyfin.desktop.resources.settings_group_segment_colors
 import dev.jdtech.jellyfin.desktop.resources.settings_group_segments
+import dev.jdtech.jellyfin.desktop.resources.settings_group_shortcuts
 import dev.jdtech.jellyfin.desktop.resources.settings_group_syncplay_correction
 import dev.jdtech.jellyfin.desktop.resources.settings_group_timeouts
 import dev.jdtech.jellyfin.desktop.resources.settings_group_transcoding
@@ -236,7 +237,43 @@ import dev.jdtech.jellyfin.desktop.resources.settings_seg_next_threshold
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_outro
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_preview
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_recap
+import dev.jdtech.jellyfin.desktop.resources.settings_shortcuts_sub
+import dev.jdtech.jellyfin.desktop.resources.settings_shortcuts_title
 import dev.jdtech.jellyfin.desktop.resources.settings_socket_timeout
+import dev.jdtech.jellyfin.desktop.resources.shortcut_aspect
+import dev.jdtech.jellyfin.desktop.resources.shortcut_audio
+import dev.jdtech.jellyfin.desktop.resources.shortcut_escape
+import dev.jdtech.jellyfin.desktop.resources.shortcut_frame_step
+import dev.jdtech.jellyfin.desktop.resources.shortcut_fullscreen
+import dev.jdtech.jellyfin.desktop.resources.shortcut_jump_pct
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_aspect
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_audio
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_escape
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_frame_step
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_fullscreen
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_jump_pct
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_mute
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_next_prev
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_panels
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_pip
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_play_pause
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_seek
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_skip_segment
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_speed
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_sub_delay
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_subtitles
+import dev.jdtech.jellyfin.desktop.resources.shortcut_keys_volume
+import dev.jdtech.jellyfin.desktop.resources.shortcut_mute
+import dev.jdtech.jellyfin.desktop.resources.shortcut_next_prev
+import dev.jdtech.jellyfin.desktop.resources.shortcut_panels
+import dev.jdtech.jellyfin.desktop.resources.shortcut_pip
+import dev.jdtech.jellyfin.desktop.resources.shortcut_play_pause
+import dev.jdtech.jellyfin.desktop.resources.shortcut_seek
+import dev.jdtech.jellyfin.desktop.resources.shortcut_skip_segment
+import dev.jdtech.jellyfin.desktop.resources.shortcut_speed
+import dev.jdtech.jellyfin.desktop.resources.shortcut_sub_delay
+import dev.jdtech.jellyfin.desktop.resources.shortcut_subtitles
+import dev.jdtech.jellyfin.desktop.resources.shortcut_volume
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_auto_open
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_auto_open_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_sp_enable_correction
@@ -634,6 +671,9 @@ private fun DesktopSettingsContent(
     val groupPlayback = stringResource(Res.string.settings_group_playback)
     val groupSeeking = stringResource(Res.string.settings_group_seeking)
     val groupMpv = stringResource(Res.string.settings_group_mpv)
+    val groupShortcuts = stringResource(Res.string.settings_group_shortcuts)
+    val shortcutsTitle = stringResource(Res.string.settings_shortcuts_title)
+    val shortcutsSub = stringResource(Res.string.settings_shortcuts_sub)
     val groupSegmentActions = stringResource(Res.string.settings_group_segment_actions)
     val groupSegmentColors = stringResource(Res.string.settings_group_segment_colors)
     val groupSegments = stringResource(Res.string.settings_group_segments)
@@ -1477,6 +1517,17 @@ private fun DesktopSettingsContent(
                         }
                     },
                 )
+            },
+            SettingEntry(
+                id = "player_shortcuts_reference",
+                category = DesktopSettingsCategory.PLAYER,
+                groupTitle = groupShortcuts,
+                title = shortcutsTitle,
+                subtitle = shortcutsSub,
+                keywords =
+                    "keyboard shortcuts hotkeys keybindings vlc mpv space seek volume mute fullscreen pip subtitles audio speed chapter frame",
+            ) {
+                DesktopKeyboardShortcutsCard()
             },
 
             // MEDIA SEGMENTS
@@ -3182,6 +3233,69 @@ private fun DesktopSettingsModalSegmentsPreview() {
                 initialCategory = DesktopSettingsCategory.SEGMENTS,
             )
         }
+    }
+}
+
+@Composable
+private fun DesktopKeyboardShortcutsCard() {
+    val rows =
+        listOf(
+            Res.string.shortcut_keys_play_pause to Res.string.shortcut_play_pause,
+            Res.string.shortcut_keys_seek to Res.string.shortcut_seek,
+            Res.string.shortcut_keys_volume to Res.string.shortcut_volume,
+            Res.string.shortcut_keys_mute to Res.string.shortcut_mute,
+            Res.string.shortcut_keys_fullscreen to Res.string.shortcut_fullscreen,
+            Res.string.shortcut_keys_pip to Res.string.shortcut_pip,
+            Res.string.shortcut_keys_next_prev to Res.string.shortcut_next_prev,
+            Res.string.shortcut_keys_subtitles to Res.string.shortcut_subtitles,
+            Res.string.shortcut_keys_audio to Res.string.shortcut_audio,
+            Res.string.shortcut_keys_aspect to Res.string.shortcut_aspect,
+            Res.string.shortcut_keys_speed to Res.string.shortcut_speed,
+            Res.string.shortcut_keys_sub_delay to Res.string.shortcut_sub_delay,
+            Res.string.shortcut_keys_frame_step to Res.string.shortcut_frame_step,
+            Res.string.shortcut_keys_panels to Res.string.shortcut_panels,
+            Res.string.shortcut_keys_jump_pct to Res.string.shortcut_jump_pct,
+            Res.string.shortcut_keys_skip_segment to Res.string.shortcut_skip_segment,
+            Res.string.shortcut_keys_escape to Res.string.shortcut_escape,
+        )
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        rows.forEach { (keysRes, descRes) ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(descRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ) {
+                    Text(
+                        text = stringResource(keysRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopKeyboardShortcutsCardPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface { DesktopKeyboardShortcutsCard() }
     }
 }
 
