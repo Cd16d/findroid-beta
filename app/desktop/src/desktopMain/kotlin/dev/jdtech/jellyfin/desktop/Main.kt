@@ -1387,9 +1387,18 @@ private fun ApplicationScope.DesktopRoot() {
                         currentShow = null
                         seasons = emptyList()
                         seasonEpisodes = emptyList()
+                        val cachedItem = activePlayerItem?.takeIf {
+                            it.id == playerRoute.request.itemId
+                        }
+                        if (cachedItem != null) {
+                            resolvedItem = cachedItem
+                        }
                         val item =
-                            activePlayerItem?.takeIf { it.id == playerRoute.request.itemId }
-                                ?: runCatching { repository.getItem(playerRoute.request.itemId) }
+                            if (
+                                cachedItem == null ||
+                                    (cachedItem as? FindroidSources)?.trickplayInfo.isNullOrEmpty()
+                            ) {
+                                runCatching { repository.getItem(playerRoute.request.itemId) }
                                     .onFailure {
                                         Logger.w(
                                             MAIN_LOG_TAG,
@@ -1397,7 +1406,10 @@ private fun ApplicationScope.DesktopRoot() {
                                             it,
                                         )
                                     }
-                                    .getOrNull()
+                                    .getOrNull() ?: cachedItem
+                            } else {
+                                cachedItem
+                            }
                         resolvedItem = item
                         val episode = item as? FindroidEpisode ?: return@LaunchedEffect
                         selectedSeasonId = episode.seasonId
@@ -1450,8 +1462,11 @@ private fun ApplicationScope.DesktopRoot() {
                             previousEpisode != null ||
                             nextEpisode != null
                     val trickplayInfo =
-                        remember(resolvedItem) {
-                            (resolvedItem as? FindroidSources)?.trickplayInfo?.values?.firstOrNull()
+                        remember(resolvedItem, playerRoute.request.mediaSourceId) {
+                            val map = (resolvedItem as? FindroidSources)?.trickplayInfo
+                            val preferredSourceId = playerRoute.request.mediaSourceId
+                            (if (!preferredSourceId.isNullOrBlank()) map?.get(preferredSourceId)
+                            else null) ?: map?.values?.firstOrNull()
                         }
                     val trickplayCache =
                         remember(resolvedItem?.id, trickplayInfo) {

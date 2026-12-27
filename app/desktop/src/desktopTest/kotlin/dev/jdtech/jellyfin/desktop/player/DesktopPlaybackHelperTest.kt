@@ -7,6 +7,8 @@ import dev.jdtech.jellyfin.models.FindroidMediaStream
 import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.FindroidSegment
+import dev.jdtech.jellyfin.models.FindroidSegmentType
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
@@ -359,6 +361,82 @@ class DesktopPlaybackHelperTest {
         assertNotNull(req)
         assertEquals(0L, req!!.chapters[0].startPositionMs)
         assertEquals(325_000L, req.chapters[1].startPositionMs)
+    }
+
+    @Test
+    fun `resolvePlaybackRequest preserves FindroidSegment millisecond timestamps`() = runTest {
+        val repo = mockk<JellyfinRepository>()
+        val movieId = Uuid.random()
+        val movie =
+            FindroidMovie(
+                id = movieId,
+                name = "El Dorado",
+                originalTitle = null,
+                overview = "",
+                sources = emptyList(),
+                played = false,
+                favorite = false,
+                canPlay = true,
+                canDownload = true,
+                runtimeTicks = 5_400_000_000L,
+                playbackPositionTicks = 0L,
+                premiereDate = null,
+                people = emptyList(),
+                genres = emptyList(),
+                communityRating = null,
+                officialRating = null,
+                status = "",
+                productionYear = 2000,
+                endDate = null,
+                trailer = null,
+                images = FindroidImages(),
+                chapters = emptyList(),
+                trickplayInfo = null,
+                providerIds = emptyMap(),
+            )
+        val source =
+            FindroidSource(
+                id = "src-1",
+                name = "1080p",
+                type = FindroidSourceType.REMOTE,
+                path = "",
+                size = 100L,
+                mediaStreams = emptyList(),
+            )
+        coEvery { repo.getMediaSources(movieId, includePath = true) } returns listOf(source)
+        coEvery { repo.getStreamUrl(movieId, "src-1") } returns "https://example.com/stream.mkv"
+        coEvery { repo.getSegments(movieId) } returns
+            listOf(
+                FindroidSegment(
+                    FindroidSegmentType.INTRO,
+                    startTicks = 15_000L,
+                    endTicks = 95_000L,
+                ),
+                FindroidSegment(
+                    FindroidSegmentType.OUTRO,
+                    startTicks = 1_200_000L,
+                    endTicks = 1_320_000L,
+                ),
+            )
+
+        val req =
+            resolvePlaybackRequest(
+                repository = repo,
+                item = movie,
+                quality = DesktopVideoQualityOption.ORIGINAL,
+                maxBitrateKbps = 0,
+                preferredAudioLang = null,
+                preferredSubtitleLang = null,
+                startPositionMs = 0L,
+                backdropUrl = null,
+                chapterFallbackFormatter = { "Chapter $it" },
+            )
+        assertNotNull(req)
+        assertEquals(2, req!!.segments.size)
+        assertEquals(15_000L, req.segments[0].startMs)
+        assertEquals(95_000L, req.segments[0].endMs)
+        assertEquals(1_200_000L, req.segments[1].startMs)
+        assertEquals(1_320_000L, req.segments[1].endMs)
     }
 
     @Test

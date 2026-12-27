@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -111,6 +112,9 @@ fun DesktopVideoSeekBar(
     onScrubbingChanged: (isScrubbing: Boolean, scrubPositionMs: Long, touchX: Float) -> Unit =
         { _, _, _ ->
         },
+    onHoverChanged: (isHovering: Boolean, hoverPositionMs: Long, hoverX: Float) -> Unit =
+        { _, _, _ ->
+        },
     isBuffering: Boolean = false,
     enabled: Boolean = true,
     inactiveTrackColor: Color = Color.White.copy(alpha = 0.20f),
@@ -127,14 +131,17 @@ fun DesktopVideoSeekBar(
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
+    var isHovering by remember { mutableStateOf(false) }
+    var hoverProgress by remember { mutableFloatStateOf(0f) }
     val primaryColor = MaterialTheme.colorScheme.primary
     val resolvedActiveTrackColor = activeTrackColor ?: primaryColor
 
     val currentOnSeek by rememberUpdatedState(onSeek)
     val currentOnScrubbingChanged by rememberUpdatedState(onScrubbingChanged)
+    val currentOnHoverChanged by rememberUpdatedState(onHoverChanged)
     val currentDurationMs by rememberUpdatedState(durationMs.coerceAtLeast(0L))
 
-    val isHighlight = isDragging || isScrubbing
+    val isHighlight = isDragging || isScrubbing || isHovering
     val animatedTrackHeight by
         animateDpAsState(if (isHighlight) highlightTrackHeight else trackHeight, tween(150))
     val animatedThumbHeight by
@@ -189,45 +196,73 @@ fun DesktopVideoSeekBar(
                 .then(
                     if (enabled) {
                         Modifier.pointerInput(safeDuration) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val width = size.width.toFloat().coerceAtLeast(1f)
-                                isDragging = true
-                                dragProgress = (down.position.x / width).coerceIn(0f, 1f)
-                                currentOnScrubbingChanged(
-                                    true,
-                                    (dragProgress * currentDurationMs).toLong(),
-                                    down.position.x.coerceIn(0f, width),
-                                )
-                                down.consume()
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change =
-                                        event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        val finalProgress =
-                                            (change.position.x / width).coerceIn(0f, 1f)
-                                        isDragging = false
-                                        dragProgress = finalProgress
-                                        currentOnScrubbingChanged(
-                                            false,
-                                            (finalProgress * currentDurationMs).toLong(),
-                                            change.position.x.coerceIn(0f, width),
-                                        )
-                                        currentOnSeek(finalProgress)
-                                        change.consume()
-                                        break
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull() ?: continue
+                                        val width = size.width.toFloat().coerceAtLeast(1f)
+                                        val clampedX = change.position.x.coerceIn(0f, width)
+                                        val fraction = (clampedX / width).coerceIn(0f, 1f)
+                                        when (event.type) {
+                                            PointerEventType.Enter,
+                                            PointerEventType.Move -> {
+                                                isHovering = true
+                                                hoverProgress = fraction
+                                                currentOnHoverChanged(
+                                                    true,
+                                                    (fraction * currentDurationMs).toLong(),
+                                                    clampedX,
+                                                )
+                                            }
+                                            PointerEventType.Exit -> {
+                                                isHovering = false
+                                                currentOnHoverChanged(false, 0L, 0f)
+                                            }
+                                            else -> Unit
+                                        }
                                     }
-                                    dragProgress = (change.position.x / width).coerceIn(0f, 1f)
+                                }
+                            }
+                            .pointerInput(safeDuration) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val width = size.width.toFloat().coerceAtLeast(1f)
+                                    isDragging = true
+                                    dragProgress = (down.position.x / width).coerceIn(0f, 1f)
                                     currentOnScrubbingChanged(
                                         true,
                                         (dragProgress * currentDurationMs).toLong(),
-                                        change.position.x.coerceIn(0f, width),
+                                        down.position.x.coerceIn(0f, width),
                                     )
-                                    change.consume()
+                                    down.consume()
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change =
+                                            event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            val finalProgress =
+                                                (change.position.x / width).coerceIn(0f, 1f)
+                                            isDragging = false
+                                            dragProgress = finalProgress
+                                            currentOnScrubbingChanged(
+                                                false,
+                                                (finalProgress * currentDurationMs).toLong(),
+                                                change.position.x.coerceIn(0f, width),
+                                            )
+                                            currentOnSeek(finalProgress)
+                                            change.consume()
+                                            break
+                                        }
+                                        dragProgress = (change.position.x / width).coerceIn(0f, 1f)
+                                        currentOnScrubbingChanged(
+                                            true,
+                                            (dragProgress * currentDurationMs).toLong(),
+                                            change.position.x.coerceIn(0f, width),
+                                        )
+                                        change.consume()
+                                    }
                                 }
                             }
-                        }
                     } else Modifier,
                 ),
     ) {
@@ -304,18 +339,18 @@ fun DesktopVideoSeekBar(
                         )
                     }
 
-                    // Segment color highlights
+                    // Unplayed segment color highlights
                     for (seg in segments) {
                         val sL =
                             ((seg.startMs.toFloat() / totalMs) * barWidth).coerceIn(pLeft, pRight)
                         val sR =
                             ((seg.endMs.toFloat() / totalMs) * barWidth).coerceIn(pLeft, pRight)
                         if (sR > sL) {
+                            val baseSegColor =
+                                segmentColors[seg.type]?.takeIf { it.alpha > 0f }
+                                    ?: segmentTintColor(seg.type)
                             drawRect(
-                                color =
-                                    (segmentColors[seg.type] ?: segmentTintColor(seg.type)).copy(
-                                        alpha = 0.50f,
-                                    ),
+                                color = baseSegColor.copy(alpha = 0.50f),
                                 topLeft = Offset(sL, trackTop),
                                 size = Size(sR - sL, tHeight),
                             )
@@ -332,6 +367,31 @@ fun DesktopVideoSeekBar(
                             topLeft = Offset(pLeft, trackTop),
                             size = Size(activeEnd - pLeft, tHeight),
                         )
+
+                        // Played segment overlays drawn on top of active fill for full visibility
+                        val playedSegAlpha = if (enabled) 1f else 0.38f
+                        for (seg in segments) {
+                            val sL =
+                                ((seg.startMs.toFloat() / totalMs) * barWidth).coerceIn(
+                                    pLeft,
+                                    activeEnd,
+                                )
+                            val sR =
+                                ((seg.endMs.toFloat() / totalMs) * barWidth).coerceIn(
+                                    pLeft,
+                                    activeEnd,
+                                )
+                            if (sR > sL) {
+                                val baseSegColor =
+                                    segmentColors[seg.type]?.takeIf { it.alpha > 0f }
+                                        ?: segmentTintColor(seg.type)
+                                drawRect(
+                                    color = baseSegColor.copy(alpha = playedSegAlpha),
+                                    topLeft = Offset(sL, trackTop),
+                                    size = Size(sR - sL, tHeight),
+                                )
+                            }
+                        }
                     }
 
                     // Buffering shimmer wave
@@ -350,6 +410,23 @@ fun DesktopVideoSeekBar(
                     }
                 }
             }
+        }
+
+        // Independent mouse hover cursor indicator
+        if (isHovering && !isDragging && enabled && !isBuffering) {
+            val hoverCursorW = 2.dp.toPx()
+            val hoverCursorH = (tHeight + 6.dp.toPx()).coerceAtMost(size.height)
+            val hoverX =
+                (hoverProgress.coerceIn(0f, 1f) * barWidth).coerceIn(
+                    hoverCursorW / 2f,
+                    barWidth - hoverCursorW / 2f,
+                )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.85f),
+                topLeft = Offset(hoverX - hoverCursorW / 2f, centerY - hoverCursorH / 2f),
+                size = Size(hoverCursorW, hoverCursorH),
+                cornerRadius = CornerRadius(hoverCursorW / 2f, hoverCursorW / 2f),
+            )
         }
 
         // Scrubber thumb indicator

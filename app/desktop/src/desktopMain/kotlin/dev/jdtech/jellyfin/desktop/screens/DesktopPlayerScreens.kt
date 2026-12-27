@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,6 +95,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -140,6 +142,7 @@ import dev.jdtech.jellyfin.desktop.components.computeDesktopAmbientBorderAlpha
 import dev.jdtech.jellyfin.desktop.components.formatDurationMs
 import dev.jdtech.jellyfin.desktop.components.hasDesktopAmbientBlackBars
 import dev.jdtech.jellyfin.desktop.components.posterImage
+import dev.jdtech.jellyfin.desktop.player.DesktopTrickplayFrame
 import dev.jdtech.jellyfin.desktop.player.DesktopVideoQualityOption
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.cancel
@@ -613,7 +616,7 @@ fun DesktopInWindowPlayerScreen(
         listOf("original", "auto", "1080p", "720p", "480p", "360p"),
     onSelectQuality: (String) -> Unit = {},
     trickplayInfo: FindroidTrickplayInfo? = null,
-    onLoadTrickplayFrame: (suspend (Long) -> ImageBitmap?)? = null,
+    onLoadTrickplayFrame: (suspend (Long) -> DesktopTrickplayFrame?)? = null,
     trickplayEnabled: Boolean = true,
     segmentColors: Map<FindroidSegmentType, Color> = emptyMap(),
     skipButtonDurationSeconds: Long = 5L,
@@ -648,7 +651,13 @@ fun DesktopInWindowPlayerScreen(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
     var scrubTouchX by remember { mutableFloatStateOf(0f) }
-    var trickplayBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var isHoveringSeekBar by remember { mutableStateOf(false) }
+    var hoverPositionMs by remember { mutableLongStateOf(0L) }
+    var hoverTouchX by remember { mutableFloatStateOf(0f) }
+    var trickplayFrame by remember { mutableStateOf<DesktopTrickplayFrame?>(null) }
+    val isPreviewing = isScrubbing || isHoveringSeekBar
+    val previewPositionMs = if (isScrubbing) scrubPositionMs else hoverPositionMs
+    val previewTouchX = if (isScrubbing) scrubTouchX else hoverTouchX
     var containerWidthPx by remember { mutableIntStateOf(1) }
     var volumeDragRemainder by remember { mutableFloatStateOf(0f) }
     var isQuickSpeedActive by remember { mutableStateOf(false) }
@@ -848,6 +857,7 @@ fun DesktopInWindowPlayerScreen(
         activePopup,
         isSidePanelOpen,
         isScrubbing,
+        isHoveringSeekBar,
         controlsTimeoutMs,
     ) {
         showHud = true
@@ -856,6 +866,7 @@ fun DesktopInWindowPlayerScreen(
                 activePopup == null &&
                 !isSidePanelOpen &&
                 !isScrubbing &&
+                !isHoveringSeekBar &&
                 controlsTimeoutMs > 0L
         ) {
             delay(controlsTimeoutMs)
@@ -884,23 +895,25 @@ fun DesktopInWindowPlayerScreen(
         }
     }
 
+    val trickplayBucketMs = trickplayInfo?.interval?.toLong()?.coerceAtLeast(500L) ?: 1000L
+    val trickplayBucket = previewPositionMs / trickplayBucketMs
     LaunchedEffect(
-        isScrubbing,
-        scrubPositionMs / 1000L,
+        isPreviewing,
+        trickplayBucket,
         trickplayEnabled,
         trickplayInfo,
         onLoadTrickplayFrame,
     ) {
         if (
-            !isScrubbing ||
+            !isPreviewing ||
                 !trickplayEnabled ||
                 trickplayInfo == null ||
                 onLoadTrickplayFrame == null
         ) {
-            trickplayBitmap = null
+            trickplayFrame = null
             return@LaunchedEffect
         }
-        trickplayBitmap = onLoadTrickplayFrame(scrubPositionMs)
+        onLoadTrickplayFrame(previewPositionMs)?.let { trickplayFrame = it }
     }
 
     LaunchedEffect(state.activeSegment, showHud, skipButtonDurationSeconds) {
@@ -1815,6 +1828,21 @@ fun DesktopInWindowPlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (isPreviewing) {
+                        val previewChapter =
+                            remember(previewPositionMs, state.chapters) {
+                                state.chapters
+                                    .lastOrNull { it.startPositionMs <= previewPositionMs }
+                                    ?.title
+                            }
+                        DesktopSeekPreviewCard(
+                            positionMs = previewPositionMs,
+                            anchorX = previewTouchX,
+                            chapterTitle = previewChapter,
+                            trickplayFrame = if (trickplayEnabled) trickplayFrame else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     DesktopVideoPlayerSeeker(
                         positionMs = state.positionMs,
                         durationMs = state.durationMs,
@@ -1841,6 +1869,14 @@ fun DesktopInWindowPlayerScreen(
                             scrubPositionMs = posMs
                             scrubTouchX = touchX
                             lastInteraction++
+                        },
+                        onHoverChanged = { hovering, posMs, hoverX ->
+                            isHoveringSeekBar = hovering
+                            if (hovering) {
+                                hoverPositionMs = posMs
+                                hoverTouchX = hoverX
+                                lastInteraction++
+                            }
                         },
                         onOpenChapters = { selectedNavTab = DesktopPlayerNavTab.CHAPTERS },
                     )
@@ -1917,12 +1953,16 @@ fun DesktopInWindowPlayerScreen(
                     title = request.title,
                     subtitle = request.subtitle,
                     state = state,
-                    isVisible = showHud || !state.isPlaying || activePopup != null,
+                    isVisible =
+                        showHud || !state.isPlaying || activePopup != null || isHoveringSeekBar,
                     isFullscreen = effectiveFullscreen,
                     isScrubbing = isScrubbing,
                     scrubPositionMs = scrubPositionMs,
                     scrubTouchX = scrubTouchX,
-                    trickplayBitmap = trickplayBitmap,
+                    isHoveringSeekBar = isHoveringSeekBar,
+                    hoverPositionMs = hoverPositionMs,
+                    hoverTouchX = hoverTouchX,
+                    trickplayFrame = if (trickplayEnabled) trickplayFrame else null,
                     showChapterMarkers = showChapterMarkers,
                     segmentColors = segmentColors,
                     seekBackMs = seekBackMs,
@@ -1979,6 +2019,14 @@ fun DesktopInWindowPlayerScreen(
                         scrubPositionMs = posMs
                         scrubTouchX = touchX
                         lastInteraction++
+                    },
+                    onHoverChanged = { hovering, posMs, hoverX ->
+                        isHoveringSeekBar = hovering
+                        if (hovering) {
+                            hoverPositionMs = posMs
+                            hoverTouchX = hoverX
+                            lastInteraction++
+                        }
                     },
                     onVolumeChange = { ratio ->
                         val volPercent = (ratio * 100f).roundToInt().coerceIn(0, 150)
@@ -2391,7 +2439,10 @@ private fun DesktopPlayerHudContent(
     isScrubbing: Boolean,
     scrubPositionMs: Long,
     scrubTouchX: Float = 0f,
-    trickplayBitmap: ImageBitmap? = null,
+    isHoveringSeekBar: Boolean = false,
+    hoverPositionMs: Long = 0L,
+    hoverTouchX: Float = 0f,
+    trickplayFrame: DesktopTrickplayFrame? = null,
     showChapterMarkers: Boolean,
     segmentColors: Map<FindroidSegmentType, Color> = emptyMap(),
     seekBackMs: Long = 10_000L,
@@ -2418,6 +2469,7 @@ private fun DesktopPlayerHudContent(
     onSeekBy: (Long) -> Unit,
     onSeekProgress: (Float) -> Unit,
     onScrubbingChanged: (Boolean, Long, Float) -> Unit,
+    onHoverChanged: (Boolean, Long, Float) -> Unit = { _, _, _ -> },
     onVolumeChange: (Float) -> Unit,
     onToggleMute: () -> Unit,
     onToggleFullscreen: () -> Unit,
@@ -2507,39 +2559,23 @@ private fun DesktopPlayerHudContent(
                         .padding(horizontal = 24.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (isScrubbing && trickplayBitmap != null) {
-                    val density = LocalDensity.current
-                    val cardWidthDp = 192.dp
-                    val cardWidthPx = with(density) { cardWidthDp.toPx() }
-                    val offsetDp =
-                        with(density) {
-                            (scrubTouchX - cardWidthPx / 2f).coerceAtLeast(0f).toDp()
+                val isPreviewing = isScrubbing || isHoveringSeekBar
+                val previewPositionMs = if (isScrubbing) scrubPositionMs else hoverPositionMs
+                val previewTouchX = if (isScrubbing) scrubTouchX else hoverTouchX
+                if (isPreviewing) {
+                    val previewChapter =
+                        remember(previewPositionMs, state.chapters) {
+                            state.chapters
+                                .lastOrNull { it.startPositionMs <= previewPositionMs }
+                                ?.title
                         }
-                    Box(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                        Surface(
-                            shape = CentralShapes.MediumCard,
-                            color = Color.Black,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                            shadowElevation = 8.dp,
-                            modifier = Modifier.offset(x = offsetDp).width(cardWidthDp),
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = trickplayBitmap,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth().height(108.dp),
-                                )
-                                Text(
-                                    text = formatDurationMs(scrubPositionMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
+                    DesktopSeekPreviewCard(
+                        positionMs = previewPositionMs,
+                        anchorX = previewTouchX,
+                        chapterTitle = previewChapter,
+                        trickplayFrame = trickplayFrame,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                    )
                 }
 
                 DesktopVideoPlayerSeeker(
@@ -2556,6 +2592,7 @@ private fun DesktopPlayerHudContent(
                     isSeries = isSeries,
                     onSeek = onSeekProgress,
                     onScrubbingChanged = onScrubbingChanged,
+                    onHoverChanged = onHoverChanged,
                     onOpenChapters = onOpenChapters,
                 )
 
@@ -2996,6 +3033,151 @@ private fun DesktopPlaybackControlsRow(
 }
 
 @Composable
+private fun DesktopSeekPreviewCard(
+    positionMs: Long,
+    anchorX: Float,
+    chapterTitle: String?,
+    trickplayFrame: DesktopTrickplayFrame?,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val maxWidthPx = with(density) { maxWidth.toPx() }
+        if (trickplayFrame != null) {
+            val cardWidthDp = 192.dp
+            val cardWidthPx = with(density) { cardWidthDp.toPx() }
+            val clampedOffsetDp =
+                with(density) {
+                    (anchorX - cardWidthPx / 2f)
+                        .coerceIn(0f, (maxWidthPx - cardWidthPx).coerceAtLeast(0f))
+                        .toDp()
+                }
+            val tilePainter =
+                remember(trickplayFrame) {
+                    BitmapPainter(
+                        image = trickplayFrame.sheet,
+                        srcOffset = trickplayFrame.srcOffset,
+                        srcSize = trickplayFrame.srcSize,
+                    )
+                }
+            Surface(
+                shape = CentralShapes.MediumCard,
+                color = Color.Black,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                shadowElevation = 8.dp,
+                modifier = Modifier.offset(x = clampedOffsetDp).width(cardWidthDp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painter = tilePainter,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(108.dp),
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = formatDurationMs(positionMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                        if (!chapterTitle.isNullOrBlank()) {
+                            Text(
+                                text = chapterTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            val estPillWidthPx = with(density) { 116.dp.toPx() }
+            val clampedOffsetDp =
+                with(density) {
+                    (anchorX - estPillWidthPx / 2f)
+                        .coerceIn(0f, (maxWidthPx - estPillWidthPx).coerceAtLeast(0f))
+                        .toDp()
+                }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color.Black.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                shadowElevation = 6.dp,
+                modifier = Modifier.offset(x = clampedOffsetDp),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = formatDurationMs(positionMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    if (!chapterTitle.isNullOrBlank()) {
+                        Text(
+                            text = chapterTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopSeekPreviewCardPillPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(480.dp).background(Color(0xFF14161A)).padding(16.dp)) {
+            DesktopSeekPreviewCard(
+                positionMs = 125_000L,
+                anchorX = 240f,
+                chapterTitle = "Intro",
+                trickplayFrame = null,
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopSeekPreviewCardTilePreview() {
+    val sampleBitmap = remember {
+        ImageBitmap(320, 180)
+    }
+    val sampleFrame =
+        remember(sampleBitmap) {
+            DesktopTrickplayFrame(
+                sheet = sampleBitmap,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(320, 180),
+            )
+        }
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(480.dp).background(Color(0xFF14161A)).padding(16.dp)) {
+            DesktopSeekPreviewCard(
+                positionMs = 342_000L,
+                anchorX = 300f,
+                chapterTitle = "Act II",
+                trickplayFrame = sampleFrame,
+            )
+        }
+    }
+}
+
+@Composable
 private fun DesktopVideoPlayerSeeker(
     positionMs: Long,
     durationMs: Long,
@@ -3010,6 +3192,7 @@ private fun DesktopVideoPlayerSeeker(
     isSeries: Boolean,
     onSeek: (Float) -> Unit,
     onScrubbingChanged: (Boolean, Long, Float) -> Unit,
+    onHoverChanged: (Boolean, Long, Float) -> Unit = { _, _, _ -> },
     onOpenChapters: () -> Unit,
 ) {
     val safeDuration = durationMs.coerceAtLeast(0L)
@@ -3152,6 +3335,7 @@ private fun DesktopVideoPlayerSeeker(
             isBuffering = isBuffering,
             onSeek = onSeek,
             onScrubbingChanged = onScrubbingChanged,
+            onHoverChanged = onHoverChanged,
             modifier = Modifier.fillMaxWidth(),
         )
     }

@@ -2,6 +2,8 @@ package dev.jdtech.jellyfin.desktop.player
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMediaStream
@@ -18,9 +20,7 @@ import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
 import dev.jdtech.jellyfin.player.core.controller.PlayerChapterInfo
 import dev.jdtech.jellyfin.player.core.controller.PlayerSegmentInfo
 import dev.jdtech.jellyfin.repository.JellyfinRepository
-import java.io.ByteArrayOutputStream
 import java.util.Locale
-import javax.imageio.ImageIO
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -37,7 +37,6 @@ import org.jellyfin.sdk.model.api.TranscodingProfile
 import org.jetbrains.skia.Image as SkiaImage
 
 private const val PLAYBACK_HELPER_TAG = "DesktopPlaybackHelper"
-private const val TICKS_PER_MS = 10_000L
 
 /** Resolution tier with supported bitrate steps matching Android's `ResolutionTier`. */
 data class DesktopResolutionTier(
@@ -565,7 +564,9 @@ suspend fun resolvePlaybackRequest(
         }
         .getOrDefault(emptyList())
         .map {
-            PlayerSegmentInfo(it.type, it.startTicks / TICKS_PER_MS, it.endTicks / TICKS_PER_MS)
+            // FindroidSegment.startTicks/endTicks are already converted to milliseconds in
+            // SdkDtoMappers.
+            PlayerSegmentInfo(it.type, it.startTicks, it.endTicks)
         }
 
     val chapters =
@@ -647,6 +648,13 @@ fun computeTrickplayCoord(
     )
 }
 
+/** Cropped trickplay frame referencing a decoded sprite sheet and tile bounds. */
+data class DesktopTrickplayFrame(
+    val sheet: ImageBitmap,
+    val srcOffset: IntOffset,
+    val srcSize: IntSize,
+)
+
 /**
  * Lightweight LRU cache decoding Jellyfin trickplay tile sheets into Compose [ImageBitmap] tiles.
  */
@@ -658,14 +666,14 @@ class DesktopTrickplayCache(
 ) {
     private val mutex = Mutex()
     private val sheetCache =
-        object : LinkedHashMap<Int, java.awt.image.BufferedImage>(maxCachedSheets, 0.75f, true) {
+        object : LinkedHashMap<Int, ImageBitmap>(maxCachedSheets, 0.75f, true) {
             override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<Int, java.awt.image.BufferedImage>?,
+                eldest: MutableMap.MutableEntry<Int, ImageBitmap>?,
             ): Boolean = size > maxCachedSheets
         }
     private val failedSheets = mutableSetOf<Int>()
 
-    suspend fun getThumbnail(positionMs: Long): ImageBitmap? {
+    suspend fun getThumbnail(positionMs: Long): DesktopTrickplayFrame? {
         val coord = computeTrickplayCoord(info, positionMs) ?: return null
         val sheet =
             mutex.withLock {
@@ -676,30 +684,17 @@ class DesktopTrickplayCache(
                 null
             } ?: fetchSheet(coord.sheetIndex) ?: return null
 
-        return withContext(Dispatchers.Default) {
-            runCatching {
-                val cropW = coord.width.coerceAtMost(sheet.width - coord.srcX)
-                val cropH = coord.height.coerceAtMost(sheet.height - coord.srcY)
-                if (cropW <= 0 || cropH <= 0) return@runCatching null
-                val tile = sheet.getSubimage(coord.srcX, coord.srcY, cropW, cropH)
-                val bytes =
-                    ByteArrayOutputStream().use { out ->
-                        ImageIO.write(tile, "jpg", out)
-                        out.toByteArray()
-                    }
-                SkiaImage.makeFromEncoded(bytes).use { it.toComposeImageBitmap() }
-            }
-                .onFailure {
-                    Logger.d(
-                        PLAYBACK_HELPER_TAG,
-                        "Failed to crop trickplay tile sheet=${coord.sheetIndex}: ${it.message}",
-                    )
-                }
-                .getOrNull()
-        }
+        val cropW = coord.width.coerceAtMost(sheet.width - coord.srcX)
+        val cropH = coord.height.coerceAtMost(sheet.height - coord.srcY)
+        if (cropW <= 0 || cropH <= 0) return null
+        return DesktopTrickplayFrame(
+            sheet = sheet,
+            srcOffset = IntOffset(coord.srcX, coord.srcY),
+            srcSize = IntSize(cropW, cropH),
+        )
     }
 
-    private suspend fun fetchSheet(sheetIndex: Int): java.awt.image.BufferedImage? =
+    private suspend fun fetchSheet(sheetIndex: Int): ImageBitmap? =
         withContext(Dispatchers.IO) {
             val bytes = runCatching {
                 repository.getTrickplayData(itemId, info.width, sheetIndex)
@@ -715,7 +710,16 @@ class DesktopTrickplayCache(
                 bytes
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { raw ->
-                        runCatching { ImageIO.read(raw.inputStream()) }.getOrNull()
+                        runCatching {
+                            SkiaImage.makeFromEncoded(raw).use { it.toComposeImageBitmap() }
+                        }
+                            .onFailure {
+                                Logger.d(
+                                    PLAYBACK_HELPER_TAG,
+                                    "Failed to decode trickplay sheet item=$itemId sheet=$sheetIndex: ${it.message}",
+                                )
+                            }
+                            .getOrNull()
                     }
             mutex.withLock {
                 if (decoded != null) {
