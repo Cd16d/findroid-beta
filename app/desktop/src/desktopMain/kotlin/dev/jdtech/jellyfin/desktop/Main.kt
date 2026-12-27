@@ -177,6 +177,8 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.GroupStateType
@@ -309,7 +311,16 @@ private fun ApplicationScope.DesktopRoot() {
 
     val mainState by mainViewModel.state.collectAsState()
     val accountState by accountViewModel.state.collectAsState()
-    val playerState by playerController.state.collectAsState()
+    val isPlayerPipActive by
+        remember(playerController) {
+                playerController.state.map { it.isPipActive }.distinctUntilChanged()
+            }
+            .collectAsState(initial = playerController.state.value.isPipActive)
+    val playerCurrentRequest by
+        remember(playerController) {
+                playerController.state.map { it.currentRequest }.distinctUntilChanged()
+            }
+            .collectAsState(initial = playerController.state.value.currentRequest)
     val remoteState by remoteController.state.collectAsState()
     val syncPlayState by syncPlayViewModel.state.collectAsState()
     val syncPlayTelemetry by syncPlayManager.telemetry.collectAsState()
@@ -858,7 +869,7 @@ private fun ApplicationScope.DesktopRoot() {
 
                 val isSetup = appState.currentRoute.isSetupRoute()
                 val isPlayer =
-                    appState.currentRoute is DesktopRoute.Player && !playerState.isPipActive
+                    appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
 
                 // F11 toggles fullscreen cleanly across the main app (player handles its own F11)
                 if (!isPlayer && event.key == Key.F11) {
@@ -1034,7 +1045,7 @@ private fun ApplicationScope.DesktopRoot() {
                 mainState.hasServers && mainState.hasCurrentServer && mainState.showProfilePicker
             val lockedActiveUser = mainState.lockedActiveUser
             val isPlayerRoute =
-                appState.currentRoute is DesktopRoute.Player && !playerState.isPipActive
+                appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
             val isSetupRoute = appState.currentRoute.isSetupRoute()
 
             DisposableEffect(window) {
@@ -1077,7 +1088,7 @@ private fun ApplicationScope.DesktopRoot() {
                 }
             }
 
-            val isLocalPlaybackActive = isPlayerRoute || playerState.isPipActive
+            val isLocalPlaybackActive = isPlayerRoute || isPlayerPipActive
             DisposableEffect(isLocalPlaybackActive) {
                 if (!isLocalPlaybackActive) return@DisposableEffect onDispose {}
                 val target =
@@ -1336,29 +1347,38 @@ private fun ApplicationScope.DesktopRoot() {
                     var handledEpisodeCompletion by
                         remember(playerRoute.request.itemId) { mutableStateOf(false) }
 
-                    LaunchedEffect(
-                        resolvedItem?.id,
-                        playerState.status,
-                        playerState.positionMs,
-                        playerState.durationMs,
-                    ) {
+                    val playerResolution by
+                        remember(playerController) {
+                                playerController.state
+                                    .map { it.stats.width to it.stats.height }
+                                    .distinctUntilChanged()
+                            }
+                            .collectAsState(
+                                initial =
+                                    playerController.state.value.stats.width to
+                                        playerController.state.value.stats.height,
+                            )
+
+                    LaunchedEffect(resolvedItem?.id) {
                         val ep = resolvedItem as? FindroidEpisode ?: return@LaunchedEffect
                         if (handledEpisodeCompletion) return@LaunchedEffect
-                        val completed =
-                            playerState.status == PlaybackStatus.ENDED ||
-                                (playerState.durationMs > 0L &&
-                                    playerState.positionMs >=
-                                        (playerState.durationMs * 0.90).toLong())
-                        if (completed) {
-                            handledEpisodeCompletion = true
-                            scope.launch {
-                                handleDesktopEpisodeCompleted(
-                                    episode = ep,
-                                    repository = repository,
-                                    downloader = downloader,
-                                    appPreferences = appPreferences,
-                                    downloadsDir = File(platformPaths.downloadsDir.toString()),
-                                )
+                        playerController.state.collect { ps ->
+                            if (handledEpisodeCompletion) return@collect
+                            val completed =
+                                ps.status == PlaybackStatus.ENDED ||
+                                    (ps.durationMs > 0L &&
+                                        ps.positionMs >= (ps.durationMs * 0.90).toLong())
+                            if (completed) {
+                                handledEpisodeCompletion = true
+                                scope.launch {
+                                    handleDesktopEpisodeCompleted(
+                                        episode = ep,
+                                        repository = repository,
+                                        downloader = downloader,
+                                        appPreferences = appPreferences,
+                                        downloadsDir = File(platformPaths.downloadsDir.toString()),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1445,9 +1465,9 @@ private fun ApplicationScope.DesktopRoot() {
                             }
                         }
                     val availableQualityKeys =
-                        remember(playerState.stats.height, castMaxBitrateKbps) {
+                        remember(playerResolution.second, castMaxBitrateKbps) {
                             DesktopVideoQualityOption.availableOptions(
-                                    sourceHeight = playerState.stats.height,
+                                    sourceHeight = playerResolution.second,
                                     maxBitrateKbps = castMaxBitrateKbps,
                                 )
                                 .map { it.key }
@@ -1545,8 +1565,8 @@ private fun ApplicationScope.DesktopRoot() {
                         syncPlayDriftMs =
                             if (syncPlayTelemetry.isCalibrated) syncPlayTelemetry.driftMs else null,
                         repository = repository,
-                        sourceWidth = playerState.stats.width,
-                        sourceHeight = playerState.stats.height,
+                        sourceWidth = playerResolution.first,
+                        sourceHeight = playerResolution.second,
                         maxBitrateKbps = castMaxBitrateKbps,
                         onOpenUrl = ::openExternalUrl,
                         onPlayItem = { target ->
@@ -2129,11 +2149,11 @@ private fun ApplicationScope.DesktopRoot() {
         }
 
         // Pure Compose floating Picture-in-Picture window
-        if (playerState.isPipActive && playerState.currentRequest != null) {
+        if (isPlayerPipActive && playerCurrentRequest != null) {
             DesktopPictureInPictureWindow(
                 controller = playerController,
                 onRestore = {
-                    val req = playerState.currentRequest ?: return@DesktopPictureInPictureWindow
+                    val req = playerCurrentRequest ?: return@DesktopPictureInPictureWindow
                     Logger.d(MAIN_LOG_TAG, "Restoring player from PiP for item=${req.itemId}")
                     playerController.setPipActive(false)
                     appState.navigate(DesktopRoute.Player(req))

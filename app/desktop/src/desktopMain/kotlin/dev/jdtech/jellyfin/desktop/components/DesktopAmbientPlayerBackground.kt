@@ -39,6 +39,7 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -245,6 +246,7 @@ fun DesktopAmbientPlayerBackground(
     var lastSampledFrameId by remember { mutableLongStateOf(-1L) }
     var displayBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var frameRevision by remember { mutableLongStateOf(0L) }
+    val morphWake = remember { Channel<Unit>(Channel.CONFLATED) }
 
     // Sample live libmpv frames strictly off the UI thread
     LaunchedEffect(controller, enabled) {
@@ -312,6 +314,7 @@ fun DesktopAmbientPlayerBackground(
                             targetG[i] = ((c ushr 8) and 0xFF).toFloat()
                             targetB[i] = (c and 0xFF).toFloat()
                         }
+                        morphWake.trySend(Unit)
                     }
                 }
             }
@@ -319,18 +322,23 @@ fun DesktopAmbientPlayerBackground(
         }
     }
 
-    // Smooth exponential color morphing synchronized to display frames
+    // Smooth exponential color morphing synchronized to display frames; parks when converged
     LaunchedEffect(enabled, hasFirstFrame) {
         if (!enabled || !hasFirstFrame) return@LaunchedEffect
         var lastFrameNanos = 0L
         while (isActive) {
+            var stillMorphing = false
             withFrameNanos { nowNanos ->
                 if (lastFrameNanos == 0L) {
                     lastFrameNanos = nowNanos
+                    stillMorphing = true
                     return@withFrameNanos
                 }
                 val dtNanos = nowNanos - lastFrameNanos
-                if (dtNanos < AMBIENT_MIN_FRAME_INTERVAL_NANOS) return@withFrameNanos
+                if (dtNanos < AMBIENT_MIN_FRAME_INTERVAL_NANOS) {
+                    stillMorphing = true
+                    return@withFrameNanos
+                }
                 lastFrameNanos = nowNanos
                 val dtSec = (dtNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
                 val alphaFactor = 1f - exp(-dtSec / AMBIENT_MORPH_TIME_CONSTANT_SEC)
@@ -341,9 +349,9 @@ fun DesktopAmbientPlayerBackground(
                     val dg = targetG[i] - currentG[i]
                     val db = targetB[i] - currentB[i]
                     if (
-                        kotlin.math.abs(dr) > 0.25f ||
-                            kotlin.math.abs(dg) > 0.25f ||
-                            kotlin.math.abs(db) > 0.25f
+                        kotlin.math.abs(dr) > 0.5f ||
+                            kotlin.math.abs(dg) > 0.5f ||
+                            kotlin.math.abs(db) > 0.5f
                     ) {
                         currentR[i] += dr * alphaFactor
                         currentG[i] += dg * alphaFactor
@@ -356,6 +364,7 @@ fun DesktopAmbientPlayerBackground(
                     }
                 }
                 if (changed) {
+                    stillMorphing = true
                     displayBitmap =
                         SkiaImage.makeRaster(
                                 ImageInfo(
@@ -370,6 +379,10 @@ fun DesktopAmbientPlayerBackground(
                             .use { it.toComposeImageBitmap() }
                     frameRevision++
                 }
+            }
+            if (!stillMorphing) {
+                morphWake.receive()
+                lastFrameNanos = 0L
             }
         }
     }

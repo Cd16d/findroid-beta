@@ -107,6 +107,13 @@ class DesktopMpvPlayerController(
     @Volatile private var targetHeight: Int = DEFAULT_RENDER_HEIGHT
     @Volatile private var lastVideoGamma: String? = null
     @Volatile private var lastVideoPrimaries: String? = null
+    @Volatile private var lastTimePosEmitMs: Long = 0L
+    @Volatile private var lastTimePosMs: Long = -1L
+    @Volatile private var lastCacheTimeEmitMs: Long = 0L
+    @Volatile private var lastCacheDurationEmitMs: Long = 0L
+    @Volatile private var lastFpsEmitMs: Long = 0L
+    @Volatile private var lastVideoBitrateEmitMs: Long = 0L
+    @Volatile private var lastAudioBitrateEmitMs: Long = 0L
     @Volatile private var eventLoopDone: CountDownLatch? = null
     @Volatile private var eventLoopThread: Thread? = null
 
@@ -862,23 +869,22 @@ class DesktopMpvPlayerController(
                         } else {
                             strideMem.setInt(0, stride.toInt())
                         }
+                        renderParams[0].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_SIZE
+                        renderParams[0].data = sizeMem
+                        renderParams[0].write()
+                        renderParams[1].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_FORMAT
+                        renderParams[1].data = formatMem
+                        renderParams[1].write()
+                        renderParams[2].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_STRIDE
+                        renderParams[2].data = strideMem
+                        renderParams[2].write()
+                        renderParams[3].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_POINTER
+                        renderParams[3].data = pixelMem
+                        renderParams[3].write()
+                        renderParams[4].type = MpvNativeLibrary.MPV_RENDER_PARAM_INVALID
+                        renderParams[4].data = null
+                        renderParams[4].write()
                     }
-
-                    renderParams[0].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_SIZE
-                    renderParams[0].data = sizeMem
-                    renderParams[0].write()
-                    renderParams[1].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_FORMAT
-                    renderParams[1].data = formatMem
-                    renderParams[1].write()
-                    renderParams[2].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_STRIDE
-                    renderParams[2].data = strideMem
-                    renderParams[2].write()
-                    renderParams[3].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_POINTER
-                    renderParams[3].data = pixelMem
-                    renderParams[3].write()
-                    renderParams[4].type = MpvNativeLibrary.MPV_RENDER_PARAM_INVALID
-                    renderParams[4].data = null
-                    renderParams[4].write()
 
                     val activeMem = pixelMem ?: continue
                     val buffers = frameBuffers ?: continue
@@ -1009,10 +1015,23 @@ class DesktopMpvPlayerController(
             "time-pos" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
                     val posMs = (ptr.getDouble(0) * 1000.0).toLong().coerceAtLeast(0L)
-                    _state.update { s ->
-                        val activeSeg =
-                            s.segments.firstOrNull { posMs in it.startMs until it.endMs }
-                        s.copy(positionMs = posMs, activeSegment = activeSeg)
+                    val now = System.currentTimeMillis()
+                    val current = _state.value
+                    val activeSeg =
+                        current.segments.firstOrNull { posMs in it.startMs until it.endMs }
+                    val isSeekJump =
+                        lastTimePosMs < 0L || kotlin.math.abs(posMs - lastTimePosMs) > 1_000L
+                    val segChanged = activeSeg != current.activeSegment
+                    if (isSeekJump || segChanged || now - lastTimePosEmitMs >= TIME_POS_THROTTLE_MS) {
+                        lastTimePosEmitMs = now
+                        lastTimePosMs = posMs
+                        _state.update { s ->
+                            s.copy(
+                                positionMs = posMs,
+                                activeSegment =
+                                    s.segments.firstOrNull { posMs in it.startMs until it.endMs },
+                            )
+                        }
                     }
                 }
             "duration" ->
@@ -1022,8 +1041,12 @@ class DesktopMpvPlayerController(
                 }
             "demuxer-cache-time" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
-                    val bufMs = (ptr.getDouble(0) * 1000.0).toLong().coerceAtLeast(0L)
-                    _state.update { it.copy(bufferedPositionMs = bufMs) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastCacheTimeEmitMs >= TELEMETRY_THROTTLE_MS) {
+                        lastCacheTimeEmitMs = now
+                        val bufMs = (ptr.getDouble(0) * 1000.0).toLong().coerceAtLeast(0L)
+                        _state.update { it.copy(bufferedPositionMs = bufMs) }
+                    }
                 }
             "pause" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_FLAG) {
@@ -1095,8 +1118,12 @@ class DesktopMpvPlayerController(
                 }
             "estimated-vf-fps" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
-                    val fps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }
-                    _state.update { it.copy(stats = it.stats.copy(fps = fps)) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastFpsEmitMs >= TELEMETRY_THROTTLE_MS) {
+                        lastFpsEmitMs = now
+                        val fps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }
+                        _state.update { it.copy(stats = it.stats.copy(fps = fps)) }
+                    }
                 }
             "frame-drop-count" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_INT64) {
@@ -1115,18 +1142,30 @@ class DesktopMpvPlayerController(
                 }
             "video-bitrate" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
-                    val bps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }?.toLong()
-                    _state.update { it.copy(stats = it.stats.copy(videoBitrateBps = bps)) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastVideoBitrateEmitMs >= TELEMETRY_THROTTLE_MS) {
+                        lastVideoBitrateEmitMs = now
+                        val bps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }?.toLong()
+                        _state.update { it.copy(stats = it.stats.copy(videoBitrateBps = bps)) }
+                    }
                 }
             "audio-bitrate" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
-                    val bps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }?.toLong()
-                    _state.update { it.copy(stats = it.stats.copy(audioBitrateBps = bps)) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastAudioBitrateEmitMs >= TELEMETRY_THROTTLE_MS) {
+                        lastAudioBitrateEmitMs = now
+                        val bps = ptr.getDouble(0).takeIf { it > 0.0 && it.isFinite() }?.toLong()
+                        _state.update { it.copy(stats = it.stats.copy(audioBitrateBps = bps)) }
+                    }
                 }
             "demuxer-cache-duration" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
-                    val seconds = ptr.getDouble(0).takeIf { it >= 0.0 && it.isFinite() }?.toFloat()
-                    _state.update { it.copy(stats = it.stats.copy(bufferHealthSeconds = seconds)) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastCacheDurationEmitMs >= TELEMETRY_THROTTLE_MS) {
+                        lastCacheDurationEmitMs = now
+                        val seconds = ptr.getDouble(0).takeIf { it >= 0.0 && it.isFinite() }?.toFloat()
+                        _state.update { it.copy(stats = it.stats.copy(bufferHealthSeconds = seconds)) }
+                    }
                 }
             "video-params/gamma" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_STRING) {
@@ -1339,6 +1378,8 @@ class DesktopMpvPlayerController(
         private const val MPV_LOG_TAG = "libmpv"
         private const val TICKS_PER_MS = 10_000L
         private const val PROGRESS_REPORT_INTERVAL_MS = 10_000L
+        private const val TIME_POS_THROTTLE_MS = 250L
+        private const val TELEMETRY_THROTTLE_MS = 500L
         private const val EVENT_LOOP_SHUTDOWN_TIMEOUT_MS = 500L
         private const val DEFAULT_HWDEC = "auto-copy"
         private const val DEFAULT_RENDER_WIDTH = 1280
@@ -1353,6 +1394,14 @@ class DesktopMpvPlayerController(
                 "vo" to "libmpv",
                 "hwdec" to DEFAULT_HWDEC,
                 "sws-fast" to "yes",
+                "sws-scaler" to "fast-bilinear",
+                "vd-lavc-threads" to "0",
+                "framedrop" to "vo",
+                "cache" to "yes",
+                "demuxer-max-bytes" to "64MiB",
+                "demuxer-max-back-bytes" to "16MiB",
+                "demuxer-readahead-secs" to "20",
+                "audio-buffer" to "0.2",
                 "keep-open" to "yes",
                 "osc" to "no",
                 "osd-level" to "0",

@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
@@ -290,14 +291,18 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
+import org.jetbrains.skia.Bitmap as SkiaBitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image as SkiaImage
@@ -357,6 +362,11 @@ private data class DesktopSleepTimerStatus(
  * heavyweight AWT airspace issues so translucent overlays, shrinking-video animations, and seamless
  * side panels compose cleanly over live video.
  */
+private data class RenderedVideoFrame(
+    val bitmap: ImageBitmap,
+    val frameId: Long,
+)
+
 @Composable
 fun DesktopMpvVideoSurface(
     controller: DesktopMpvPlayerController,
@@ -365,38 +375,86 @@ fun DesktopMpvVideoSurface(
     manageViewportSize: Boolean = true,
     backgroundColor: Color = Color.Transparent,
 ) {
-    val frame by controller.videoFrame.collectAsState()
+    var renderedFrame by remember(controller) { mutableStateOf<RenderedVideoFrame?>(null) }
     var lastFrameErrorAtMs by remember { mutableLongStateOf(0L) }
-    val bitmap =
-        remember(frame?.frameId) {
-            frame?.let { f ->
-                runCatching {
-                    SkiaImage.makeRaster(
-                            ImageInfo(
-                                f.width,
-                                f.height,
-                                ColorType.BGRA_8888,
-                                ColorAlphaType.OPAQUE,
-                            ),
-                            f.bgraBytes,
-                            f.width * 4,
-                        )
-                        .use { it.toComposeImageBitmap() }
+    val ringLock = remember(controller) { Any() }
+    val bitmapRing = remember(controller) { arrayOfNulls<SkiaBitmap>(3) }
+    val composeRing = remember(controller) { arrayOfNulls<ImageBitmap>(3) }
+
+    DisposableEffect(controller) {
+        onDispose {
+            synchronized(ringLock) {
+                for (i in bitmapRing.indices) {
+                    bitmapRing[i]?.close()
+                    bitmapRing[i] = null
+                    composeRing[i] = null
                 }
-                    .onFailure { err ->
-                        val now = System.currentTimeMillis()
-                        if (now - lastFrameErrorAtMs >= 5_000L) {
-                            lastFrameErrorAtMs = now
-                            Logger.w(
-                                PLAYER_UI_LOG_TAG,
-                                "Failed to convert video frame ${f.frameId} (${f.width}x${f.height}) to Skia bitmap",
-                                err,
-                            )
-                        }
-                    }
-                    .getOrNull()
             }
         }
+    }
+
+    LaunchedEffect(controller) {
+        var cachedW = 0
+        var cachedH = 0
+        var writeIdx = 0
+        controller.videoFrame.collectLatest { f ->
+            if (f == null) {
+                renderedFrame = null
+                return@collectLatest
+            }
+            val next =
+                withContext(Dispatchers.Default) {
+                    runCatching {
+                        synchronized(ringLock) {
+                            val info =
+                                ImageInfo(
+                                    f.width,
+                                    f.height,
+                                    ColorType.BGRA_8888,
+                                    ColorAlphaType.OPAQUE,
+                                )
+                            if (
+                                cachedW != f.width ||
+                                    cachedH != f.height ||
+                                    bitmapRing[0] == null
+                            ) {
+                                for (i in bitmapRing.indices) {
+                                    bitmapRing[i]?.close()
+                                    val bmp = SkiaBitmap()
+                                    bmp.allocPixels(info)
+                                    bitmapRing[i] = bmp
+                                    composeRing[i] = bmp.asComposeImageBitmap()
+                                }
+                                cachedW = f.width
+                                cachedH = f.height
+                                writeIdx = 0
+                            }
+                            val targetBmp = bitmapRing[writeIdx] ?: return@runCatching null
+                            val targetCompose = composeRing[writeIdx] ?: return@runCatching null
+                            targetBmp.installPixels(info, f.bgraBytes, f.width * 4)
+                            targetBmp.notifyPixelsChanged()
+                            writeIdx = (writeIdx + 1) % bitmapRing.size
+                            RenderedVideoFrame(bitmap = targetCompose, frameId = f.frameId)
+                        }
+                    }
+                        .onFailure { err ->
+                            val now = System.currentTimeMillis()
+                            if (now - lastFrameErrorAtMs >= 5_000L) {
+                                lastFrameErrorAtMs = now
+                                Logger.w(
+                                    PLAYER_UI_LOG_TAG,
+                                    "Failed to upload video frame ${f.frameId} (${f.width}x${f.height}) to Skia bitmap",
+                                    err,
+                                )
+                            }
+                        }
+                        .getOrNull()
+                }
+            if (next != null) {
+                renderedFrame = next
+            }
+        }
+    }
 
     Canvas(
         modifier =
@@ -414,12 +472,15 @@ fun DesktopMpvVideoSurface(
                     },
                 ),
     ) {
-        val bmp = bitmap ?: return@Canvas
+        val current = renderedFrame ?: return@Canvas
+        val bmp = current.bitmap
         val srcW = bmp.width.toFloat()
         val srcH = bmp.height.toFloat()
         val dstW = size.width
         val dstH = size.height
         if (srcW <= 0f || srcH <= 0f || dstW <= 0f || dstH <= 0f) return@Canvas
+        val filter =
+            if (srcW == dstW && srcH == dstH) FilterQuality.None else FilterQuality.Low
 
         when (aspectRatioMode) {
             AspectRatioMode.STRETCH -> {
@@ -427,7 +488,7 @@ fun DesktopMpvVideoSurface(
                     image = bmp,
                     dstOffset = IntOffset.Zero,
                     dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
-                    filterQuality = FilterQuality.Low,
+                    filterQuality = filter,
                 )
             }
             AspectRatioMode.FIT -> {
@@ -444,11 +505,16 @@ fun DesktopMpvVideoSurface(
                 }
                 val left = ((dstW - drawW) / 2f).roundToInt()
                 val top = ((dstH - drawH) / 2f).roundToInt()
+                val drawWInt = drawW.roundToInt()
+                val drawHInt = drawH.roundToInt()
                 drawImage(
                     image = bmp,
                     dstOffset = IntOffset(left, top),
-                    dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
-                    filterQuality = FilterQuality.Low,
+                    dstSize = IntSize(drawWInt, drawHInt),
+                    filterQuality =
+                        if (srcW.roundToInt() == drawWInt && srcH.roundToInt() == drawHInt)
+                            FilterQuality.None
+                        else FilterQuality.Low,
                 )
             }
             AspectRatioMode.CROP -> {
@@ -471,7 +537,7 @@ fun DesktopMpvVideoSurface(
                     srcSize = IntSize(cropW.roundToInt(), cropH.roundToInt()),
                     dstOffset = IntOffset.Zero,
                     dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
-                    filterQuality = FilterQuality.Low,
+                    filterQuality = filter,
                 )
             }
         }

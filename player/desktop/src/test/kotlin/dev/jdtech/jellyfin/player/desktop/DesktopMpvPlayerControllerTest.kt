@@ -24,11 +24,15 @@ import org.junit.Test
 
 class DesktopMpvPlayerControllerTest {
     @Test
-    fun `default options enable libmpv render API, hwdec auto-copy, and sws-fast`() {
+    fun `default options enable libmpv render API, hwdec auto-copy, and performance tuning`() {
         val map = DesktopMpvPlayerController.DEFAULT_OPTIONS.toMap()
         assertEquals("libmpv", map["vo"])
         assertEquals("auto-copy", map["hwdec"])
         assertEquals("yes", map["sws-fast"])
+        assertEquals("fast-bilinear", map["sws-scaler"])
+        assertEquals("0", map["vd-lavc-threads"])
+        assertEquals("vo", map["framedrop"])
+        assertEquals("yes", map["cache"])
         assertEquals("no", map["osc"])
         assertEquals("0", map["osd-level"])
         assertEquals("no", map["sub-use-margins"])
