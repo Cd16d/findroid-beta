@@ -237,7 +237,7 @@ compose.desktop {
             linux {
                 packageName = "findroid"
                 shortcut = true
-                iconFile.set(rootProject.file("core/src/androidMain/ic_launcher-playstore.png"))
+                iconFile.set(project.file("packaging/findroid.png"))
                 debMaintainer = "findroid@users.noreply.github.com"
                 modules(
                     "java.instrument",
