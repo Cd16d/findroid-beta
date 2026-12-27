@@ -135,7 +135,7 @@ import dev.jdtech.jellyfin.player.core.controller.RemoteMediaSummary
 import dev.jdtech.jellyfin.player.core.controller.RemotePlaybackState
 import dev.jdtech.jellyfin.utils.PlayerThemeColors
 import dev.jdtech.jellyfin.utils.rememberPlayerThemeColors
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.PI
@@ -581,7 +581,7 @@ fun DesktopCastExpandedSidePanel(
                                         if (media.itemKind == FindroidItemKind.MOVIE) 320.dp
                                         else 180.dp
                                     val artworkModel =
-                                        artworkRawModel.toOptimizedImageUri(
+                                        artworkRawModel.toOptimizedImageModel(
                                             widthDp = artworkTargetW,
                                             heightDp = artworkTargetH,
                                         )

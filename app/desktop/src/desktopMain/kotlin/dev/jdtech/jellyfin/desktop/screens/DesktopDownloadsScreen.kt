@@ -110,7 +110,7 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import java.awt.Desktop
 import java.io.File
 import kotlin.uuid.Uuid
@@ -800,7 +800,7 @@ private fun DesktopDownloadedItemRow(
                 modifier = Modifier.width(48.dp).aspectRatio(2f / 3f),
             ) {
                 val posterImg = item.posterImage()
-                val url = posterImg?.uri.toOptimizedImageUri(widthDp = 48.dp, heightDp = 72.dp)
+                val url = posterImg?.uri.toOptimizedImageModel(widthDp = 48.dp, heightDp = 72.dp)
                 val blurPlaceholder =
                     remember(posterImg?.blurHash) {
                         posterImg?.blurHash.toBlurHashPainter(width = 24, height = 36)
@@ -887,7 +887,7 @@ private fun DesktopDownloadedShowCard(
                         modifier = Modifier.width(48.dp).aspectRatio(2f / 3f),
                     ) {
                         val showUrl =
-                            show.posterUrl.toOptimizedImageUri(widthDp = 48.dp, heightDp = 72.dp)
+                            show.posterUrl.toOptimizedImageModel(widthDp = 48.dp, heightDp = 72.dp)
                         val showBlur =
                             remember(show.posterBlurHash) {
                                 show.posterBlurHash.toBlurHashPainter(width = 24, height = 36)

@@ -30,6 +30,20 @@ import timber.log.Timber
  * - If remote (http/https), it appends resizing query parameters based on the target dimensions.
  */
 @Composable
+actual fun String?.toOptimizedImageModel(
+    widthDp: Dp?,
+    heightDp: Dp?,
+    quality: Int,
+    isLogo: Boolean,
+): Any? =
+    toOptimizedImageUri(
+        widthDp = widthDp,
+        heightDp = heightDp,
+        quality = quality,
+        imageType = if (isLogo) ImageType.LOGO else null,
+    )
+
+@Composable
 fun String?.toOptimizedImageUri(
     widthDp: Dp? = null,
     heightDp: Dp? = null,
@@ -250,10 +264,10 @@ suspend fun prefetchCarouselImages(
 }
 
 /** Creates a [BitmapPainter] from a BlurHash string. */
-fun String?.toBlurHashPainter(
-    width: Int = 64,
-    height: Int = 36,
-    punch: Float = 1.25f,
+actual fun String?.toBlurHashPainter(
+    width: Int,
+    height: Int,
+    punch: Float,
 ): BitmapPainter? {
     if (!this.isNullOrEmpty()) {
         val bitmap =

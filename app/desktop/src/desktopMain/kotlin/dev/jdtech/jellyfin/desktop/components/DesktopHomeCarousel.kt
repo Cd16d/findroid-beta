@@ -110,7 +110,7 @@ import dev.jdtech.jellyfin.utils.HeroCardColors
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toCarouselBackdropUri
 import dev.jdtech.jellyfin.utils.toHeroCardColors
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -656,17 +656,17 @@ private fun DesktopHeroCardContent(
         if (showLogos) {
             (item.images.logo ?: item.images.showLogo)
                 ?.uri
-                .toOptimizedImageUri(
+                .toOptimizedImageModel(
                     widthDp = 400.dp,
                     heightDp = 120.dp,
-                    imageType = ImageType.LOGO,
+                    isLogo = true,
                 )
         } else {
             null
         }
     var isLogoFailed by remember(logoUri) { mutableStateOf(false) }
     var logoAspectRatio by remember(logoUri) { mutableStateOf<Float?>(null) }
-    val isLogoVisible = !logoUri.isNullOrBlank() && !isLogoFailed
+    val isLogoVisible = logoUri != null && !isLogoFailed
 
     Layout(
         modifier = modifier,

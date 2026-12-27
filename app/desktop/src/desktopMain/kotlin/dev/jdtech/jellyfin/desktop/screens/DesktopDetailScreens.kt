@@ -130,7 +130,7 @@ import dev.jdtech.jellyfin.models.VideoMetadata
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -652,7 +652,7 @@ private fun DesktopEpisodeCardRow(
                 modifier = Modifier.width(160.dp).aspectRatio(16f / 9f),
             ) {
                 val epImage = episode.backdropImage()
-                val url = epImage?.uri.toOptimizedImageUri(widthDp = 160.dp, heightDp = 90.dp)
+                val url = epImage?.uri.toOptimizedImageModel(widthDp = 160.dp, heightDp = 90.dp)
                 val blurPlaceholder =
                     remember(epImage?.blurHash) {
                         epImage?.blurHash.toBlurHashPainter(width = 64, height = 36)
@@ -934,7 +934,7 @@ fun DesktopPersonDetailScreen(
             ) {
                 val personImg = p.images.primary
                 val personImageUrl =
-                    personImg?.uri.toOptimizedImageUri(widthDp = 180.dp, heightDp = 270.dp)
+                    personImg?.uri.toOptimizedImageModel(widthDp = 180.dp, heightDp = 270.dp)
                 val personBlur =
                     remember(personImg?.blurHash) {
                         personImg?.blurHash.toBlurHashPainter(width = 36, height = 54)
@@ -1019,7 +1019,7 @@ private fun DetailBackdropHeader(
         if (!hideBackdrop) {
             val backdropImg = item.backdropImage()
             val backdropOptimized =
-                backdropImg?.uri.toOptimizedImageUri(widthDp = 1280.dp, heightDp = 340.dp)
+                backdropImg?.uri.toOptimizedImageModel(widthDp = 1280.dp, heightDp = 340.dp)
             val backdropBlur =
                 remember(backdropImg?.blurHash) {
                     backdropImg?.blurHash.toBlurHashPainter(width = 64, height = 36)
@@ -1056,7 +1056,7 @@ private fun DetailBackdropHeader(
                 ?.takeIf { !hideBackdrop && (it.uri != null || it.blurHash != null) }
                 ?.let { posterImg ->
                     val posterUrl =
-                        posterImg.uri.toOptimizedImageUri(widthDp = 140.dp, heightDp = 210.dp)
+                        posterImg.uri.toOptimizedImageModel(widthDp = 140.dp, heightDp = 210.dp)
                     val posterBlur =
                         remember(posterImg.blurHash) {
                             posterImg.blurHash.toBlurHashPainter(width = 36, height = 54)
@@ -1290,7 +1290,7 @@ fun DesktopChaptersRow(
                         ) {
                             if (!chapter.imageUri.isNullOrBlank()) {
                                 val chapterUrl =
-                                    chapter.imageUri.toOptimizedImageUri(
+                                    chapter.imageUri.toOptimizedImageModel(
                                         widthDp = 196.dp,
                                         heightDp = 110.dp,
                                     )
@@ -1501,7 +1501,7 @@ private fun CastSection(people: List<FindroidItemPerson>, onPersonClick: (Uuid) 
         ) {
             items(people, key = { "${it.id}-${it.role}" }) { person ->
                 val personImageUrl =
-                    person.image.uri.toOptimizedImageUri(widthDp = 110.dp, heightDp = 160.dp)
+                    person.image.uri.toOptimizedImageModel(widthDp = 110.dp, heightDp = 160.dp)
                 val personBlur =
                     remember(person.image.blurHash) {
                         person.image.blurHash.toBlurHashPainter(width = 36, height = 54)

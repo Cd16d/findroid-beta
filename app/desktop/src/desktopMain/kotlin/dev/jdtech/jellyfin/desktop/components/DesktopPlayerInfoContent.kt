@@ -105,7 +105,7 @@ import dev.jdtech.jellyfin.models.FindroidPersonKind
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import java.util.Locale
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
@@ -370,7 +370,7 @@ private fun DesktopPlayerMediaDetailsContent(
     val artworkMaxHeight = if (isEpisodeArtwork) 135.dp else 170.dp
     val artworkWidth = if (isEpisodeArtwork) 240.dp else 120.dp
     val optimizedArtwork =
-        artwork?.uri.toOptimizedImageUri(widthDp = artworkWidth, heightDp = artworkMaxHeight)
+        artwork?.uri.toOptimizedImageModel(widthDp = artworkWidth, heightDp = artworkMaxHeight)
     val blurPlaceholder =
         remember(artwork?.blurHash, isEpisodeArtwork) {
             artwork
@@ -644,7 +644,7 @@ private fun DesktopPlayerPersonDetailContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val image = person.images.primary
-                val imageUri = image?.uri.toOptimizedImageUri(widthDp = 96.dp, heightDp = 96.dp)
+                val imageUri = image?.uri.toOptimizedImageModel(widthDp = 96.dp, heightDp = 96.dp)
                 val blurPlaceholder =
                     remember(image?.blurHash) {
                         image?.blurHash.toBlurHashPainter(width = 36, height = 36)
@@ -1028,7 +1028,7 @@ private fun DesktopPlayerPeopleSectionCard(
                             ) {
                                 val img = person.image
                                 val imageUri =
-                                    img.uri.toOptimizedImageUri(widthDp = 44.dp, heightDp = 44.dp)
+                                    img.uri.toOptimizedImageModel(widthDp = 44.dp, heightDp = 44.dp)
                                 val blurPlaceholder =
                                     remember(img.blurHash) {
                                         img.blurHash.toBlurHashPainter(width = 24, height = 24)
@@ -1132,7 +1132,7 @@ private fun DesktopPlayerHorizontalMediaCard(
     onClick: () -> Unit,
 ) {
     val image = (item as? FindroidEpisode)?.images?.showPrimary ?: item.images.primary
-    val imageUri = image?.uri.toOptimizedImageUri(widthDp = 112.dp, heightDp = 168.dp)
+    val imageUri = image?.uri.toOptimizedImageModel(widthDp = 112.dp, heightDp = 168.dp)
     val blurPlaceholder =
         remember(image?.blurHash) { image?.blurHash.toBlurHashPainter(width = 36, height = 54) }
     val year =

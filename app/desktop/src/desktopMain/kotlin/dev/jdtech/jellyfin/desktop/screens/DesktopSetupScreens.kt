@@ -142,7 +142,7 @@ import dev.jdtech.jellyfin.setup.presentation.servers.ServersViewModel
 import dev.jdtech.jellyfin.setup.presentation.users.UsersAction
 import dev.jdtech.jellyfin.setup.presentation.users.UsersEvent
 import dev.jdtech.jellyfin.setup.presentation.users.UsersViewModel
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -171,7 +171,7 @@ private fun SetupFullBleedBackground(
     ) {
         if (!splashscreenUrl.isNullOrBlank()) {
             val optimizedSplashUrl =
-                splashscreenUrl.toOptimizedImageUri(widthDp = 1280.dp, heightDp = 720.dp)
+                splashscreenUrl.toOptimizedImageModel(widthDp = 1280.dp, heightDp = 720.dp)
             AsyncImage(
                 model = optimizedSplashUrl,
                 contentDescription = null,

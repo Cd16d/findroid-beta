@@ -148,10 +148,10 @@ private fun signPow(value: Float, exp: Float): Float = abs(value).pow(exp).withS
  * Creates a cached [BitmapPainter] from a BlurHash string for instant Desktop image placeholders.
  * Matches Android's `toBlurHashPainter` API signature.
  */
-fun String?.toBlurHashPainter(
-    width: Int = 64,
-    height: Int = 36,
-    punch: Float = 1.25f,
+actual fun String?.toBlurHashPainter(
+    width: Int,
+    height: Int,
+    punch: Float,
 ): BitmapPainter? {
     if (this.isNullOrEmpty() || width <= 0 || height <= 0) return null
     val key = "$this:$width:$height:$punch"
@@ -247,6 +247,20 @@ fun String?.toOptimizedImageUrl(
         }
     return "$baseAndQuery$separator$params$fragment"
 }
+
+@Composable
+actual fun String?.toOptimizedImageModel(
+    widthDp: Dp?,
+    heightDp: Dp?,
+    quality: Int,
+    isLogo: Boolean,
+): Any? =
+    toOptimizedImageUri(
+        widthDp = widthDp,
+        heightDp = heightDp,
+        quality = quality,
+        imageType = if (isLogo) ImageType.LOGO else null,
+    )
 
 /**
  * Composable variant of [toOptimizedImageUrl] converting `Dp` target bounds with [LocalDensity] so

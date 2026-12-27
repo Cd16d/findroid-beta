@@ -261,7 +261,7 @@ import dev.jdtech.jellyfin.player.core.controller.PlayerTrackInfo
 import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.Point
@@ -3413,7 +3413,7 @@ private fun DesktopPlayerChapterCard(
 ) {
     val thumbShape = RoundedCornerShape(16.dp)
     var isImageError by remember(chapter.imageUrl) { mutableStateOf(false) }
-    val thumbUrl = chapter.imageUrl.toOptimizedImageUri(widthDp = 114.dp, heightDp = 64.dp)
+    val thumbUrl = chapter.imageUrl.toOptimizedImageModel(widthDp = 114.dp, heightDp = 64.dp)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -3433,7 +3433,7 @@ private fun DesktopPlayerChapterCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val hasServerImage = !thumbUrl.isNullOrBlank() && !isImageError
+            val hasServerImage = thumbUrl != null && !isImageError
             Box(
                 modifier =
                     Modifier.height(64.dp)
@@ -3623,7 +3623,7 @@ private fun DesktopPlayerEpisodeCard(
                         .background(Color.Black),
             ) {
                 val epImage = episode.backdropImage() ?: episode.posterImage()
-                val epUrl = epImage?.uri.toOptimizedImageUri(widthDp = 114.dp, heightDp = 64.dp)
+                val epUrl = epImage?.uri.toOptimizedImageModel(widthDp = 114.dp, heightDp = 64.dp)
                 val epBlur =
                     remember(epImage?.blurHash) {
                         epImage?.blurHash.toBlurHashPainter(width = 64, height = 36)

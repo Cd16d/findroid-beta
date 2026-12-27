@@ -80,7 +80,7 @@ import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.models.isDownloaded
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toHeroCardColors
-import dev.jdtech.jellyfin.utils.toOptimizedImageUri
+import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import kotlin.uuid.Uuid
 import org.jellyfin.sdk.model.api.ImageType
 import org.jetbrains.compose.resources.painterResource
@@ -166,7 +166,7 @@ fun DesktopMediaCard(
     val aspect = if (landscape) 16f / 9f else 2f / 3f
     val selectedImage = if (landscape) item.backdropImage() else item.posterImage()
     val targetHeight = width / aspect
-    val imageUrl = selectedImage?.uri.toOptimizedImageUri(widthDp = width, heightDp = targetHeight)
+    val imageUrl = selectedImage?.uri.toOptimizedImageModel(widthDp = width, heightDp = targetHeight)
     val blurHash = selectedImage?.blurHash
     val blurPlaceholder =
         remember(blurHash, landscape) {
@@ -391,7 +391,7 @@ fun DesktopHeroBanner(
             backdropImg?.blurHash.toHeroCardColors()
         }
     val backdropOptimizedUrl =
-        backdropImg?.uri.toOptimizedImageUri(widthDp = 960.dp, heightDp = 540.dp)
+        backdropImg?.uri.toOptimizedImageModel(widthDp = 960.dp, heightDp = 540.dp)
     val backdropBlurPlaceholder =
         remember(backdropImg?.blurHash) {
             backdropImg?.blurHash.toBlurHashPainter(width = 64, height = 36)
@@ -400,10 +400,10 @@ fun DesktopHeroBanner(
         if (showLogos) {
             (item.images.logo ?: item.images.showLogo)
                 ?.uri
-                .toOptimizedImageUri(
+                .toOptimizedImageModel(
                     widthDp = 400.dp,
                     heightDp = 120.dp,
-                    imageType = ImageType.LOGO,
+                    isLogo = true,
                 )
         } else {
             null
