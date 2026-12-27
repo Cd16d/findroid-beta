@@ -1022,7 +1022,9 @@ class DesktopMpvPlayerController(
                     val isSeekJump =
                         lastTimePosMs < 0L || kotlin.math.abs(posMs - lastTimePosMs) > 1_000L
                     val segChanged = activeSeg != current.activeSegment
-                    if (isSeekJump || segChanged || now - lastTimePosEmitMs >= TIME_POS_THROTTLE_MS) {
+                    if (
+                        isSeekJump || segChanged || now - lastTimePosEmitMs >= TIME_POS_THROTTLE_MS
+                    ) {
                         lastTimePosEmitMs = now
                         lastTimePosMs = posMs
                         _state.update { s ->
@@ -1163,8 +1165,11 @@ class DesktopMpvPlayerController(
                     val now = System.currentTimeMillis()
                     if (now - lastCacheDurationEmitMs >= TELEMETRY_THROTTLE_MS) {
                         lastCacheDurationEmitMs = now
-                        val seconds = ptr.getDouble(0).takeIf { it >= 0.0 && it.isFinite() }?.toFloat()
-                        _state.update { it.copy(stats = it.stats.copy(bufferHealthSeconds = seconds)) }
+                        val seconds =
+                            ptr.getDouble(0).takeIf { it >= 0.0 && it.isFinite() }?.toFloat()
+                        _state.update {
+                            it.copy(stats = it.stats.copy(bufferHealthSeconds = seconds))
+                        }
                     }
                 }
             "video-params/gamma" ->

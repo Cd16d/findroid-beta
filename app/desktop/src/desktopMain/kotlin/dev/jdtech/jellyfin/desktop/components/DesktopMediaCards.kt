@@ -82,7 +82,6 @@ import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toHeroCardColors
 import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import kotlin.uuid.Uuid
-import org.jellyfin.sdk.model.api.ImageType
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -166,7 +165,8 @@ fun DesktopMediaCard(
     val aspect = if (landscape) 16f / 9f else 2f / 3f
     val selectedImage = if (landscape) item.backdropImage() else item.posterImage()
     val targetHeight = width / aspect
-    val imageUrl = selectedImage?.uri.toOptimizedImageModel(widthDp = width, heightDp = targetHeight)
+    val imageUrl =
+        selectedImage?.uri.toOptimizedImageModel(widthDp = width, heightDp = targetHeight)
     val blurHash = selectedImage?.blurHash
     val blurPlaceholder =
         remember(blurHash, landscape) {

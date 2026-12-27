@@ -338,69 +338,70 @@ suspend fun resolvePlayableItem(
 ): FindroidItem? =
     when (item) {
         is FindroidShow -> {
-            val nextUp =
-                runCatching { repository.getNextUp(item.id) }
+            val nextUp = runCatching {
+                repository.getNextUp(item.id)
+            }
+                .onFailure {
+                    Logger.w(
+                        PLAYBACK_HELPER_TAG,
+                        "Failed to fetch nextUp for show=${item.id}",
+                        it,
+                    )
+                }
+                .getOrDefault(emptyList())
+                .firstOrNull()
+            if (nextUp != null) {
+                nextUp
+            } else {
+                val seasons = runCatching {
+                    repository.getSeasons(item.id)
+                }
                     .onFailure {
                         Logger.w(
                             PLAYBACK_HELPER_TAG,
-                            "Failed to fetch nextUp for show=${item.id}",
+                            "Failed to fetch seasons for show=${item.id}",
                             it,
                         )
                     }
                     .getOrDefault(emptyList())
-                    .firstOrNull()
-            if (nextUp != null) {
-                nextUp
-            } else {
-                val seasons =
-                    runCatching { repository.getSeasons(item.id) }
+                val firstSeason =
+                    seasons.firstOrNull { it.indexNumber > 0 } ?: seasons.firstOrNull()
+                if (firstSeason == null) {
+                    null
+                } else {
+                    val episodes = runCatching {
+                        repository.getEpisodes(
+                            seriesId = item.id,
+                            seasonId = firstSeason.id,
+                        )
+                    }
                         .onFailure {
                             Logger.w(
                                 PLAYBACK_HELPER_TAG,
-                                "Failed to fetch seasons for show=${item.id}",
+                                "Failed to fetch episodes for show=${item.id}, season=${firstSeason.id}",
                                 it,
                             )
                         }
                         .getOrDefault(emptyList())
-                val firstSeason = seasons.firstOrNull { it.indexNumber > 0 } ?: seasons.firstOrNull()
-                if (firstSeason == null) {
-                    null
-                } else {
-                    val episodes =
-                        runCatching {
-                                repository.getEpisodes(
-                                    seriesId = item.id,
-                                    seasonId = firstSeason.id,
-                                )
-                            }
-                            .onFailure {
-                                Logger.w(
-                                    PLAYBACK_HELPER_TAG,
-                                    "Failed to fetch episodes for show=${item.id}, season=${firstSeason.id}",
-                                    it,
-                                )
-                            }
-                            .getOrDefault(emptyList())
                     episodes.firstOrNull { !it.missing } ?: episodes.firstOrNull()
                 }
             }
         }
         is FindroidSeason -> {
-            val episodes =
-                runCatching {
-                        repository.getEpisodes(
-                            seriesId = item.seriesId,
-                            seasonId = item.id,
-                        )
-                    }
-                    .onFailure {
-                        Logger.w(
-                            PLAYBACK_HELPER_TAG,
-                            "Failed to fetch episodes for season=${item.id}",
-                            it,
-                        )
-                    }
-                    .getOrDefault(emptyList())
+            val episodes = runCatching {
+                repository.getEpisodes(
+                    seriesId = item.seriesId,
+                    seasonId = item.id,
+                )
+            }
+                .onFailure {
+                    Logger.w(
+                        PLAYBACK_HELPER_TAG,
+                        "Failed to fetch episodes for season=${item.id}",
+                        it,
+                    )
+                }
+                .getOrDefault(emptyList())
             episodes.firstOrNull { !it.missing && !it.played }
                 ?: episodes.firstOrNull { !it.missing }
                 ?: episodes.firstOrNull()

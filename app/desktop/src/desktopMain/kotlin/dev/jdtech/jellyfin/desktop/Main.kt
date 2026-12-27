@@ -868,8 +868,7 @@ private fun ApplicationScope.DesktopRoot() {
                 if (event.type != KeyEventType.KeyDown) return@Window false
 
                 val isSetup = appState.currentRoute.isSetupRoute()
-                val isPlayer =
-                    appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
+                val isPlayer = appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
 
                 // F11 toggles fullscreen cleanly across the main app (player handles its own F11)
                 if (!isPlayer && event.key == Key.F11) {
@@ -1044,8 +1043,7 @@ private fun ApplicationScope.DesktopRoot() {
             val isProfilePickerMode =
                 mainState.hasServers && mainState.hasCurrentServer && mainState.showProfilePicker
             val lockedActiveUser = mainState.lockedActiveUser
-            val isPlayerRoute =
-                appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
+            val isPlayerRoute = appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
             val isSetupRoute = appState.currentRoute.isSetupRoute()
 
             DisposableEffect(window) {

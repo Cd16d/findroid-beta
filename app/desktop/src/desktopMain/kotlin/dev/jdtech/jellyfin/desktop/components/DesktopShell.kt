@@ -659,9 +659,7 @@ fun DesktopShell(
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 elevation = FloatingActionButtonDefaults.elevation(4.dp, 6.dp),
                                 modifier =
-                                    Modifier.align(Alignment.BottomEnd)
-                                        .padding(24.dp)
-                                        .zIndex(20f),
+                                    Modifier.align(Alignment.BottomEnd).padding(24.dp).zIndex(20f),
                             ) {
                                 Icon(
                                     painter = painterResource(Res.drawable.ic_cast),

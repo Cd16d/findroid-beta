@@ -94,7 +94,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -305,7 +304,6 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.jetbrains.skia.Bitmap as SkiaBitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
-import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.ImageInfo
 
 private val GlassBackgroundColor = PlayerOverlayBackground.copy(alpha = 0.6f)
@@ -414,9 +412,7 @@ fun DesktopMpvVideoSurface(
                                     ColorAlphaType.OPAQUE,
                                 )
                             if (
-                                cachedW != f.width ||
-                                    cachedH != f.height ||
-                                    bitmapRing[0] == null
+                                cachedW != f.width || cachedH != f.height || bitmapRing[0] == null
                             ) {
                                 for (i in bitmapRing.indices) {
                                     bitmapRing[i]?.close()
@@ -479,8 +475,7 @@ fun DesktopMpvVideoSurface(
         val dstW = size.width
         val dstH = size.height
         if (srcW <= 0f || srcH <= 0f || dstW <= 0f || dstH <= 0f) return@Canvas
-        val filter =
-            if (srcW == dstW && srcH == dstH) FilterQuality.None else FilterQuality.Low
+        val filter = if (srcW == dstW && srcH == dstH) FilterQuality.None else FilterQuality.Low
 
         when (aspectRatioMode) {
             AspectRatioMode.STRETCH -> {
@@ -1100,7 +1095,9 @@ fun DesktopInWindowPlayerScreen(
                             controller.setVolume(nextVol)
                             if (state.isMuted) controller.setMuted(false)
                             feedbackScope.launch {
-                                showShortcutFeedback(getString(Res.string.player_osd_volume, nextVol))
+                                showShortcutFeedback(
+                                    getString(Res.string.player_osd_volume, nextVol),
+                                )
                             }
                             true
                         }
@@ -1108,7 +1105,9 @@ fun DesktopInWindowPlayerScreen(
                             val nextVol = (state.volume - 5).coerceIn(0, 150)
                             controller.setVolume(nextVol)
                             feedbackScope.launch {
-                                showShortcutFeedback(getString(Res.string.player_osd_volume, nextVol))
+                                showShortcutFeedback(
+                                    getString(Res.string.player_osd_volume, nextVol),
+                                )
                             }
                             true
                         }
@@ -1179,8 +1178,7 @@ fun DesktopInWindowPlayerScreen(
                                     state.selectedSubtitleTrackId,
                                 )
                             controller.selectSubtitleTrack(nextId)
-                            val label =
-                                state.subtitleTracks.firstOrNull { it.id == nextId }?.title
+                            val label = state.subtitleTracks.firstOrNull { it.id == nextId }?.title
                             feedbackScope.launch {
                                 showShortcutFeedback(
                                     if (nextId == null || label.isNullOrBlank()) {
@@ -1407,7 +1405,8 @@ fun DesktopInWindowPlayerScreen(
                                     Key.Eight -> 8
                                     else -> 9
                                 }
-                            computePercentageSeekPositionMs(state.durationMs, digit)?.let { target ->
+                            computePercentageSeekPositionMs(state.durationMs, digit)?.let { target
+                                ->
                                 seekTargetAction(target)
                                 feedbackScope.launch {
                                     showShortcutFeedback(
@@ -2279,7 +2278,8 @@ fun DesktopInWindowPlayerScreen(
                 modifier = Modifier.align(Alignment.TopEnd),
             ) {
                 Box {
-                    // Transparent hit proxy reaching exact pixel (width-1, 0) so slamming the cursor
+                    // Transparent hit proxy reaching exact pixel (width-1, 0) so slamming the
+                    // cursor
                     // into the top-end corner highlights and activates the inset × button.
                     Box(
                         modifier =

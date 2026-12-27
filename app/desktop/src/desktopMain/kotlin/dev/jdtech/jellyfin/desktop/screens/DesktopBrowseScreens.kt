@@ -469,8 +469,7 @@ fun DesktopLibraryScreen(
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
         Row(
-            modifier =
-                Modifier.fillMaxWidth().padding(start = 68.dp, end = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 68.dp, end = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -1061,7 +1060,11 @@ private fun DesktopSearchFilterBar(
     ) {
         val categories =
             listOf(
-                Triple(FilterCategory.VIDEO_TYPE, Res.string.search_filter_type, Res.drawable.ic_film),
+                Triple(
+                    FilterCategory.VIDEO_TYPE,
+                    Res.string.search_filter_type,
+                    Res.drawable.ic_film,
+                ),
                 Triple(
                     FilterCategory.VIDEO_QUALITY,
                     Res.string.search_filter_quality,

@@ -374,8 +374,7 @@ private fun DesktopAccountManagementContent(
             ) {
                 Row(
                     modifier =
-                        if (showInlineBackButton) Modifier
-                        else Modifier.padding(start = 40.dp),
+                        if (showInlineBackButton) Modifier else Modifier.padding(start = 40.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
