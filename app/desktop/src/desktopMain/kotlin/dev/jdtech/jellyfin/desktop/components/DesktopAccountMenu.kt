@@ -78,7 +78,6 @@ import dev.jdtech.jellyfin.desktop.resources.ic_info
 import dev.jdtech.jellyfin.desktop.resources.ic_lock
 import dev.jdtech.jellyfin.desktop.resources.ic_plus
 import dev.jdtech.jellyfin.desktop.resources.ic_quick_connect_code
-import dev.jdtech.jellyfin.desktop.resources.ic_settings
 import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
 import dev.jdtech.jellyfin.desktop.resources.ic_user_settings
 import dev.jdtech.jellyfin.desktop.resources.ic_x
@@ -130,7 +129,6 @@ fun DesktopAccountMenuOverlay(
     onManageAccount: () -> Unit,
     onQuickConnectSubmit: (String) -> Unit,
     onClearQuickConnect: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenSyncPlay: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -209,10 +207,6 @@ fun DesktopAccountMenuOverlay(
                         onManageAccount()
                     },
                     onOpenQuickConnect = { showQuickConnectDialog = true },
-                    onOpenSettings = {
-                        onClose()
-                        onOpenSettings()
-                    },
                     onOpenSyncPlay = {
                         onClose()
                         onOpenSyncPlay()
@@ -300,7 +294,6 @@ fun DesktopAccountMenuContent(
     onManageAccounts: () -> Unit,
     onManageAccount: () -> Unit,
     onOpenQuickConnect: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenSyncPlay: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenGithub: () -> Unit,
@@ -772,28 +765,7 @@ private fun DesktopAccountMenuItemsList(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Block 3: Settings
-        Surface(
-            onClick = onOpenSettings,
-            shape = CentralShapes.GroupSingle,
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DesktopAccountMenuRow(
-                headline = stringResource(Res.string.settings),
-                leading = {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_settings),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                },
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Block 4: About + GitHub + Ko-fi
+        // Block 3: About + GitHub + Ko-fi
         Column {
             Surface(
                 onClick = onOpenAbout,
@@ -908,7 +880,6 @@ private fun DesktopAccountMenuCollapsedPreview() {
                 onManageAccounts = {},
                 onManageAccount = {},
                 onOpenQuickConnect = {},
-                onOpenSettings = {},
                 onOpenSyncPlay = {},
                 onOpenAbout = {},
                 onOpenGithub = {},
@@ -942,7 +913,6 @@ private fun DesktopAccountMenuExpandedPreview() {
                 onManageAccounts = {},
                 onManageAccount = {},
                 onOpenQuickConnect = {},
-                onOpenSettings = {},
                 onOpenSyncPlay = {},
                 onOpenAbout = {},
                 onOpenGithub = {},
@@ -975,7 +945,6 @@ private fun DesktopAccountMenuOfflinePreview() {
                 onManageAccounts = {},
                 onManageAccount = {},
                 onOpenQuickConnect = {},
-                onOpenSettings = {},
                 onOpenSyncPlay = {},
                 onOpenAbout = {},
                 onOpenGithub = {},

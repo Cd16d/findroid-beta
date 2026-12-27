@@ -70,6 +70,7 @@ import dev.jdtech.jellyfin.desktop.resources.ic_library
 import dev.jdtech.jellyfin.desktop.resources.ic_logo
 import dev.jdtech.jellyfin.desktop.resources.ic_minus
 import dev.jdtech.jellyfin.desktop.resources.ic_search
+import dev.jdtech.jellyfin.desktop.resources.ic_settings
 import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
 import dev.jdtech.jellyfin.desktop.resources.ic_window_maximize
 import dev.jdtech.jellyfin.desktop.resources.ic_window_restore
@@ -85,6 +86,7 @@ import dev.jdtech.jellyfin.desktop.resources.search_history_hint
 import dev.jdtech.jellyfin.desktop.resources.search_placeholder
 import dev.jdtech.jellyfin.desktop.resources.search_remove_history
 import dev.jdtech.jellyfin.desktop.resources.search_shortcut_hint
+import dev.jdtech.jellyfin.desktop.resources.settings
 import dev.jdtech.jellyfin.desktop.resources.sidebar_collapse
 import dev.jdtech.jellyfin.desktop.resources.sidebar_expand
 import dev.jdtech.jellyfin.desktop.resources.window_close
@@ -392,6 +394,7 @@ fun DesktopShell(
     isSyncPlayActive: Boolean = false,
     syncPlayLabel: String? = null,
     onOpenSyncPlay: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     showRemoteButton: Boolean = true,
     isDraggable: Boolean = true,
     onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
@@ -444,55 +447,22 @@ fun DesktopShell(
                         )
                     }
                 },
-                trailingActions =
+                trailingActions = {
+                    DesktopTitleBarActionButton(
+                        iconRes = Res.drawable.ic_syncplay,
+                        contentDescription = syncPlayLabel ?: stringResource(Res.string.nav_syncplay),
+                        isActive = isSyncPlayActive,
+                        onClick = onOpenSyncPlay,
+                    )
                     if (showRemoteButton) {
-                        {
-                            val castInteraction = remember { MutableInteractionSource() }
-                            val isCastHovered by castInteraction.collectIsHoveredAsState()
-                            val castContainer =
-                                when {
-                                    isRemoteConnected -> MaterialTheme.colorScheme.primaryContainer
-                                    isCastHovered ->
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                                    else -> Color.Transparent
-                                }
-                            val castTint =
-                                if (isRemoteConnected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            Box(
-                                modifier =
-                                    Modifier.size(34.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(castContainer)
-                                        .hoverable(castInteraction)
-                                        .clickable(
-                                            interactionSource = castInteraction,
-                                            indication = null,
-                                            onClick = onOpenRemoteDevices,
-                                        ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_cast),
-                                    contentDescription = stringResource(Res.string.remote_devices),
-                                    tint = castTint,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                if (isRemoteConnected) {
-                                    Box(
-                                        modifier =
-                                            Modifier.align(Alignment.TopEnd)
-                                                .padding(5.dp)
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary),
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        null
-                    },
+                        DesktopTitleBarActionButton(
+                            iconRes = Res.drawable.ic_cast,
+                            contentDescription = stringResource(Res.string.remote_devices),
+                            isActive = isRemoteConnected,
+                            onClick = onOpenRemoteDevices,
+                        )
+                    }
+                },
             )
 
             // Main body: collapsible sidebar + rounded inset content card (+ optional remote
@@ -584,71 +554,11 @@ fun DesktopShell(
                         }
                     }
 
-                    // Bottom-left stack (bottom-to-top): User Avatar -> active SyncPlay
+                    // Bottom-left stack (top-to-bottom): User Avatar -> Settings
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (isSyncPlayActive) {
-                            val label = syncPlayLabel ?: stringResource(Res.string.nav_syncplay)
-                            Surface(
-                                onClick = onOpenSyncPlay,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.fillMaxWidth().height(42.dp),
-                            ) {
-                                Row(
-                                    modifier =
-                                        Modifier.fillMaxSize()
-                                            .padding(
-                                                horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
-                                            ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement =
-                                        if (isSidebarExpanded) Arrangement.Start
-                                        else Arrangement.Center,
-                                ) {
-                                    Box {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_syncplay),
-                                            contentDescription = label,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                        if (!isSidebarExpanded) {
-                                            Box(
-                                                modifier =
-                                                    Modifier.size(8.dp)
-                                                        .clip(CircleShape)
-                                                        .background(
-                                                            MaterialTheme.colorScheme.primary,
-                                                        )
-                                                        .align(Alignment.TopEnd),
-                                            )
-                                        }
-                                    }
-                                    if (isSidebarExpanded) {
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Box(
-                                            modifier =
-                                                Modifier.size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.primary),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         Row(
                             modifier =
                                 Modifier.fillMaxWidth()
@@ -675,6 +585,43 @@ fun DesktopShell(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenSettings,
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                        ) {
+                            Row(
+                                modifier =
+                                    Modifier.fillMaxSize()
+                                        .padding(
+                                            horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
+                                        ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    if (isSidebarExpanded) Arrangement.Start
+                                    else Arrangement.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_settings),
+                                    contentDescription = stringResource(Res.string.settings),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                if (isSidebarExpanded) {
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = stringResource(Res.string.settings),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -740,6 +687,56 @@ fun DesktopShell(
             onRemoveHistory = onRemoveSearchHistory,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 7.dp).zIndex(50f),
         )
+    }
+}
+
+@Composable
+private fun DesktopTitleBarActionButton(
+    iconRes: DrawableResource,
+    contentDescription: String,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val containerColor =
+        when {
+            isActive -> MaterialTheme.colorScheme.primaryContainer
+            isHovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+            else -> Color.Transparent
+        }
+    val tint =
+        if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier =
+            Modifier.size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(containerColor)
+                .hoverable(interactionSource)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
+        if (isActive) {
+            Box(
+                modifier =
+                    Modifier.align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+            )
+        }
     }
 }
 

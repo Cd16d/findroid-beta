@@ -1817,6 +1817,10 @@ private fun ApplicationScope.DesktopRoot() {
                                 syncPlayViewModel.refreshGroups()
                                 appState.isSyncPlayOpen = true
                             },
+                            onOpenSettings = {
+                                appState.settingsCategory = DesktopSettingsCategory.APPEARANCE
+                                appState.isSettingsOpen = true
+                            },
                             sidePanel =
                                 if (remoteState.isConnected && remoteState.isExpandedPanelOpen) {
                                     {
@@ -2046,10 +2050,6 @@ private fun ApplicationScope.DesktopRoot() {
                             },
                             onClearQuickConnect = {
                                 accountViewModel.onAction(AccountAction.ClearQuickConnectStatus)
-                            },
-                            onOpenSettings = {
-                                appState.settingsCategory = DesktopSettingsCategory.APPEARANCE
-                                appState.isSettingsOpen = true
                             },
                             onOpenSyncPlay = {
                                 syncPlayViewModel.refreshGroups()
