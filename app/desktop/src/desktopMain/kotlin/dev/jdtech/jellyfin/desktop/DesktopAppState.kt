@@ -36,6 +36,8 @@ sealed interface DesktopRoute {
 
     data object Downloads : DesktopRoute
 
+    data class ShowDownloads(val showId: Uuid, val showTitle: String) : DesktopRoute
+
     data class Search(val query: String) : DesktopRoute
 
     data class Movie(val itemId: Uuid) : DesktopRoute
@@ -135,6 +137,7 @@ class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
     private fun DesktopRoute.logName(): String =
         when (this) {
             is DesktopRoute.Player -> "Player(itemId=${request.itemId})"
+            is DesktopRoute.ShowDownloads -> "ShowDownloads(showId=$showId)"
             is DesktopRoute.Search -> "Search(len=${query.length})"
             is DesktopRoute.SetupLogin -> "SetupLogin"
             is DesktopRoute.AccountManagement -> "AccountManagement(userId=$userId)"

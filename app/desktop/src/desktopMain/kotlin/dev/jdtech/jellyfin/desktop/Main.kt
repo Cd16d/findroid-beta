@@ -112,6 +112,7 @@ import dev.jdtech.jellyfin.desktop.screens.DesktopSeasonDetailScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopServerAddressesScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopServersScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopShowDetailScreen
+import dev.jdtech.jellyfin.desktop.screens.DesktopShowDownloadsScreen
 import dev.jdtech.jellyfin.desktop.screens.DesktopUsersScreen
 import dev.jdtech.jellyfin.desktop.syncplay.DesktopSyncPlayBridge
 import dev.jdtech.jellyfin.desktop.window.DesktopWindowController
@@ -1932,7 +1933,22 @@ private fun ApplicationScope.DesktopRoot() {
                                         refreshTrigger = appState.refreshTrigger,
                                         downloadsDir = platformPaths.downloadsDir.toString(),
                                         onItemClick = { appState.navigateToItem(it) },
+                                        onShowClick = { showId, showTitle ->
+                                            appState.navigate(
+                                                DesktopRoute.ShowDownloads(showId, showTitle),
+                                            )
+                                        },
                                         onPlayItem = ::playItemLocally,
+                                    )
+                                is DesktopRoute.ShowDownloads ->
+                                    DesktopShowDownloadsScreen(
+                                        showId = route.showId,
+                                        showTitle = route.showTitle,
+                                        refreshTrigger = appState.refreshTrigger,
+                                        onEpisodeClick = {
+                                            appState.navigate(DesktopRoute.Episode(it.id))
+                                        },
+                                        onPlayEpisode = ::playItemLocally,
                                     )
                                 is DesktopRoute.Search ->
                                     DesktopSearchScreen(
@@ -1960,6 +1976,9 @@ private fun ApplicationScope.DesktopRoot() {
                                             appState.navigate(DesktopRoute.Person(it))
                                         },
                                         onOpenUrl = ::openExternalUrl,
+                                        onOpenDownloads = {
+                                            appState.navigate(DesktopRoute.Downloads)
+                                        },
                                     )
                                 is DesktopRoute.Show ->
                                     DesktopShowDetailScreen(
@@ -2005,6 +2024,9 @@ private fun ApplicationScope.DesktopRoot() {
                                         },
                                         onPersonClick = {
                                             appState.navigate(DesktopRoute.Person(it))
+                                        },
+                                        onOpenDownloads = {
+                                            appState.navigate(DesktopRoute.Downloads)
                                         },
                                     )
                                 is DesktopRoute.Person ->

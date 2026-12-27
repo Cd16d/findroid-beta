@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
+import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.desktop.components.DesktopDownloadPresetDialog
 import dev.jdtech.jellyfin.desktop.components.DesktopLoadingState
 import dev.jdtech.jellyfin.desktop.components.DesktopMediaRow
@@ -87,6 +89,10 @@ import dev.jdtech.jellyfin.desktop.resources.detail_subtitle_tracks
 import dev.jdtech.jellyfin.desktop.resources.detail_video_tracks
 import dev.jdtech.jellyfin.desktop.resources.detail_writers
 import dev.jdtech.jellyfin.desktop.resources.download_season
+import dev.jdtech.jellyfin.desktop.resources.downloads_status_downloaded
+import dev.jdtech.jellyfin.desktop.resources.downloads_status_downloading
+import dev.jdtech.jellyfin.desktop.resources.downloads_status_downloading_pct
+import dev.jdtech.jellyfin.desktop.resources.downloads_status_paused_short
 import dev.jdtech.jellyfin.desktop.resources.episode_code
 import dev.jdtech.jellyfin.desktop.resources.ic_cast
 import dev.jdtech.jellyfin.desktop.resources.ic_check
@@ -134,12 +140,18 @@ import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.Resolution
 import dev.jdtech.jellyfin.models.VideoCodec
 import dev.jdtech.jellyfin.models.VideoMetadata
+import dev.jdtech.jellyfin.models.isDownloaded
+import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
+import dev.jdtech.jellyfin.utils.download.DownloadStatus
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -165,6 +177,78 @@ fun extractMetadataBadges(metadata: VideoMetadata): List<String> = buildList {
     if (metadata.isAtmos.any { it }) add("Atmos")
 }
 
+private data class DetailDownloadUiState(
+    val isDownloaded: Boolean = false,
+    val activeStatus: DownloadStatus? = null,
+    val progressPct: Int? = null,
+)
+
+@Composable
+private fun rememberDetailDownloadUiState(
+    item: FindroidItem?,
+    downloader: Downloader,
+    database: ServerDatabaseDao,
+    repository: JellyfinRepository,
+    trigger: Int,
+): DetailDownloadUiState {
+    var uiState by remember(item?.id) { mutableStateOf(DetailDownloadUiState()) }
+    LaunchedEffect(item?.id, item?.sources, trigger) {
+        val current = item ?: return@LaunchedEffect
+        val userId = runCatching { repository.getUserId() }.getOrNull()
+        val isDbDownloaded =
+            if (userId != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching { database.isItemDownloadedForUser(userId, current.id) }
+                        .getOrDefault(false)
+                }
+            } else {
+                false
+            }
+        while (true) {
+            val active =
+                withContext(Dispatchers.IO) {
+                    runCatching { downloader.getActiveDownloads() }
+                        .getOrDefault(emptyList())
+                        .firstOrNull { it.first.id == current.id }
+                }
+            if (active != null) {
+                val progress = withContext(Dispatchers.IO) { downloader.getProgress(active.second) }
+                val pct =
+                    if (progress.totalBytes > 0L) {
+                        ((progress.bytesDownloaded * 100L) / progress.totalBytes)
+                            .toInt()
+                            .coerceIn(0, 100)
+                    } else if (progress.progress >= 0) {
+                        progress.progress.coerceIn(0, 100)
+                    } else {
+                        null
+                    }
+                uiState =
+                    DetailDownloadUiState(
+                        isDownloaded = false,
+                        activeStatus = progress.status,
+                        progressPct = pct,
+                    )
+                delay(750L)
+            } else {
+                val finalDownloaded =
+                    current.isDownloaded() ||
+                        (if (userId != null) {
+                            withContext(Dispatchers.IO) {
+                                runCatching { database.isItemDownloadedForUser(userId, current.id) }
+                                    .getOrDefault(isDbDownloaded)
+                            }
+                        } else {
+                            isDbDownloaded
+                        })
+                uiState = DetailDownloadUiState(isDownloaded = finalDownloaded)
+                break
+            }
+        }
+    }
+    return uiState
+}
+
 @Composable
 fun DesktopMovieDetailScreen(
     itemId: Uuid,
@@ -174,20 +258,32 @@ fun DesktopMovieDetailScreen(
     onPlayRemote: (Uuid, Long) -> Unit,
     onPersonClick: (Uuid) -> Unit,
     onOpenUrl: (String) -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     viewModel: MovieViewModel = koinViewModel(key = "movie-$itemId"),
     downloader: Downloader = koinInject(),
+    database: ServerDatabaseDao = koinInject(),
+    repository: JellyfinRepository = koinInject(),
     appPreferences: AppPreferences = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
     var selectedSourceIndex by remember(itemId) { mutableIntStateOf(0) }
     var showPresetDialog by remember { mutableStateOf(false) }
+    var downloadTrigger by remember(itemId) { mutableIntStateOf(0) }
 
     LaunchedEffect(itemId, refreshTrigger) {
         viewModel.loadMovie(itemId)
     }
 
     val item = state.movie
+    val downloadUiState =
+        rememberDetailDownloadUiState(
+            item = item,
+            downloader = downloader,
+            database = database,
+            repository = repository,
+            trigger = downloadTrigger + refreshTrigger,
+        )
     if (item == null) {
         if (state.error != null) {
             DesktopMessageState(
@@ -237,8 +333,11 @@ fun DesktopMovieDetailScreen(
                 onPlay = { onPlay(item, null, selectedSource?.id) },
                 onPlayRemote = { onPlayRemote(item.id, item.playbackPositionTicks / TICKS_PER_MS) },
                 onOpenTrailer = onOpenUrl,
+                downloadState = downloadUiState,
                 onDownload = {
-                    if (appPreferences.getValue(appPreferences.askPresetBeforeDownload)) {
+                    if (downloadUiState.activeStatus != null || downloadUiState.isDownloaded) {
+                        onOpenDownloads()
+                    } else if (appPreferences.getValue(appPreferences.askPresetBeforeDownload)) {
                         showPresetDialog = true
                     } else {
                         val presetId =
@@ -249,6 +348,7 @@ fun DesktopMovieDetailScreen(
                                 sourceId = selectedSource?.id,
                                 presetId = presetId,
                             )
+                            downloadTrigger++
                         }
                     }
                 },
@@ -339,6 +439,7 @@ fun DesktopMovieDetailScreen(
                         sourceId = selectedSource?.id,
                         presetId = chosenPresetId,
                     )
+                    downloadTrigger++
                 }
             },
             onDismiss = { showPresetDialog = false },
@@ -743,20 +844,32 @@ fun DesktopEpisodeDetailScreen(
     onPlay: (FindroidItem, Long?, String?) -> Unit,
     onPlayRemote: (Uuid, Long) -> Unit,
     onPersonClick: (Uuid) -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     viewModel: EpisodeViewModel = koinViewModel(key = "episode-$itemId"),
     downloader: Downloader = koinInject(),
+    database: ServerDatabaseDao = koinInject(),
+    repository: JellyfinRepository = koinInject(),
     appPreferences: AppPreferences = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
     var selectedSourceIndex by remember(itemId) { mutableIntStateOf(0) }
     var showPresetDialog by remember { mutableStateOf(false) }
+    var downloadTrigger by remember(itemId) { mutableIntStateOf(0) }
 
     LaunchedEffect(itemId, refreshTrigger) {
         viewModel.loadEpisode(itemId)
     }
 
     val item = state.episode
+    val downloadUiState =
+        rememberDetailDownloadUiState(
+            item = item,
+            downloader = downloader,
+            database = database,
+            repository = repository,
+            trigger = downloadTrigger + refreshTrigger,
+        )
     if (item == null) {
         if (state.error != null) {
             DesktopMessageState(
@@ -799,8 +912,11 @@ fun DesktopEpisodeDetailScreen(
                 onPlay = { onPlay(item, null, selectedSource?.id) },
                 onPlayRemote = { onPlayRemote(item.id, item.playbackPositionTicks / TICKS_PER_MS) },
                 onOpenTrailer = {},
+                downloadState = downloadUiState,
                 onDownload = {
-                    if (appPreferences.getValue(appPreferences.askPresetBeforeDownload)) {
+                    if (downloadUiState.activeStatus != null || downloadUiState.isDownloaded) {
+                        onOpenDownloads()
+                    } else if (appPreferences.getValue(appPreferences.askPresetBeforeDownload)) {
                         showPresetDialog = true
                     } else {
                         val presetId =
@@ -811,6 +927,7 @@ fun DesktopEpisodeDetailScreen(
                                 sourceId = selectedSource?.id,
                                 presetId = presetId,
                             )
+                            downloadTrigger++
                         }
                     }
                 },
@@ -895,6 +1012,7 @@ fun DesktopEpisodeDetailScreen(
                         sourceId = selectedSource?.id,
                         presetId = chosenPresetId,
                     )
+                    downloadTrigger++
                 }
             },
             onDismiss = { showPresetDialog = false },
@@ -1019,6 +1137,7 @@ private fun DetailBackdropHeader(
     onPlay: () -> Unit,
     onPlayRemote: () -> Unit,
     onOpenTrailer: (String) -> Unit = {},
+    downloadState: DetailDownloadUiState = DetailDownloadUiState(),
     onDownload: (() -> Unit)?,
     onToggleFavorite: () -> Unit,
     onTogglePlayed: () -> Unit,
@@ -1144,14 +1263,40 @@ private fun DetailBackdropHeader(
                         }
                     }
                     if (onDownload != null) {
+                        val isBusy = downloadState.activeStatus != null
+                        val label =
+                            when {
+                                downloadState.activeStatus == DownloadStatus.PAUSED ->
+                                    stringResource(Res.string.downloads_status_paused_short)
+                                isBusy && downloadState.progressPct != null ->
+                                    stringResource(
+                                        Res.string.downloads_status_downloading_pct,
+                                        downloadState.progressPct,
+                                    )
+                                isBusy -> stringResource(Res.string.downloads_status_downloading)
+                                downloadState.isDownloaded ->
+                                    stringResource(Res.string.downloads_status_downloaded)
+                                else -> stringResource(Res.string.action_download)
+                            }
                         OutlinedButton(onClick = onDownload, shape = CircleShape) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_download),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    painter =
+                                        painterResource(
+                                            if (downloadState.isDownloaded) Res.drawable.ic_check
+                                            else Res.drawable.ic_download,
+                                        ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(Res.string.action_download))
+                            Text(label)
                         }
                     }
                     OutlinedButton(onClick = onToggleFavorite, shape = CircleShape) {

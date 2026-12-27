@@ -743,6 +743,22 @@
     <string name="downloads_cancel_confirm_desc">Stop downloading “%1$s” and remove the partial file?</string>
     <string name="downloads_speed_eta">%1$s/s • %2$s left</string>
     <string name="downloads_speed_only">%1$s/s</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_show_delete_confirm_desc">Remove all downloaded episodes of “%1$s” from local storage?</string>
+    <string name="downloads_in_progress_bytes">Downloading • %1$s</string>
+    <string name="downloads_paused_bytes">Paused • %1$s</string>
+    <string name="downloads_status_downloaded">Downloaded</string>
+    <string name="downloads_status_downloading">Downloading…</string>
+    <string name="downloads_status_downloading_pct">Downloading %1$d%</string>
+    <string name="downloads_status_paused_short">Paused</string>
+    <string name="downloads_section_count_size">%1$d • %2$s</string>
+    <string name="downloads_episode_single">1 episode</string>
+    <string name="downloads_episodes_plural">%1$d episodes</string>
+    <string name="downloads_season_header">Season %1$d • %2$s</string>
+    <string name="downloads_specials_header">Specials • %1$s</string>
+    <string name="downloads_delete_download">Delete download</string>
+    <string name="downloads_no_episodes_for_show">No downloaded episodes for this show.</string>
+    <string name="downloads_storage_bullet">%1$s downloaded • %2$s free</string>
 
     <!-- Tablet-parity Home Hero Carousel -->
     <string name="more_info_action">More info</string>

@@ -535,7 +535,9 @@ fun DesktopShell(
                                             currentRoute is DesktopRoute.Library ||
                                             currentRoute is DesktopRoute.Collection
                                     SidebarItem.FAVORITES -> currentRoute is DesktopRoute.Favorites
-                                    SidebarItem.DOWNLOADS -> currentRoute is DesktopRoute.Downloads
+                                    SidebarItem.DOWNLOADS ->
+                                        currentRoute is DesktopRoute.Downloads ||
+                                            currentRoute is DesktopRoute.ShowDownloads
                                 }
                             Surface(
                                 onClick = { onNavigate(item.route) },
