@@ -1,0 +1,186 @@
+package dev.jdtech.jellyfin.desktop.window
+
+import java.awt.Insets
+import java.awt.Rectangle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DesktopWindowChromeTest {
+
+    @Test
+    fun computeMonitorWorkArea_subtractsTaskbarInsets() {
+        val screen = Rectangle(0, 0, 1920, 1080)
+        val insets = Insets(0, 0, 48, 0)
+        assertEquals(Rectangle(0, 0, 1920, 1032), computeMonitorWorkArea(screen, insets))
+
+        val leftPanelInsets = Insets(32, 64, 0, 0)
+        val secondaryScreen = Rectangle(1920, 0, 1280, 720)
+        assertEquals(
+            Rectangle(1984, 32, 1216, 688),
+            computeMonitorWorkArea(secondaryScreen, leftPanelInsets),
+        )
+    }
+
+    @Test
+    fun computeMonitorWorkArea_clampsMinimumDimensions() {
+        val tiny = Rectangle(0, 0, 20, 20)
+        val result = computeMonitorWorkArea(tiny, Insets(20, 20, 20, 20))
+        assertEquals(1, result.width)
+        assertEquals(1, result.height)
+    }
+
+    @Test
+    fun clampBoundsToWorkArea_keepsValidAndPullsOffscreenBack() {
+        val workArea = Rectangle(0, 0, 1920, 1032)
+
+        val valid = Rectangle(100, 80, 1360, 840)
+        assertEquals(valid, clampBoundsToWorkArea(valid, workArea))
+
+        val offscreen = Rectangle(1500, 900, 1200, 700)
+        assertEquals(Rectangle(720, 332, 1200, 700), clampBoundsToWorkArea(offscreen, workArea))
+
+        val oversized = Rectangle(-100, -50, 2500, 1600)
+        assertEquals(workArea, clampBoundsToWorkArea(oversized, workArea))
+
+        val tooSmall = Rectangle(50, 50, 300, 200)
+        assertEquals(Rectangle(50, 50, 960, 600), clampBoundsToWorkArea(tooSmall, workArea))
+    }
+
+    @Test
+    fun computeDragRestoreBounds_preservesCursorHorizontalRatio() {
+        val maximized = Rectangle(0, 0, 1920, 1032)
+        val floating = Rectangle(100, 100, 1200, 800)
+
+        // Center grab -> cursor remains at 50% width of restored window
+        val center = computeDragRestoreBounds(960, 30, maximized, floating)
+        assertEquals(360, center.x)
+        assertEquals(10, center.y)
+        assertEquals(1200, center.width)
+        assertEquals(800, center.height)
+
+        // Far-left grab clamped to 15% ratio
+        val left = computeDragRestoreBounds(0, 5, maximized, floating)
+        assertEquals(-180, left.x)
+        assertEquals(0, left.y)
+
+        // Far-right grab clamped to 85% ratio
+        val right = computeDragRestoreBounds(1920, 40, maximized, floating)
+        assertEquals(1920 - 1020, right.x)
+        assertEquals(20, right.y)
+    }
+
+    @Test
+    fun stateMachine_floatingMaximizeRestoreRoundTrip() {
+        val workArea = Rectangle(0, 0, 1920, 1032)
+        val initial = Rectangle(120, 90, 1360, 840)
+        val sm = DesktopWindowStateMachine(initial)
+
+        val (maxMode, maxBounds) = sm.toggleMaximize(initial, workArea)
+        assertEquals(DesktopWindowMode.MAXIMIZED, maxMode)
+        assertEquals(workArea, maxBounds)
+
+        val (restoredMode, restoredBounds) = sm.toggleMaximize(maxBounds, workArea)
+        assertEquals(DesktopWindowMode.FLOATING, restoredMode)
+        assertEquals(initial, restoredBounds)
+    }
+
+    @Test
+    fun stateMachine_fullscreenFromFloatingAndMaximized() {
+        val monitor = Rectangle(0, 0, 1920, 1080)
+        val workArea = Rectangle(0, 0, 1920, 1032)
+        val floating = Rectangle(140, 100, 1280, 720)
+        val sm = DesktopWindowStateMachine(floating)
+
+        // Floating -> Fullscreen -> Floating
+        val (fs1, fsBounds1) = sm.enterFullscreen(floating, monitor)
+        assertEquals(DesktopWindowMode.FULLSCREEN, fs1)
+        assertEquals(monitor, fsBounds1)
+        val (back1, backBounds1) = sm.exitFullscreen(workArea)
+        assertEquals(DesktopWindowMode.FLOATING, back1)
+        assertEquals(floating, backBounds1)
+
+        // Floating -> Maximized -> Fullscreen -> Maximized
+        sm.toggleMaximize(floating, workArea)
+        val (fs2, fsBounds2) = sm.enterFullscreen(workArea, monitor)
+        assertEquals(DesktopWindowMode.FULLSCREEN, fs2)
+        assertEquals(monitor, fsBounds2)
+        val (back2, backBounds2) = sm.exitFullscreen(workArea)
+        assertEquals(DesktopWindowMode.MAXIMIZED, back2)
+        assertEquals(workArea, backBounds2)
+
+        // Fullscreen -> toggleMaximize exits cleanly to floating
+        sm.enterFullscreen(workArea, monitor)
+        val (afterMaxToggle, afterMaxBounds) = sm.toggleMaximize(monitor, workArea)
+        assertEquals(DesktopWindowMode.FLOATING, afterMaxToggle)
+        assertEquals(floating, afterMaxBounds)
+    }
+
+    @Test
+    fun stateMachine_restoreForDragFromMaximizedOnlyWhenMaximized() {
+        val workArea = Rectangle(0, 0, 1920, 1032)
+        val floating = Rectangle(200, 100, 1200, 760)
+        val sm = DesktopWindowStateMachine(floating)
+
+        assertNull(sm.restoreForDragFromMaximized(500, 20, floating))
+
+        sm.toggleMaximize(floating, workArea)
+        val restored = sm.restoreForDragFromMaximized(960, 25, workArea)
+        assertTrue(restored != null)
+        assertEquals(DesktopWindowMode.FLOATING, sm.mode)
+        assertEquals(1200, restored!!.width)
+        assertEquals(760, restored.height)
+    }
+
+    @Test
+    fun stateMachine_maximizeSavesFloatingBoundsAndIsIdempotent() {
+        val workArea = Rectangle(0, 0, 1920, 1032)
+        val initial = Rectangle(160, 90, 1280, 760)
+        val sm = DesktopWindowStateMachine(initial)
+
+        val (firstMode, firstBounds) = sm.maximize(initial, workArea)
+        assertEquals(DesktopWindowMode.MAXIMIZED, firstMode)
+        assertEquals(workArea, firstBounds)
+        assertEquals(initial, sm.savedFloatingBounds)
+
+        // Calling maximize again while already maximized must NOT overwrite savedFloatingBounds
+        val (secondMode, secondBounds) = sm.maximize(workArea, workArea)
+        assertEquals(DesktopWindowMode.MAXIMIZED, secondMode)
+        assertEquals(workArea, secondBounds)
+        assertEquals(initial, sm.savedFloatingBounds)
+
+        // Toggle restore returns cleanly to the original floating bounds
+        val (restoredMode, restoredBounds) = sm.toggleMaximize(workArea, workArea)
+        assertEquals(DesktopWindowMode.FLOATING, restoredMode)
+        assertEquals(initial, restoredBounds)
+    }
+
+    @Test
+    fun stateMachine_restoreToFloatingUpdatesOrFallsBackSafely() {
+        val workArea = Rectangle(0, 0, 1920, 1032)
+        val initial = Rectangle(120, 90, 1360, 840)
+        val sm = DesktopWindowStateMachine(initial)
+
+        // Maximized -> OS restore with valid floating bounds records clamped geometry
+        sm.maximize(initial, workArea)
+        val osRestored = Rectangle(220, 110, 1280, 720)
+        val restored1 = sm.restoreToFloating(osRestored, workArea)
+        assertEquals(DesktopWindowMode.FLOATING, sm.mode)
+        assertEquals(osRestored, restored1)
+        assertEquals(osRestored, sm.savedFloatingBounds)
+
+        // Maximized -> restore while bounds still match/exceed work area preserves saved bounds
+        sm.maximize(osRestored, workArea)
+        val restoredFromWorkArea = sm.restoreToFloating(workArea, workArea)
+        assertEquals(DesktopWindowMode.FLOATING, sm.mode)
+        assertEquals(osRestored, restoredFromWorkArea)
+        assertEquals(osRestored, sm.savedFloatingBounds)
+
+        sm.maximize(osRestored, workArea)
+        val restoredFromOversized = sm.restoreToFloating(Rectangle(-8, -8, 1936, 1048), workArea)
+        assertEquals(DesktopWindowMode.FLOATING, sm.mode)
+        assertEquals(osRestored, restoredFromOversized)
+        assertEquals(osRestored, sm.savedFloatingBounds)
+    }
+}

@@ -58,6 +58,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.datetime)
+                implementation(libs.jna)
                 implementation(libs.slf4j.api)
                 implementation(libs.logback.classic)
             }

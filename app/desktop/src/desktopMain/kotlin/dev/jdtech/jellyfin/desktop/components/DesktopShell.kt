@@ -1,10 +1,10 @@
 package dev.jdtech.jellyfin.desktop.components
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +48,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,7 +60,6 @@ import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.account_menu_open
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.ic_arrow_left
-import dev.jdtech.jellyfin.desktop.resources.ic_arrow_right
 import dev.jdtech.jellyfin.desktop.resources.ic_cast
 import dev.jdtech.jellyfin.desktop.resources.ic_chevron_left
 import dev.jdtech.jellyfin.desktop.resources.ic_chevron_right
@@ -70,8 +67,8 @@ import dev.jdtech.jellyfin.desktop.resources.ic_download
 import dev.jdtech.jellyfin.desktop.resources.ic_heart
 import dev.jdtech.jellyfin.desktop.resources.ic_home
 import dev.jdtech.jellyfin.desktop.resources.ic_library
+import dev.jdtech.jellyfin.desktop.resources.ic_logo
 import dev.jdtech.jellyfin.desktop.resources.ic_minus
-import dev.jdtech.jellyfin.desktop.resources.ic_rotate
 import dev.jdtech.jellyfin.desktop.resources.ic_search
 import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
 import dev.jdtech.jellyfin.desktop.resources.ic_window_maximize
@@ -80,10 +77,8 @@ import dev.jdtech.jellyfin.desktop.resources.ic_x
 import dev.jdtech.jellyfin.desktop.resources.nav_back
 import dev.jdtech.jellyfin.desktop.resources.nav_downloads
 import dev.jdtech.jellyfin.desktop.resources.nav_favorites
-import dev.jdtech.jellyfin.desktop.resources.nav_forward
 import dev.jdtech.jellyfin.desktop.resources.nav_home
 import dev.jdtech.jellyfin.desktop.resources.nav_library
-import dev.jdtech.jellyfin.desktop.resources.nav_refresh
 import dev.jdtech.jellyfin.desktop.resources.nav_syncplay
 import dev.jdtech.jellyfin.desktop.resources.remote_devices
 import dev.jdtech.jellyfin.desktop.resources.search_history_hint
@@ -96,6 +91,9 @@ import dev.jdtech.jellyfin.desktop.resources.window_close
 import dev.jdtech.jellyfin.desktop.resources.window_maximize
 import dev.jdtech.jellyfin.desktop.resources.window_minimize
 import dev.jdtech.jellyfin.desktop.resources.window_restore
+import dev.jdtech.jellyfin.desktop.window.DesktopWindowDragArea
+import java.awt.Point
+import java.awt.Window
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -115,10 +113,72 @@ private enum class SidebarItem(
 
 private val WindowCloseHoverColor = Color(0xFFE81123)
 
+val DesktopSidebarCollapsedWidth = 72.dp
+val DesktopSidebarExpandedWidth = 220.dp
+
 /**
- * Reusable frameless desktop window title bar with draggable area, optional back button or custom
- * leading content, and the 3 standard window controls in top-right (Minimize, Maximize/Restore,
- * Close with subtle red hover highlight).
+ * Standard 3-button desktop window controls (`—`, `□`/`❐`, `×`) with optional light tinting for
+ * rendering over dark video surfaces.
+ *
+ * When [edgeFlushHitTargets] is enabled, each control stretches to the full height of the title bar
+ * and the Close (`×`) hit target extends flush to the top-end corner (`top = 0, end = 0`) while
+ * keeping its rounded pill visually inset — matching Antigravity/VS Code/Chromium edge UX.
+ */
+@Composable
+fun DesktopWindowControlButtons(
+    isMaximized: Boolean,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onCloseWindow: () -> Unit,
+    lightContent: Boolean = false,
+    edgeFlushHitTargets: Boolean = false,
+    externalCloseHovered: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = if (edgeFlushHitTargets) modifier.fillMaxHeight() else modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (edgeFlushHitTargets) 0.dp else 2.dp),
+    ) {
+        WindowControlButton(
+            iconRes = Res.drawable.ic_minus,
+            contentDescription = stringResource(Res.string.window_minimize),
+            iconSize = 16.dp,
+            lightContent = lightContent,
+            edgeFlushHitTarget = edgeFlushHitTargets,
+            onClick = onMinimize,
+        )
+        WindowControlButton(
+            iconRes =
+                if (isMaximized) Res.drawable.ic_window_restore
+                else Res.drawable.ic_window_maximize,
+            contentDescription =
+                stringResource(
+                    if (isMaximized) Res.string.window_restore else Res.string.window_maximize,
+                ),
+            iconSize = 15.dp,
+            lightContent = lightContent,
+            edgeFlushHitTarget = edgeFlushHitTargets,
+            onClick = onToggleMaximize,
+        )
+        WindowControlButton(
+            iconRes = Res.drawable.ic_x,
+            contentDescription = stringResource(Res.string.window_close),
+            iconSize = 17.dp,
+            isCloseButton = true,
+            lightContent = lightContent,
+            edgeFlushHitTarget = edgeFlushHitTargets,
+            externalHovered = externalCloseHovered,
+            onClick = onCloseWindow,
+        )
+    }
+}
+
+/**
+ * Reusable frameless desktop window title bar with draggable background area, double-click to
+ * maximize/restore, optional back button or custom leading content, and the 3 standard window
+ * controls in top-right (Minimize, Maximize/Restore, Close with subtle red hover highlight and
+ * corner-flush hit targeting).
  */
 @Composable
 fun DesktopWindowTitleBar(
@@ -130,11 +190,26 @@ fun DesktopWindowTitleBar(
     showBack: Boolean = false,
     onBack: () -> Unit = {},
     leadingContent: (@Composable () -> Unit)? = null,
+    isDraggable: Boolean = true,
+    lightContent: Boolean = false,
+    onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
+    onSnapMaximize: (() -> Unit)? = null,
+    window: Window? = windowScope?.window,
     modifier: Modifier = Modifier,
 ) {
-    val barContent: @Composable () -> Unit = {
+    Box(modifier = modifier.fillMaxWidth().height(52.dp)) {
+        // Sits behind interactive buttons so empty bar space, gaps, and title text drag cleanly
+        DesktopWindowDragArea(
+            window = window,
+            isDraggable = isDraggable,
+            onDoubleClick = onToggleMaximize,
+            onBeginDragFromMaximized = onBeginDragFromMaximized,
+            onSnapMaximize = onSnapMaximize,
+            modifier = Modifier.fillMaxSize(),
+        ) {}
+
         Row(
-            modifier = modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -149,56 +224,26 @@ fun DesktopWindowTitleBar(
                         Icon(
                             painter = painterResource(Res.drawable.ic_arrow_left),
                             contentDescription = stringResource(Res.string.nav_back),
+                            tint =
+                                if (lightContent) Color.White
+                                else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
 
-            Spacer(
-                modifier =
-                    Modifier.weight(1f).fillMaxHeight().pointerInput(onToggleMaximize) {
-                        detectTapGestures(onDoubleTap = { onToggleMaximize() })
-                    },
+            Spacer(modifier = Modifier.weight(1f).fillMaxHeight())
+
+            DesktopWindowControlButtons(
+                isMaximized = isMaximized,
+                onMinimize = onMinimize,
+                onToggleMaximize = onToggleMaximize,
+                onCloseWindow = onCloseWindow,
+                lightContent = lightContent,
+                edgeFlushHitTargets = true,
             )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                WindowControlButton(
-                    iconRes = Res.drawable.ic_minus,
-                    contentDescription = stringResource(Res.string.window_minimize),
-                    iconSize = 16.dp,
-                    onClick = onMinimize,
-                )
-                WindowControlButton(
-                    iconRes =
-                        if (isMaximized) Res.drawable.ic_window_restore
-                        else Res.drawable.ic_window_maximize,
-                    contentDescription =
-                        stringResource(
-                            if (isMaximized) Res.string.window_restore
-                            else Res.string.window_maximize,
-                        ),
-                    iconSize = 15.dp,
-                    onClick = onToggleMaximize,
-                )
-                WindowControlButton(
-                    iconRes = Res.drawable.ic_x,
-                    contentDescription = stringResource(Res.string.window_close),
-                    iconSize = 17.dp,
-                    isCloseButton = true,
-                    onClick = onCloseWindow,
-                )
-            }
         }
-    }
-
-    if (windowScope != null) {
-        windowScope.WindowDraggableArea(modifier = Modifier.fillMaxWidth()) { barContent() }
-    } else {
-        barContent()
     }
 }
 
@@ -208,42 +253,81 @@ private fun WindowControlButton(
     contentDescription: String,
     iconSize: androidx.compose.ui.unit.Dp,
     isCloseButton: Boolean = false,
+    lightContent: Boolean = false,
+    edgeFlushHitTarget: Boolean = false,
+    externalHovered: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isButtonHovered by interactionSource.collectIsHoveredAsState()
+    val isHovered = isButtonHovered || externalHovered
 
     val containerColor =
         when {
             isCloseButton && isHovered -> WindowCloseHoverColor.copy(alpha = 0.9f)
+            isHovered && lightContent -> Color.White.copy(alpha = 0.14f)
             isHovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
             else -> Color.Transparent
         }
     val contentTint =
         when {
             isCloseButton && isHovered -> Color.White
+            lightContent -> Color.White
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
 
-    Box(
-        modifier =
-            Modifier.size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(containerColor)
-                .hoverable(interactionSource)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            tint = contentTint,
-            modifier = Modifier.size(iconSize),
-        )
+    if (edgeFlushHitTarget) {
+        val outerWidth = if (isCloseButton) 48.dp else 38.dp
+        val hitAlignment = if (isCloseButton) Alignment.CenterStart else Alignment.Center
+        Box(
+            modifier =
+                Modifier.width(outerWidth)
+                    .fillMaxHeight()
+                    .hoverable(interactionSource)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    ),
+            contentAlignment = hitAlignment,
+        ) {
+            Box(
+                modifier =
+                    Modifier.then(if (isCloseButton) Modifier.padding(start = 2.dp) else Modifier)
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(containerColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = contentDescription,
+                    tint = contentTint,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
+    } else {
+        Box(
+            modifier =
+                Modifier.size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(containerColor)
+                    .hoverable(interactionSource)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = contentTint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
     }
 }
 
@@ -287,10 +371,23 @@ fun DesktopShell(
     isSyncPlayActive: Boolean = false,
     syncPlayLabel: String? = null,
     onOpenSyncPlay: () -> Unit = {},
+    isDraggable: Boolean = true,
+    onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
+    onSnapMaximize: (() -> Unit)? = null,
     sidePanel: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val railWidth by animateDpAsState(targetValue = if (isSidebarExpanded) 220.dp else 72.dp)
+    val railWidth by
+        animateDpAsState(
+            targetValue =
+                if (isSidebarExpanded) DesktopSidebarExpandedWidth
+                else DesktopSidebarCollapsedWidth,
+        )
+    val isRootTab =
+        currentRoute is DesktopRoute.Home ||
+            currentRoute is DesktopRoute.Libraries ||
+            currentRoute is DesktopRoute.Favorites ||
+            currentRoute is DesktopRoute.Downloads
 
     Box(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
@@ -302,34 +399,38 @@ fun DesktopShell(
                 onMinimize = onMinimize,
                 onToggleMaximize = onToggleMaximize,
                 onCloseWindow = onCloseWindow,
+                isDraggable = isDraggable,
+                onBeginDragFromMaximized = onBeginDragFromMaximized,
+                onSnapMaximize = onSnapMaximize,
                 leadingContent = {
-                    IconButton(
-                        onClick = onBack,
-                        enabled = canGoBack,
-                        modifier = Modifier.size(34.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(start = 6.dp),
                     ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_arrow_left),
-                            contentDescription = stringResource(Res.string.nav_back),
-                            modifier = Modifier.size(18.dp),
+                        if (canGoBack && !isRootTab) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_arrow_left),
+                                    contentDescription = stringResource(Res.string.nav_back),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Image(
+                            painter = painterResource(Res.drawable.ic_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
                         )
-                    }
-                    IconButton(
-                        onClick = onForward,
-                        enabled = canGoForward,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_arrow_right),
-                            contentDescription = stringResource(Res.string.nav_forward),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_rotate),
-                            contentDescription = stringResource(Res.string.nav_refresh),
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = stringResource(Res.string.app_name),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
                         )
                     }
                 },
@@ -567,14 +668,19 @@ fun DesktopShell(
                     }
                 }
 
-                // Rounded inset main content card reaching the bottom edge (no bottom player bar)
+                // Rounded top-start inset content card flush with right and bottom window edges
                 Surface(
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    shape =
+                        if (sidePanel != null) {
+                            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                        } else {
+                            RoundedCornerShape(topStart = 20.dp)
+                        },
                     color = MaterialTheme.colorScheme.surface,
                     modifier =
                         Modifier.weight(1f)
                             .fillMaxHeight()
-                            .padding(end = if (sidePanel != null) 8.dp else 12.dp),
+                            .padding(end = if (sidePanel != null) 8.dp else 0.dp),
                 ) {
                     content()
                 }
@@ -877,6 +983,47 @@ private fun DesktopShellActiveSyncPlayAndCastPreview() {
                 Text(
                     stringResource(Res.string.app_name),
                     style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopWindowControlButtonsPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Column(
+            modifier = Modifier.background(Color(0xFF1A1C20)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DesktopWindowControlButtons(
+                isMaximized = false,
+                onMinimize = {},
+                onToggleMaximize = {},
+                onCloseWindow = {},
+                lightContent = false,
+            )
+            DesktopWindowControlButtons(
+                isMaximized = true,
+                onMinimize = {},
+                onToggleMaximize = {},
+                onCloseWindow = {},
+                lightContent = true,
+                externalCloseHovered = true,
+            )
+            Box(
+                modifier = Modifier.width(200.dp).height(52.dp).background(Color(0xFF121418)),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                DesktopWindowControlButtons(
+                    isMaximized = true,
+                    onMinimize = {},
+                    onToggleMaximize = {},
+                    onCloseWindow = {},
+                    lightContent = false,
+                    edgeFlushHitTargets = true,
+                    externalCloseHovered = true,
                 )
             }
         }

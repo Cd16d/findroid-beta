@@ -45,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -143,6 +142,7 @@ import dev.jdtech.jellyfin.setup.presentation.servers.ServersViewModel
 import dev.jdtech.jellyfin.setup.presentation.users.UsersAction
 import dev.jdtech.jellyfin.setup.presentation.users.UsersEvent
 import dev.jdtech.jellyfin.setup.presentation.users.UsersViewModel
+import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -170,8 +170,10 @@ private fun SetupFullBleedBackground(
                 ),
     ) {
         if (!splashscreenUrl.isNullOrBlank()) {
+            val optimizedSplashUrl =
+                splashscreenUrl.toOptimizedImageUri(widthDp = 1280.dp, heightDp = 720.dp)
             AsyncImage(
-                model = splashscreenUrl,
+                model = optimizedSplashUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -200,13 +202,6 @@ private fun SetupFullBleedBackground(
         )
 
         content()
-
-        // Subtle Findroid logo watermark bottom-right
-        Image(
-            painter = painterResource(Res.drawable.ic_logo),
-            contentDescription = null,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(28.dp).size(56.dp).alpha(0.75f),
-        )
     }
 }
 
