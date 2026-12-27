@@ -375,9 +375,11 @@ class DesktopWindowController(
     }
 
     private fun applyResizerAndCursor(isFloating: Boolean) {
-        // Keep window.isResizable true at all times on Windows to avoid WFramePeer SetWindowLong +
-        // SWP_FRAMECHANGED jumps; disable edge resize strips strictly through Compose's thickness.
-        (window as? ComposeWindow)?.undecoratedResizerThickness = if (isFloating) 5.dp else 0.dp
+        // When WindowsNativeWindowChrome is installed, Win32 WM_NCHITTEST handles native border
+        // resizing, so keep Compose's undecorated resize strip disabled.
+        val useNativeResize = WindowsNativeWindowChrome.isInstalled(window)
+        (window as? ComposeWindow)?.undecoratedResizerThickness =
+            if (isFloating && !useNativeResize) 5.dp else 0.dp
         if (!isFloating) {
             val defaultCursor = Cursor.getDefaultCursor()
             window.cursor = defaultCursor
@@ -386,6 +388,12 @@ class DesktopWindowController(
                     window.cursor = defaultCursor
                 }
             }
+        }
+    }
+
+    fun minimize() {
+        if (!WindowsNativeWindowChrome.sendSystemCommand(window, SC_MINIMIZE)) {
+            windowState.isMinimized = true
         }
     }
 
@@ -473,9 +481,14 @@ class DesktopWindowController(
                 currentBounds = window.bounds,
                 workArea = workArea,
             )
-        applyMaximizedPlacement(workArea)
-        updateMode(newMode)
-        scheduleMaximizedBoundsGuard(workArea, context = "maximize")
+        if (WindowsNativeWindowChrome.sendSystemCommand(window, SC_MAXIMIZE)) {
+            applyResizerAndCursor(isFloating = false)
+            updateMode(newMode)
+        } else {
+            applyMaximizedPlacement(workArea)
+            updateMode(newMode)
+            scheduleMaximizedBoundsGuard(workArea, context = "maximize")
+        }
         Logger.d(WINDOW_LOG_TAG, "Maximized window to work area ($workArea)")
     }
 
@@ -502,19 +515,37 @@ class DesktopWindowController(
 
     fun toggleMaximize() {
         val workArea = currentWorkArea()
+        val prevMode = stateMachine.mode
         val (newMode, targetBounds) =
             stateMachine.toggleMaximize(
                 currentBounds = window.bounds,
                 workArea = workArea,
             )
-        if (newMode == DesktopWindowMode.FLOATING) {
+        if (prevMode == DesktopWindowMode.FULLSCREEN) {
+            if (isWindowsOs && WindowsNativeWindowChrome.isInstalled(window)) {
+                WindowsNativeWindowChrome.setFullscreen(window, false, currentMonitorBounds())
+            }
             applyResizerAndCursor(isFloating = true)
             applyBounds(targetBounds, clearMaximized = true)
             updateMode(newMode)
+        } else if (newMode == DesktopWindowMode.FLOATING) {
+            if (WindowsNativeWindowChrome.sendSystemCommand(window, SC_RESTORE)) {
+                applyResizerAndCursor(isFloating = true)
+                updateMode(newMode)
+            } else {
+                applyResizerAndCursor(isFloating = true)
+                applyBounds(targetBounds, clearMaximized = true)
+                updateMode(newMode)
+            }
         } else {
-            applyMaximizedPlacement(workArea)
-            updateMode(newMode)
-            scheduleMaximizedBoundsGuard(workArea, context = "toggleMaximize")
+            if (WindowsNativeWindowChrome.sendSystemCommand(window, SC_MAXIMIZE)) {
+                applyResizerAndCursor(isFloating = false)
+                updateMode(newMode)
+            } else {
+                applyMaximizedPlacement(workArea)
+                updateMode(newMode)
+                scheduleMaximizedBoundsGuard(workArea, context = "toggleMaximize")
+            }
         }
         Logger.d(
             WINDOW_LOG_TAG,
@@ -532,7 +563,22 @@ class DesktopWindowController(
             )
         if (isWindowsOs) {
             applyResizerAndCursor(isFloating = false)
-            applyBounds(targetBounds, clearMaximized = true)
+            if (WindowsNativeWindowChrome.isInstalled(window)) {
+                isApplyingBoundsProgrammatically = true
+                try {
+                    (window as? Frame)?.let { frame ->
+                        val state = frame.extendedState
+                        if ((state and Frame.MAXIMIZED_BOTH) != 0) {
+                            frame.extendedState = state and Frame.MAXIMIZED_BOTH.inv()
+                        }
+                    }
+                    WindowsNativeWindowChrome.setFullscreen(window, true, targetBounds)
+                } finally {
+                    SwingUtilities.invokeLater { isApplyingBoundsProgrammatically = false }
+                }
+            } else {
+                applyBounds(targetBounds, clearMaximized = true)
+            }
         } else {
             applyResizerAndCursor(isFloating = false)
             windowState.placement = WindowPlacement.Fullscreen
@@ -545,7 +591,21 @@ class DesktopWindowController(
         if (stateMachine.mode != DesktopWindowMode.FULLSCREEN) return
         val workArea = currentWorkArea()
         val (newMode, targetBounds) = stateMachine.exitFullscreen(workArea)
-        if (newMode == DesktopWindowMode.FLOATING) {
+        if (isWindowsOs && WindowsNativeWindowChrome.isInstalled(window)) {
+            WindowsNativeWindowChrome.setFullscreen(window, false, currentMonitorBounds())
+            if (newMode == DesktopWindowMode.FLOATING) {
+                applyResizerAndCursor(isFloating = true)
+                applyBounds(targetBounds, clearMaximized = true)
+                updateMode(newMode)
+            } else {
+                applyResizerAndCursor(isFloating = false)
+                updateMode(newMode)
+                if (!WindowsNativeWindowChrome.sendSystemCommand(window, SC_MAXIMIZE)) {
+                    applyMaximizedPlacement(workArea)
+                    scheduleMaximizedBoundsGuard(workArea, context = "exitFullscreen")
+                }
+            }
+        } else if (newMode == DesktopWindowMode.FLOATING) {
             applyResizerAndCursor(isFloating = true)
             applyBounds(targetBounds, clearMaximized = true)
             updateMode(newMode)
@@ -750,10 +810,15 @@ fun DesktopWindowDragArea(
                         val dy = mouse.y - startMouse.y
 
                         if (!isDragging) {
-                            if (abs(dx) > 4 || abs(dy) > 4) {
+                            if (abs(dx) > 3 || abs(dy) > 3) {
                                 isDragging = true
                                 lastTapTimeMs = 0L
                                 lastTapScreenPos = null
+                                if (
+                                    isWindowsOs && WindowsNativeWindowChrome.beginNativeDrag(window)
+                                ) {
+                                    break
+                                }
                                 val restoredLoc =
                                     currentOnBeginDragFromMaximized?.invoke(mouse.x, mouse.y)
                                 if (restoredLoc != null) {

@@ -116,6 +116,7 @@ import dev.jdtech.jellyfin.desktop.screens.DesktopUsersScreen
 import dev.jdtech.jellyfin.desktop.syncplay.DesktopSyncPlayBridge
 import dev.jdtech.jellyfin.desktop.window.DesktopWindowController
 import dev.jdtech.jellyfin.desktop.window.DesktopWindowMode
+import dev.jdtech.jellyfin.desktop.window.WindowsNativeWindowChrome
 import dev.jdtech.jellyfin.desktop.window.applyDesktopWindowIcon
 import dev.jdtech.jellyfin.desktop.window.applyWindowsWindowAttributes
 import dev.jdtech.jellyfin.desktop.window.computeDefaultInitialWindowGeometry
@@ -1011,6 +1012,9 @@ private fun ApplicationScope.DesktopRoot() {
 
             DisposableEffect(window, windowController) {
                 window.minimumSize = Dimension(960, 600)
+                if (window.isDisplayable) {
+                    WindowsNativeWindowChrome.install(window) { windowController.isFullscreen }
+                }
                 windowController.syncMaximizedBounds()
                 val componentListener =
                     object : ComponentAdapter() {
@@ -1026,6 +1030,9 @@ private fun ApplicationScope.DesktopRoot() {
                 val windowOpenedListener =
                     object : WindowAdapter() {
                         override fun windowOpened(e: WindowEvent?) {
+                            WindowsNativeWindowChrome.install(window) {
+                                windowController.isFullscreen
+                            }
                             windowController.syncMaximizedBounds()
                             applyWindowsWindowAttributes(
                                 window = window,
@@ -1039,6 +1046,7 @@ private fun ApplicationScope.DesktopRoot() {
                 onDispose {
                     window.removeComponentListener(componentListener)
                     window.removeWindowListener(windowOpenedListener)
+                    WindowsNativeWindowChrome.uninstall(window)
                 }
             }
 
@@ -1063,9 +1071,12 @@ private fun ApplicationScope.DesktopRoot() {
                         }
                     }
                 val stateListener = WindowStateListener { e ->
+                    val wasMaximized = (e.oldState and java.awt.Frame.MAXIMIZED_BOTH) != 0
                     val isMaximizedNow = (e.newState and java.awt.Frame.MAXIMIZED_BOTH) != 0
                     if (isMaximizedNow) {
                         windowController.onExternalMaximized()
+                    } else if (wasMaximized) {
+                        windowController.onExternalRestored()
                     }
                     val wasIconified = (e.oldState and java.awt.Frame.ICONIFIED) != 0
                     val isIconified = (e.newState and java.awt.Frame.ICONIFIED) != 0
@@ -1264,7 +1275,7 @@ private fun ApplicationScope.DesktopRoot() {
                         DesktopWindowTitleBar(
                             windowScope = this@Window,
                             isMaximized = windowController.isMaximizedOrFullscreen,
-                            onMinimize = { windowState.isMinimized = true },
+                            onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
                             onCloseWindow = ::exitApplication,
                             isDraggable = !windowController.isFullscreen,
@@ -1297,7 +1308,7 @@ private fun ApplicationScope.DesktopRoot() {
                         DesktopWindowTitleBar(
                             windowScope = this@Window,
                             isMaximized = windowController.isMaximizedOrFullscreen,
-                            onMinimize = { windowState.isMinimized = true },
+                            onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
                             onCloseWindow = ::exitApplication,
                             isDraggable = !windowController.isFullscreen,
@@ -1509,7 +1520,7 @@ private fun ApplicationScope.DesktopRoot() {
                         isFullscreen = windowController.isFullscreen,
                         windowScope = this@Window,
                         isWindowMaximized = windowController.isMaximized,
-                        onMinimizeWindow = { windowState.isMinimized = true },
+                        onMinimizeWindow = windowController::minimize,
                         onToggleMaximizeWindow = windowController::toggleMaximize,
                         onCloseWindow = ::exitApplication,
                         onBeginDragFromMaximized = windowController::restoreForDragFromMaximized,
@@ -1772,7 +1783,7 @@ private fun ApplicationScope.DesktopRoot() {
                         DesktopWindowTitleBar(
                             windowScope = this@Window,
                             isMaximized = windowController.isMaximizedOrFullscreen,
-                            onMinimize = { windowState.isMinimized = true },
+                            onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
                             onCloseWindow = ::exitApplication,
                             isDraggable = !windowController.isFullscreen,
@@ -1811,7 +1822,7 @@ private fun ApplicationScope.DesktopRoot() {
                             onSubmitSearch = { appState.submitSearch(it) },
                             onRemoveSearchHistory = { appState.removeHistoryEntry(it) },
                             onOpenRemoteDevices = { appState.isRemotePickerOpen = true },
-                            onMinimize = { windowState.isMinimized = true },
+                            onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
                             onCloseWindow = ::exitApplication,
                             isDraggable = !windowController.isFullscreen,
