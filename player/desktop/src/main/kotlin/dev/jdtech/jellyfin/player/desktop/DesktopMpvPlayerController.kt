@@ -845,7 +845,7 @@ class DesktopMpvPlayerController(
                     val byteCountInt = byteCount.toInt()
                     if (pixelMem == null || frameBuffers == null || cachedW != w || cachedH != h) {
                         pixelMem = Memory(byteCount)
-                        frameBuffers = arrayOf(ByteArray(byteCountInt), ByteArray(byteCountInt))
+                        frameBuffers = Array(3) { ByteArray(byteCountInt) }
                         writeBufferIndex = 0
                         cachedW = w
                         cachedH = h
@@ -896,7 +896,7 @@ class DesktopMpvPlayerController(
                         }
 
                     if (rendered) {
-                        writeBufferIndex = writeBufferIndex xor 1
+                        writeBufferIndex = (writeBufferIndex + 1) % 3
                         _videoFrame.value =
                             VideoFrameBuffer(
                                 width = w,
@@ -1466,19 +1466,19 @@ class DesktopMpvPlayerController(
                     listOf(
                         "keepaspect" to "yes",
                         "panscan" to "0.0",
-                        "video-aspect-override" to "-1",
+                        "video-aspect-override" to "no",
                     )
                 AspectRatioMode.CROP ->
                     listOf(
                         "keepaspect" to "yes",
                         "panscan" to "1.0",
-                        "video-aspect-override" to "-1",
+                        "video-aspect-override" to "no",
                     )
                 AspectRatioMode.STRETCH ->
                     listOf(
                         "keepaspect" to "no",
                         "panscan" to "0.0",
-                        "video-aspect-override" to "-1",
+                        "video-aspect-override" to "no",
                     )
             }
     }

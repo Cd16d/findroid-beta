@@ -355,6 +355,12 @@ fun DesktopAccountUnlockContent(
         }
     }
 
+    LaunchedEffect(showKeypad, state.isBiometricInProgress) {
+        if (!state.isForgotDialogOpen && !state.isBiometricInProgress) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
     val isLockedOut = state.lockoutRemainingSeconds > 0
     val statusText =
         when {
@@ -570,6 +576,8 @@ private fun DesktopPinSetupContent(
     val shakeOffset = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+
+    LaunchedEffect(showKeypad) { runCatching { focusRequester.requestFocus() } }
 
     LaunchedEffect(mismatchTrigger) {
         if (mismatchTrigger > 0) {

@@ -141,15 +141,18 @@ class DesktopMpvPlayerControllerTest {
         val fit = DesktopMpvPlayerController.aspectRatioProperties(AspectRatioMode.FIT).toMap()
         assertEquals("yes", fit["keepaspect"])
         assertEquals("0.0", fit["panscan"])
+        assertEquals("no", fit["video-aspect-override"])
 
         val crop = DesktopMpvPlayerController.aspectRatioProperties(AspectRatioMode.CROP).toMap()
         assertEquals("yes", crop["keepaspect"])
         assertEquals("1.0", crop["panscan"])
+        assertEquals("no", crop["video-aspect-override"])
 
         val stretch =
             DesktopMpvPlayerController.aspectRatioProperties(AspectRatioMode.STRETCH).toMap()
         assertEquals("no", stretch["keepaspect"])
         assertEquals("0.0", stretch["panscan"])
+        assertEquals("no", stretch["video-aspect-override"])
     }
 
     @Test

@@ -918,9 +918,14 @@ private fun DesktopHeroCardContent(
         val collapsedInfoW = buttonHeightPx
         val favW = buttonHeightPx
         val expandedInfoW =
-            (14.dp.toPx() + 18.dp.toPx() + 6.dp.toPx() + moreInfoTextWidthPx + 14.dp.toPx())
+            (14.dp.toPx() +
+                    18.dp.toPx() +
+                    6.dp.toPx() +
+                    moreInfoTextWidthPx +
+                    14.dp.toPx() +
+                    8.dp.toPx())
                 .roundToInt()
-                .coerceIn(buttonHeightPx, 176.dp.roundToPx())
+                .coerceIn(buttonHeightPx, 196.dp.roundToPx())
         val infoW =
             lerp(collapsedInfoW.toFloat(), expandedInfoW.toFloat(), morphT)
                 .roundToInt()

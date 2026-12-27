@@ -96,7 +96,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -884,6 +884,8 @@ fun DesktopInWindowPlayerScreen(
     val effectiveFullscreen = isFullscreen || state.isFullscreen
     val isShrunkOrAnimating = isSidePanelOpen || panelProgress > 0.001f
 
+    LaunchedEffect(activePopup, isSidePanelOpen) { runCatching { focusRequester.requestFocus() } }
+
     BoxWithConstraints(
         modifier =
             Modifier.fillMaxSize()
@@ -917,8 +919,8 @@ fun DesktopInWindowPlayerScreen(
                         lastInteraction++
                     }
                 }
-                .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     lastInteraction++
                     when (event.key) {
                         Key.Spacebar,
@@ -2729,7 +2731,7 @@ private fun DesktopPlayerPopupCard(
         color = PlayerSheetBackground.copy(alpha = 0.96f),
         border = PopupBorderStroke,
         shadowElevation = 16.dp,
-        modifier = modifier.width(356.dp).heightIn(max = 460.dp),
+        modifier = modifier.width(356.dp).heightIn(max = 536.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
