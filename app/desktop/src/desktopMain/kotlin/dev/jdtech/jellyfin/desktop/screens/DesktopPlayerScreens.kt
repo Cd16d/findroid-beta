@@ -662,10 +662,14 @@ fun DesktopInWindowPlayerScreen(
     var autoAdvanceTriggered by
         remember(request.itemId, request.streamUrl) { mutableStateOf(false) }
     var shortcutFeedbackText by remember { mutableStateOf<String?>(null) }
+    var lastNonBlankFeedback by remember { mutableStateOf("") }
     var shortcutFeedbackSeq by remember { mutableLongStateOf(0L) }
     val feedbackScope = androidx.compose.runtime.rememberCoroutineScope()
 
     fun showShortcutFeedback(message: String) {
+        if (message.isNotBlank()) {
+            lastNonBlankFeedback = message
+        }
         shortcutFeedbackText = message
         shortcutFeedbackSeq++
     }
@@ -2256,7 +2260,7 @@ fun DesktopInWindowPlayerScreen(
                 contentColor = Color.White,
             ) {
                 Text(
-                    text = shortcutFeedbackText.orEmpty(),
+                    text = lastNonBlankFeedback,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

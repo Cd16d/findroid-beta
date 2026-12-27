@@ -3,6 +3,7 @@ package dev.jdtech.jellyfin.player.desktop
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.PointerByReference
 import dev.jdtech.jellyfin.platform.LogSanitizer
 import dev.jdtech.jellyfin.platform.Logger
@@ -502,6 +503,7 @@ class DesktopMpvPlayerController(
                                     null,
                                 )
                             }
+                        setFlagProperty(lib, handle, "pause", false)
                         val loadRc = lib.mpv_command_async(handle, 0L, args)
                         if (loadRc < 0) {
                             Logger.w(
@@ -551,10 +553,12 @@ class DesktopMpvPlayerController(
     }
 
     override fun play() {
+        _state.update { it.copy(isPlaying = true) }
         withMpv { lib, handle -> setFlagProperty(lib, handle, "pause", false) }
     }
 
     override fun pause() {
+        _state.update { it.copy(isPlaying = false) }
         withMpv { lib, handle -> setFlagProperty(lib, handle, "pause", true) }
     }
 
@@ -957,8 +961,21 @@ class DesktopMpvPlayerController(
                                 if (event.event_id == MpvNativeLibrary.MPV_EVENT_FILE_LOADED) {
                                     Logger.i(TAG, "libmpv file loaded successfully")
                                 }
+                                val pausedRef = IntByReference()
+                                val rc =
+                                    lib.mpv_get_property(
+                                        handle,
+                                        "pause",
+                                        MpvNativeLibrary.MPV_FORMAT_FLAG,
+                                        pausedRef,
+                                    )
+                                val isNowPlaying = if (rc >= 0) pausedRef.value == 0 else true
                                 _state.update {
-                                    it.copy(status = PlaybackStatus.READY, isBuffering = false)
+                                    it.copy(
+                                        status = PlaybackStatus.READY,
+                                        isBuffering = false,
+                                        isPlaying = isNowPlaying,
+                                    )
                                 }
                                 frameSignal.trySend(Unit)
                             }

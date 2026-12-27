@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.desktop.player
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMediaStream
 import dev.jdtech.jellyfin.models.FindroidMediaStreamType
@@ -410,6 +411,38 @@ suspend fun resolvePlayableItem(
     }
 
 /**
+ * Formats player top-bar `(title, subtitle)` matching tablet UX: TV episodes show the series name
+ * as title and `S01E01 · Episode Name` as subtitle; movies show their title with no subtitle.
+ */
+fun formatPlayerTitleAndSubtitle(item: FindroidItem): Pair<String, String?> =
+    when (item) {
+        is FindroidEpisode -> {
+            val title = item.seriesName.ifBlank { item.name }
+            val epCode =
+                when {
+                    item.parentIndexNumber > 0 && item.indexNumber > 0 ->
+                        String.format(
+                            Locale.ROOT,
+                            "S%02dE%02d",
+                            item.parentIndexNumber,
+                            item.indexNumber,
+                        )
+                    item.indexNumber > 0 -> String.format(Locale.ROOT, "E%02d", item.indexNumber)
+                    else -> ""
+                }
+            val epName = item.name.takeIf { it.isNotBlank() && it != title }
+            val subtitle =
+                when {
+                    epCode.isNotEmpty() && epName != null -> "$epCode · $epName"
+                    epCode.isNotEmpty() -> epCode
+                    else -> epName
+                }
+            title to subtitle
+        }
+        else -> item.name to null
+    }
+
+/**
  * Resolves a [MediaPlaybackRequest] for [item] honoring preferred audio/subtitle languages and
  * either Direct Play (`ORIGINAL` / `AUTO`) or HLS transcoding (`1080p` / `720p` / `480p` / `360p`).
  */
@@ -550,12 +583,14 @@ suspend fun resolvePlaybackRequest(
         "Resolved playback request item=${item.id}, quality=${quality.key}, method=$playMethod, local=$isLocalFile, audioIdx=$preferredAudioIdx, subIdx=$preferredSubIdx, url=${LogSanitizer.sanitizeUrl(streamUrl)}",
     )
 
+    val (playerTitle, playerSubtitle) = formatPlayerTitleAndSubtitle(item)
     return MediaPlaybackRequest(
         itemId = item.id,
         mediaSourceId = resolvedSource.id,
         playSessionId = resolvedSource.playSessionId,
         streamUrl = streamUrl,
-        title = item.name,
+        title = playerTitle,
+        subtitle = playerSubtitle,
         backdropUrl = backdropUrl,
         startPositionMs = startPositionMs.coerceAtLeast(0L),
         playMethod = playMethod,

@@ -361,6 +361,68 @@ class DesktopPlaybackHelperTest {
         assertEquals(325_000L, req.chapters[1].startPositionMs)
     }
 
+    @Test
+    fun `formatPlayerTitleAndSubtitle formats episodes with series name and SxxExx code`() {
+        val episode =
+            FindroidEpisode(
+                id = Uuid.random(),
+                name = "Chafa",
+                originalTitle = null,
+                overview = "",
+                indexNumber = 1,
+                indexNumberEnd = null,
+                parentIndexNumber = 1,
+                sources = emptyList(),
+                played = false,
+                favorite = false,
+                canPlay = true,
+                canDownload = true,
+                runtimeTicks = 0L,
+                playbackPositionTicks = 0L,
+                premiereDate = null,
+                seriesId = Uuid.random(),
+                seriesName = "Echo",
+                seasonId = Uuid.random(),
+                seasonName = "Season 1",
+                communityRating = null,
+                people = emptyList(),
+                missing = false,
+                images = FindroidImages(),
+                chapters = emptyList(),
+                trickplayInfo = null,
+            )
+        assertEquals("Echo" to "S01E01 · Chafa", formatPlayerTitleAndSubtitle(episode))
+
+        val movie =
+            FindroidMovie(
+                id = Uuid.random(),
+                name = "El Dorado",
+                originalTitle = null,
+                overview = "",
+                sources = emptyList(),
+                played = false,
+                favorite = false,
+                canPlay = true,
+                canDownload = true,
+                runtimeTicks = 0L,
+                playbackPositionTicks = 0L,
+                premiereDate = null,
+                people = emptyList(),
+                genres = emptyList(),
+                communityRating = null,
+                officialRating = null,
+                status = "",
+                productionYear = 2000,
+                endDate = null,
+                trailer = null,
+                images = FindroidImages(),
+                chapters = emptyList(),
+                trickplayInfo = null,
+                providerIds = emptyMap(),
+            )
+        assertEquals("El Dorado" to null, formatPlayerTitleAndSubtitle(movie))
+    }
+
     private fun stream(
         index: Int,
         type: FindroidMediaStreamType,
