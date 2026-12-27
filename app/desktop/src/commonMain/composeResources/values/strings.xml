@@ -739,4 +739,94 @@
     <string name="downloads_cancel_confirm_desc">Stop downloading “%1$s” and remove the partial file?</string>
     <string name="downloads_speed_eta">%1$s/s • %2$s left</string>
     <string name="downloads_speed_only">%1$s/s</string>
+
+    <!-- Tablet-parity Home Hero Carousel -->
+    <string name="more_info_action">More info</string>
+    <string name="add_to_favorites">Add to favorites</string>
+    <string name="remove_from_favorites">Remove from favorites</string>
+    <string name="rating_imdb_format">%1$s/10</string>
+    <string name="rating_rt_format">%1$d%%</string>
+    <string name="rating_imdb_content_description">IMDb rating %1$s out of 10</string>
+    <string name="rating_rt_content_description">Rotten Tomatoes rating %1$d percent</string>
+
+    <!-- Tablet-parity Player Settings, Sliders & X-Ray Info -->
+    <string name="player_speed_normal">Normal</string>
+    <string name="player_quality_rerun_speed_test">Re-run speed test</string>
+    <string name="player_show_more">Show more</string>
+    <string name="player_show_less">Show less</string>
+    <string name="player_cast">Cast</string>
+    <string name="player_crew">Crew</string>
+    <string name="player_no_cast_info">No cast information available</string>
+    <string name="player_no_crew_info">No crew information available</string>
+    <string name="player_appeared_in">Appeared in</string>
+    <string name="player_no_other_items">No other titles found on this server</string>
+    <string name="player_director">Director</string>
+    <string name="player_writer">Writer</string>
+    <string name="player_producer">Producer</string>
+    <string name="player_provider_imdb">IMDb</string>
+    <string name="player_provider_tmdb">TMDb</string>
+    <string name="player_provider_tvdb">TheTVDB</string>
+    <string name="player_provider_rt">Rotten Tomatoes</string>
+    <string name="player_subtitle_sync_active">Sync: %1$s</string>
+    <string name="player_back">Back</string>
+    <string name="player_refresh">Refresh</string>
+
+    <!-- Keyboard-first PIN & Windows Hello biometric unlock -->
+    <string name="pin_keyboard_hint">Type your 4-digit PIN using your keyboard</string>
+    <string name="pin_show_keypad">Show keypad</string>
+    <string name="pin_hide_keypad">Hide keypad</string>
+    <string name="pin_unlock_biometric">Unlock with Windows Hello</string>
+    <string name="pin_biometric_prompt">Verify your identity to unlock %1$s</string>
+    <string name="pin_biometric_failed">Windows Hello verification failed or was canceled</string>
+    <string name="account_biometric_unlock">Windows Hello unlock</string>
+    <string name="account_biometric_unlock_sub">Use fingerprint, face recognition, or Windows PIN to unlock this profile</string>
+    <string name="account_biometric_enable_prompt">Confirm your identity to enable Windows Hello</string>
+
+    <!-- Tablet-parity Playback Info side panel -->
+    <string name="playback_info_playback_section">Playback</string>
+    <string name="playback_info_player">Player</string>
+    <string name="playback_info_stream_type">Stream type</string>
+    <string name="playback_info_player_dimensions">Player dimensions</string>
+    <string name="playback_info_syncplay_section">SyncPlay</string>
+    <string name="playback_info_syncplay_synced_with">Synced with</string>
+    <string name="playback_info_syncplay_time_offset">Time offset</string>
+    <string name="playback_info_syncplay_time_diff">Time diff</string>
+    <string name="playback_info_syncplay_sync_method">Sync method</string>
+    <string name="playback_info_syncplay_server">Server</string>
+    <string name="playback_info_transcode_section">Transcode</string>
+    <string name="playback_info_transcode_video_codec">Video codec</string>
+    <string name="playback_info_transcode_audio_codec">Audio codec</string>
+    <string name="playback_info_transcode_resolution">Resolution</string>
+    <string name="playback_info_transcode_bitrate">Bitrate</string>
+    <string name="playback_info_transcode_reasons">Transcode reasons</string>
+    <string name="playback_info_original_section">Original media</string>
+    <string name="playback_info_container">Container</string>
+    <string name="playback_info_size">Size</string>
+    <string name="playback_info_bitrate">Bitrate</string>
+    <string name="playback_info_video_section">Video</string>
+    <string name="playback_info_audio_section">Audio</string>
+    <string name="playback_info_codec">Codec</string>
+    <string name="playback_info_profile">Profile</string>
+    <string name="playback_info_framerate">Frame rate</string>
+    <string name="playback_info_bit_depth">Bit depth</string>
+    <string name="playback_info_dynamic_range">Dynamic range</string>
+    <string name="playback_info_channels">Channels</string>
+    <string name="playback_info_sample_rate">Sample rate</string>
+    <string name="playback_info_nerd_stats_section">Nerd stats</string>
+    <string name="playback_info_playback_status">Playback status</string>
+    <string name="playback_info_audio_output">Audio output</string>
+    <string name="playback_info_video_output">Video output</string>
+    <string name="playback_info_dropped_frames">Dropped frames</string>
+    <string name="playback_info_buffer_health_graph">Buffer health</string>
+    <string name="playback_info_status_playing">Playing</string>
+    <string name="playback_info_status_paused">Paused</string>
+    <string name="playback_info_status_buffering">Buffering</string>
+    <string name="playback_info_status_ended">Ended</string>
+    <string name="playback_info_status_idle">Idle</string>
+    <string name="playback_info_bit_depth_value">%1$d Bit</string>
+    <string name="playback_info_sample_rate_value">%1$d Hz</string>
+    <string name="playback_info_channels_value">%1$d Ch</string>
+    <string name="playback_info_direct_play">Direct Play</string>
+    <string name="playback_info_transcode">Transcode</string>
+    <string name="playback_info_direct_stream">Direct Stream</string>
 </resources>

@@ -55,6 +55,7 @@ import dev.jdtech.jellyfin.desktop.components.DesktopLoadingState
 import dev.jdtech.jellyfin.desktop.components.DesktopMessageState
 import dev.jdtech.jellyfin.desktop.components.computeDirectorySizeBytes
 import dev.jdtech.jellyfin.desktop.components.formatBytesHuman
+import dev.jdtech.jellyfin.desktop.components.posterImage
 import dev.jdtech.jellyfin.desktop.components.posterUrl
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.cancel
@@ -108,6 +109,8 @@ import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.utils.Downloader
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
+import dev.jdtech.jellyfin.utils.toBlurHashPainter
+import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import java.awt.Desktop
 import java.io.File
 import kotlin.uuid.Uuid
@@ -131,6 +134,7 @@ data class DownloadedShowGroup(
     val seriesName: String,
     val posterUrl: String?,
     val seasons: List<DownloadedSeasonGroup>,
+    val posterBlurHash: String? = null,
 ) {
     val episodeCount: Int
         get() = seasons.sumOf { it.episodes.size }
@@ -173,11 +177,13 @@ fun groupDownloadedItems(items: List<FindroidItem>): GroupedDesktopDownloads {
                             )
                         }
                         .sortedBy { it.seasonNumber }
+                val showPosterImage = sample.images.showPrimary ?: sample.images.primary
                 DownloadedShowGroup(
                     seriesId = seriesId,
                     seriesName = sample.seriesName.ifBlank { sample.name },
-                    posterUrl = sample.images.showPrimary?.uri ?: sample.images.primary?.uri,
+                    posterUrl = showPosterImage?.uri,
                     seasons = seasons,
+                    posterBlurHash = showPosterImage?.blurHash,
                 )
             }
             .sortedBy { it.seriesName.lowercase() }
@@ -793,11 +799,18 @@ private fun DesktopDownloadedItemRow(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 modifier = Modifier.width(48.dp).aspectRatio(2f / 3f),
             ) {
-                val url = item.posterUrl()
-                if (url != null) {
+                val posterImg = item.posterImage()
+                val url = posterImg?.uri.toOptimizedImageUri(widthDp = 48.dp, heightDp = 72.dp)
+                val blurPlaceholder =
+                    remember(posterImg?.blurHash) {
+                        posterImg?.blurHash.toBlurHashPainter(width = 24, height = 36)
+                    }
+                if (url != null || blurPlaceholder != null) {
                     AsyncImage(
                         model = url,
                         contentDescription = item.name,
+                        placeholder = blurPlaceholder,
+                        error = blurPlaceholder,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -873,10 +886,18 @@ private fun DesktopDownloadedShowCard(
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.width(48.dp).aspectRatio(2f / 3f),
                     ) {
-                        if (show.posterUrl != null) {
+                        val showUrl =
+                            show.posterUrl.toOptimizedImageUri(widthDp = 48.dp, heightDp = 72.dp)
+                        val showBlur =
+                            remember(show.posterBlurHash) {
+                                show.posterBlurHash.toBlurHashPainter(width = 24, height = 36)
+                            }
+                        if (showUrl != null || showBlur != null) {
                             AsyncImage(
-                                model = show.posterUrl,
+                                model = showUrl,
                                 contentDescription = show.seriesName,
+                                placeholder = showBlur,
+                                error = showBlur,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )

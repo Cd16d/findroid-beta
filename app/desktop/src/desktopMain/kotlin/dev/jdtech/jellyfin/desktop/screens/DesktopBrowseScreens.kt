@@ -1,7 +1,6 @@
 package dev.jdtech.jellyfin.desktop.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
@@ -38,24 +38,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import dev.jdtech.jellyfin.core.Constants
+import dev.jdtech.jellyfin.core.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
-import dev.jdtech.jellyfin.desktop.components.DesktopHeroBanner
+import dev.jdtech.jellyfin.desktop.components.DesktopHomeCarousel
 import dev.jdtech.jellyfin.desktop.components.DesktopLoadingState
 import dev.jdtech.jellyfin.desktop.components.DesktopMediaCard
 import dev.jdtech.jellyfin.desktop.components.DesktopMediaRow
@@ -66,19 +67,12 @@ import dev.jdtech.jellyfin.desktop.resources.collection_episodes
 import dev.jdtech.jellyfin.desktop.resources.collection_movies
 import dev.jdtech.jellyfin.desktop.resources.collection_shows
 import dev.jdtech.jellyfin.desktop.resources.favorites_empty
-import dev.jdtech.jellyfin.desktop.resources.filter_all
-import dev.jdtech.jellyfin.desktop.resources.filter_continue
-import dev.jdtech.jellyfin.desktop.resources.filter_movies
-import dev.jdtech.jellyfin.desktop.resources.filter_next_up
-import dev.jdtech.jellyfin.desktop.resources.filter_shows
 import dev.jdtech.jellyfin.desktop.resources.home_continue_watching
 import dev.jdtech.jellyfin.desktop.resources.home_empty
 import dev.jdtech.jellyfin.desktop.resources.home_latest_in
 import dev.jdtech.jellyfin.desktop.resources.home_next_up
 import dev.jdtech.jellyfin.desktop.resources.home_offline_banner
 import dev.jdtech.jellyfin.desktop.resources.home_offline_downloads
-import dev.jdtech.jellyfin.desktop.resources.home_switch_server
-import dev.jdtech.jellyfin.desktop.resources.ic_server
 import dev.jdtech.jellyfin.desktop.resources.ic_server_off
 import dev.jdtech.jellyfin.desktop.resources.library_empty
 import dev.jdtech.jellyfin.desktop.resources.library_filter_unwatched
@@ -147,26 +141,18 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.koin.compose.viewmodel.koinViewModel
 
-private enum class HomeFilterChip {
-    ALL,
-    CONTINUE,
-    NEXT_UP,
-    MOVIES,
-    SHOWS,
-}
-
 @Composable
 fun DesktopHomeScreen(
     refreshTrigger: Int,
     onItemClick: (FindroidItem) -> Unit,
     onPlayItem: (FindroidItem) -> Unit,
     onOpenLibrary: (Uuid, String, CollectionType) -> Unit,
-    onOpenServers: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenServers: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
     viewModel: HomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
-    var selectedChip by remember { mutableStateOf(HomeFilterChip.ALL) }
-    var heroIndex by remember { mutableIntStateOf(0) }
+    val lazyListState = rememberLazyListState()
 
     LaunchedEffect(refreshTrigger) {
         viewModel.loadData()
@@ -189,38 +175,67 @@ fun DesktopHomeScreen(
                 )
             }
         }
-    val safeHeroIndex = if (heroItems.isNotEmpty()) heroIndex.mod(heroItems.size) else 0
-    val activeHeroItem = heroItems.getOrNull(safeHeroIndex)
-    val glowColor =
-        remember(activeHeroItem?.images?.backdrop?.blurHash) {
-            activeHeroItem?.images?.backdrop?.blurHash.toHeroCardColors().glowColor
+    val fallbackGlowColor =
+        remember(heroItems) {
+            val firstItem = heroItems.firstOrNull()
+            val hash =
+                (firstItem?.images?.backdrop
+                        ?: firstItem?.images?.showBackdrop
+                        ?: firstItem?.images?.primary
+                        ?: firstItem?.images?.showPrimary)
+                    ?.blurHash
+            if (firstItem != null) hash.toHeroCardColors().glowColor else Color.Transparent
+        }
+    var liveGlowColorProvider by
+        remember(heroItems.isEmpty()) { mutableStateOf<(() -> Color)?>(null) }
+    val effectiveColorProvider: () -> Color =
+        remember(liveGlowColorProvider, fallbackGlowColor) {
+            liveGlowColorProvider ?: { fallbackGlowColor }
         }
 
-    val showResume = selectedChip == HomeFilterChip.ALL || selectedChip == HomeFilterChip.CONTINUE
-    val showNextUp = selectedChip == HomeFilterChip.ALL || selectedChip == HomeFilterChip.NEXT_UP
-    val showViews =
-        selectedChip == HomeFilterChip.ALL ||
-            selectedChip == HomeFilterChip.MOVIES ||
-            selectedChip == HomeFilterChip.SHOWS
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Subtle BlurHash ambient radial glow radiating from the featured hero backdrop
-        if (activeHeroItem != null && selectedChip == HomeFilterChip.ALL) {
-            Box(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .height(420.dp)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(glowColor.copy(alpha = 0.22f), Color.Transparent),
-                                center = Offset(480f, 140f),
-                                radius = 780f,
-                            ),
-                        ),
-            )
+    val density = LocalDensity.current
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val topAnchorPx = with(density) { 260.dp.toPx() }
+    val scrollFadeDistPx = with(density) { 420.dp.toPx() }
+    val scrollOffsetProvider: () -> Float =
+        remember(lazyListState, scrollFadeDistPx) {
+            {
+                val heroInfo =
+                    lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "hero" }
+                when {
+                    heroInfo != null -> {
+                        val contentTop = lazyListState.layoutInfo.beforeContentPadding
+                        (contentTop - heroInfo.offset).coerceAtLeast(0).toFloat()
+                    }
+                    lazyListState.firstVisibleItemIndex == 0 ->
+                        lazyListState.firstVisibleItemScrollOffset.toFloat()
+                    else -> scrollFadeDistPx
+                }
+            }
         }
 
+    val showAmbientGlow = heroItems.isNotEmpty()
+
+    Box(
+        modifier =
+            Modifier.fillMaxSize()
+                .then(
+                    if (showAmbientGlow) {
+                        Modifier.drawBehind {
+                            drawHomeAmbientGlow(
+                                ambientColor = effectiveColorProvider(),
+                                scrollOffsetPx = scrollOffsetProvider(),
+                                topAnchorPx = topAnchorPx,
+                                isDarkTheme = isDarkTheme,
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+    ) {
         LazyColumn(
+            state = lazyListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -234,95 +249,21 @@ fun DesktopHomeScreen(
                 }
             }
 
-            // Horizontal filter chips + quick server switcher pill
-            item("chips") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    state.server?.let { server ->
-                        item("server") {
-                            AssistChip(
-                                onClick = onOpenServers,
-                                label = {
-                                    Text(stringResource(Res.string.home_switch_server, server.name))
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(Res.drawable.ic_server),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                shape = CircleShape,
-                            )
-                        }
-                    }
-                    item {
-                        FilterChip(
-                            selected = selectedChip == HomeFilterChip.ALL,
-                            onClick = { selectedChip = HomeFilterChip.ALL },
-                            label = { Text(stringResource(Res.string.filter_all)) },
-                            shape = CircleShape,
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = selectedChip == HomeFilterChip.CONTINUE,
-                            onClick = { selectedChip = HomeFilterChip.CONTINUE },
-                            label = { Text(stringResource(Res.string.filter_continue)) },
-                            shape = CircleShape,
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = selectedChip == HomeFilterChip.NEXT_UP,
-                            onClick = { selectedChip = HomeFilterChip.NEXT_UP },
-                            label = { Text(stringResource(Res.string.filter_next_up)) },
-                            shape = CircleShape,
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = selectedChip == HomeFilterChip.MOVIES,
-                            onClick = { selectedChip = HomeFilterChip.MOVIES },
-                            label = { Text(stringResource(Res.string.filter_movies)) },
-                            shape = CircleShape,
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = selectedChip == HomeFilterChip.SHOWS,
-                            onClick = { selectedChip = HomeFilterChip.SHOWS },
-                            label = { Text(stringResource(Res.string.filter_shows)) },
-                            shape = CircleShape,
-                        )
-                    }
-                }
-            }
-
-            if (activeHeroItem != null && selectedChip == HomeFilterChip.ALL) {
+            if (heroItems.isNotEmpty()) {
                 item("hero") {
-                    DesktopHeroBanner(
-                        item = activeHeroItem,
-                        onPlay = { onPlayItem(activeHeroItem) },
-                        onDetails = { onItemClick(activeHeroItem) },
+                    DesktopHomeCarousel(
+                        items = heroItems,
+                        itemsPadding = PaddingValues(horizontal = 24.dp),
                         showLogos = state.showLogos,
-                        pageIndex = safeHeroIndex,
-                        pageCount = heroItems.size,
-                        onPrevious =
-                            if (heroItems.size > 1) {
-                                { heroIndex = (safeHeroIndex - 1).mod(heroItems.size) }
-                            } else {
-                                null
-                            },
-                        onNext =
-                            if (heroItems.size > 1) {
-                                { heroIndex = (safeHeroIndex + 1).mod(heroItems.size) }
-                            } else {
-                                null
-                            },
+                        onItemClick = onItemClick,
+                        onPlayClick = onPlayItem,
+                        onFavoriteClick = { item ->
+                            viewModel.onAction(HomeAction.OnFavoriteClick(item))
+                        },
+                        onOpenUrl = onOpenUrl,
+                        onAmbientColorProviderChanged = { provider ->
+                            liveGlowColorProvider = provider
+                        },
                     )
                 }
             }
@@ -341,7 +282,7 @@ fun DesktopHomeScreen(
                 }
             }
 
-            if (showResume && state.resumeSection != null) {
+            if (state.resumeSection != null) {
                 item("resume") {
                     DesktopMediaRow(
                         title = stringResource(Res.string.home_continue_watching),
@@ -353,7 +294,7 @@ fun DesktopHomeScreen(
                 }
             }
 
-            if (showNextUp && state.nextUpSection != null) {
+            if (state.nextUpSection != null) {
                 item("next_up") {
                     DesktopMediaRow(
                         title = stringResource(Res.string.home_next_up),
@@ -365,31 +306,21 @@ fun DesktopHomeScreen(
                 }
             }
 
-            if (showViews) {
-                val filteredViews =
-                    state.views.filter { viewItem ->
-                        when (selectedChip) {
-                            HomeFilterChip.MOVIES -> viewItem.view.type == CollectionType.Movies
-                            HomeFilterChip.SHOWS -> viewItem.view.type == CollectionType.TvShows
-                            else -> true
-                        }
-                    }
-                items(filteredViews, key = { it.view.id.toString() }) { viewItem ->
-                    DesktopMediaRow(
-                        title = stringResource(Res.string.home_latest_in, viewItem.view.name),
-                        items = viewItem.view.items,
-                        onItemClick = onItemClick,
-                        onSeeAllClick = {
-                            onOpenLibrary(viewItem.view.id, viewItem.view.name, viewItem.view.type)
-                        },
-                        landscape = false,
-                        hideSpoilers = state.hideEpisodeSpoilers,
-                    )
-                }
+            items(state.views, key = { it.view.id.toString() }) { viewItem ->
+                DesktopMediaRow(
+                    title = stringResource(Res.string.home_latest_in, viewItem.view.name),
+                    items = viewItem.view.items,
+                    onItemClick = onItemClick,
+                    onSeeAllClick = {
+                        onOpenLibrary(viewItem.view.id, viewItem.view.name, viewItem.view.type)
+                    },
+                    landscape = false,
+                    hideSpoilers = state.hideEpisodeSpoilers,
+                )
             }
 
             if (
-                activeHeroItem == null &&
+                heroItems.isEmpty() &&
                     state.resumeSection == null &&
                     state.nextUpSection == null &&
                     state.views.isEmpty() &&

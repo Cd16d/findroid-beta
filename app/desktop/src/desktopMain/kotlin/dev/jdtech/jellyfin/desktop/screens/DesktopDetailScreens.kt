@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -50,16 +51,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.components.DesktopDownloadPresetDialog
 import dev.jdtech.jellyfin.desktop.components.DesktopLoadingState
 import dev.jdtech.jellyfin.desktop.components.DesktopMediaRow
 import dev.jdtech.jellyfin.desktop.components.DesktopMessageState
-import dev.jdtech.jellyfin.desktop.components.backdropUrl
+import dev.jdtech.jellyfin.desktop.components.backdropImage
 import dev.jdtech.jellyfin.desktop.components.formatBytesHuman
 import dev.jdtech.jellyfin.desktop.components.formatDurationMs
+import dev.jdtech.jellyfin.desktop.components.posterImage
 import dev.jdtech.jellyfin.desktop.components.posterUrl
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.action_download
@@ -90,6 +91,7 @@ import dev.jdtech.jellyfin.desktop.resources.ic_film
 import dev.jdtech.jellyfin.desktop.resources.ic_heart
 import dev.jdtech.jellyfin.desktop.resources.ic_heart_filled
 import dev.jdtech.jellyfin.desktop.resources.ic_play
+import dev.jdtech.jellyfin.desktop.resources.ic_user
 import dev.jdtech.jellyfin.desktop.resources.person_movies
 import dev.jdtech.jellyfin.desktop.resources.person_shows
 import dev.jdtech.jellyfin.desktop.resources.retry
@@ -120,12 +122,15 @@ import dev.jdtech.jellyfin.models.FindroidChapter
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidItemPerson
+import dev.jdtech.jellyfin.models.FindroidPersonKind
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.Resolution
 import dev.jdtech.jellyfin.models.VideoCodec
 import dev.jdtech.jellyfin.models.VideoMetadata
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
+import dev.jdtech.jellyfin.utils.toBlurHashPainter
+import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -646,11 +651,18 @@ private fun DesktopEpisodeCardRow(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 modifier = Modifier.width(160.dp).aspectRatio(16f / 9f),
             ) {
-                val url = episode.backdropUrl()
+                val epImage = episode.backdropImage()
+                val url = epImage?.uri.toOptimizedImageUri(widthDp = 160.dp, heightDp = 90.dp)
+                val blurPlaceholder =
+                    remember(epImage?.blurHash) {
+                        epImage?.blurHash.toBlurHashPainter(width = 64, height = 36)
+                    }
                 if (url != null && !hideSpoiler) {
                     AsyncImage(
                         model = url,
                         contentDescription = episode.name,
+                        placeholder = blurPlaceholder,
+                        error = blurPlaceholder,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -920,7 +932,38 @@ fun DesktopPersonDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                UserAvatar(name = p.name, imageUrl = p.images.primary?.uri, size = 120.dp)
+                val personImg = p.images.primary
+                val personImageUrl =
+                    personImg?.uri.toOptimizedImageUri(widthDp = 180.dp, heightDp = 270.dp)
+                val personBlur =
+                    remember(personImg?.blurHash) {
+                        personImg?.blurHash.toBlurHashPainter(width = 36, height = 54)
+                    }
+                Box(
+                    modifier =
+                        Modifier.width(180.dp)
+                            .height(270.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_user),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.size(56.dp),
+                    )
+                    if (personImageUrl != null || personBlur != null) {
+                        AsyncImage(
+                            model = personImageUrl,
+                            contentDescription = p.name,
+                            placeholder = personBlur,
+                            error = personBlur,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         p.name,
@@ -974,10 +1017,19 @@ private fun DetailBackdropHeader(
 ) {
     Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
         if (!hideBackdrop) {
-            item.backdropUrl()?.let { url ->
+            val backdropImg = item.backdropImage()
+            val backdropOptimized =
+                backdropImg?.uri.toOptimizedImageUri(widthDp = 1280.dp, heightDp = 340.dp)
+            val backdropBlur =
+                remember(backdropImg?.blurHash) {
+                    backdropImg?.blurHash.toBlurHashPainter(width = 64, height = 36)
+                }
+            if (backdropOptimized != null || backdropBlur != null) {
                 AsyncImage(
-                    model = url,
+                    model = backdropOptimized,
                     contentDescription = item.name,
+                    placeholder = backdropBlur,
+                    error = backdropBlur,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1000,17 +1052,25 @@ private fun DetailBackdropHeader(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             item
-                .posterUrl()
-                ?.takeIf { !hideBackdrop }
-                ?.let { poster ->
+                .posterImage()
+                ?.takeIf { !hideBackdrop && (it.uri != null || it.blurHash != null) }
+                ?.let { posterImg ->
+                    val posterUrl =
+                        posterImg.uri.toOptimizedImageUri(widthDp = 140.dp, heightDp = 210.dp)
+                    val posterBlur =
+                        remember(posterImg.blurHash) {
+                            posterImg.blurHash.toBlurHashPainter(width = 36, height = 54)
+                        }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         shadowElevation = 8.dp,
                         modifier = Modifier.width(140.dp).aspectRatio(2f / 3f),
                     ) {
                         AsyncImage(
-                            model = poster,
+                            model = posterUrl,
                             contentDescription = item.name,
+                            placeholder = posterBlur,
+                            error = posterBlur,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -1229,8 +1289,13 @@ fun DesktopChaptersRow(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (!chapter.imageUri.isNullOrBlank()) {
+                                val chapterUrl =
+                                    chapter.imageUri.toOptimizedImageUri(
+                                        widthDp = 196.dp,
+                                        heightDp = 110.dp,
+                                    )
                                 AsyncImage(
-                                    model = chapter.imageUri,
+                                    model = chapterUrl,
                                     contentDescription = chapter.name,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
@@ -1435,15 +1500,48 @@ private fun CastSection(people: List<FindroidItemPerson>, onPersonClick: (Uuid) 
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(people, key = { "${it.id}-${it.role}" }) { person ->
+                val personImageUrl =
+                    person.image.uri.toOptimizedImageUri(widthDp = 110.dp, heightDp = 160.dp)
+                val personBlur =
+                    remember(person.image.blurHash) {
+                        person.image.blurHash.toBlurHashPainter(width = 36, height = 54)
+                    }
                 Column(
-                    modifier = Modifier.width(96.dp).clickable { onPersonClick(person.id) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier =
+                        Modifier.width(110.dp).clip(RoundedCornerShape(12.dp)).clickable {
+                            onPersonClick(person.id)
+                        },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    UserAvatar(name = person.name, imageUrl = person.image.uri, size = 72.dp)
+                    Box(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_user),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(44.dp),
+                        )
+                        if (personImageUrl != null || personBlur != null) {
+                            AsyncImage(
+                                model = personImageUrl,
+                                contentDescription = person.name,
+                                placeholder = personBlur,
+                                error = personBlur,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                     Text(
                         text = person.name,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1494,5 +1592,42 @@ private fun DesktopDetailMetadataPreview() {
 private fun DesktopDetailPreview() {
     SharedFindroidTheme(darkTheme = true) {
         Surface { OverviewSection("A sample overview paragraph for desktop detail screens.") }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopCastSectionPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface {
+            CastSection(
+                people =
+                    listOf(
+                        FindroidItemPerson(
+                            id = Uuid.parse("00000000-0000-0000-0000-000000000010"),
+                            name = "Matthew McConaughey",
+                            type = FindroidPersonKind.ACTOR,
+                            role = "Cooper",
+                            image =
+                                dev.jdtech.jellyfin.models.FindroidItemPersonImage(
+                                    uri = null,
+                                    blurHash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+                                ),
+                        ),
+                        FindroidItemPerson(
+                            id = Uuid.parse("00000000-0000-0000-0000-000000000011"),
+                            name = "Anne Hathaway",
+                            type = FindroidPersonKind.ACTOR,
+                            role = "Brand",
+                            image =
+                                dev.jdtech.jellyfin.models.FindroidItemPersonImage(
+                                    uri = null,
+                                    blurHash = null,
+                                ),
+                        ),
+                    ),
+                onPersonClick = {},
+            )
+        }
     }
 }

@@ -14,11 +14,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,13 +29,12 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +54,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
@@ -105,9 +107,9 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
- * Exact desktop counterpart of Android tablet `AccountMenu`: `420.dp`, `extraLarge` shape,
- * `primaryContainer` surface, anchored at `Alignment.BottomStart` directly beside the bottom-left
- * sidebar avatar over a dimmed scrim.
+ * Compact desktop counterpart of Android tablet `AccountMenu`: `368.dp`,
+ * `RoundedCornerShape(24.dp)`, `primaryContainer` surface, positioned cleanly past the left sidebar
+ * rail over a dimmed scrim.
  */
 @Composable
 fun DesktopAccountMenuOverlay(
@@ -133,6 +135,7 @@ fun DesktopAccountMenuOverlay(
     onOpenAbout: () -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    sidebarWidth: Dp = 72.dp,
     syncPlaySummary: String? = null,
     versionName: String = "1.2.1",
     versionCode: Int = 35,
@@ -166,15 +169,16 @@ fun DesktopAccountMenuOverlay(
         ) {
             Surface(
                 modifier =
-                    Modifier.padding(start = 16.dp, bottom = 72.dp, top = 64.dp)
-                        .width(420.dp)
+                    Modifier.padding(start = sidebarWidth + 14.dp, bottom = 16.dp, top = 56.dp)
+                        .width(368.dp)
                         .wrapContentHeight()
+                        .heightIn(max = 640.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},
                         ),
-                shape = MaterialTheme.shapes.extraLarge,
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 tonalElevation = 6.dp,
                 shadowElevation = 12.dp,
@@ -321,32 +325,37 @@ fun DesktopAccountMenuContent(
                 Modifier.fillMaxWidth().verticalScroll(scrollState).padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(modifier = Modifier.height(64.dp))
+            Spacer(modifier = Modifier.height(52.dp))
 
-            // Profile section matching AccountMenuProfileSection
+            // Profile section
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                UserAvatar(name = userName, imageUrl = userImageUrl, size = 96.dp)
-                Spacer(modifier = Modifier.height(12.dp))
+                UserAvatar(name = userName, imageUrl = userImageUrl, size = 76.dp)
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = stringResource(Res.string.hi_user, userName),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onManageAccount,
                     shape = CircleShape,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                    modifier = Modifier.height(36.dp),
                 ) {
-                    Text(stringResource(Res.string.manage_account))
+                    Text(
+                        text = stringResource(Res.string.manage_account),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Change account section matching AccountMenuChangeAccountSection
             DesktopChangeAccountSection(
@@ -359,7 +368,7 @@ fun DesktopAccountMenuContent(
                 onManageAccountsClick = onManageAccounts,
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Separate M3 Expressive blocks matching AccountMenuItemsList
             DesktopAccountMenuItemsList(
@@ -373,7 +382,7 @@ fun DesktopAccountMenuContent(
                 onOpenKofi = onOpenKofi,
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Footer matching AccountMenuFooter
             Row(
@@ -400,11 +409,26 @@ fun DesktopAccountMenuContent(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Fixed header matching tablet AccountMenu
+        val offlineBadge: @Composable () -> Unit = {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ) {
+                Text(
+                    text = stringResource(Res.string.offline_mode),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+
+        // Fixed header
         Box(
             modifier =
                 Modifier.fillMaxWidth()
-                    .height(64.dp)
+                    .height(52.dp)
                     .then(
                         if (showHeaderBackground) {
                             Modifier.shadow(elevation = headerElevation)
@@ -414,37 +438,28 @@ fun DesktopAccountMenuContent(
                         },
                     ),
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (showHeaderBackground) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        UserAvatar(name = userName, imageUrl = userImageUrl, size = 32.dp)
-                        Text(
-                            text = userName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            if (showHeaderBackground) {
+                Row(
+                    modifier =
+                        Modifier.align(Alignment.CenterStart).padding(start = 16.dp, end = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    UserAvatar(name = userName, imageUrl = userImageUrl, size = 28.dp)
+                    Text(
+                        text = userName,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isOffline) {
+                        offlineBadge()
                     }
                 }
-                if (isOffline) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.offline_mode),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
+            } else if (isOffline) {
+                Box(modifier = Modifier.align(Alignment.Center).padding(horizontal = 52.dp)) {
+                    offlineBadge()
                 }
             }
 
@@ -453,15 +468,62 @@ fun DesktopAccountMenuContent(
                 color =
                     if (showHeaderBackground) MaterialTheme.colorScheme.surfaceVariant
                     else MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 8.dp),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
             ) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
                     Icon(
                         painter = painterResource(Res.drawable.ic_x),
                         contentDescription = stringResource(Res.string.close_menu),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DesktopAccountMenuRow(
+    headline: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    headlineColor: Color = MaterialTheme.colorScheme.onSurface,
+    supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (leading != null) {
+            leading()
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = headline,
+                style = MaterialTheme.typography.bodyMedium,
+                color = headlineColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (supporting != null) {
+                Text(
+                    text = supporting,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = supportingColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (trailing != null) {
+            trailing()
         }
     }
 }
@@ -483,16 +545,16 @@ private fun DesktopChangeAccountSection(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            ListItem(
-                headlineContent = { Text(stringResource(Res.string.switch_account)) },
-                trailingContent = {
+            DesktopAccountMenuRow(
+                headline = stringResource(Res.string.switch_account),
+                trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!isExpanded) {
                             otherUsers.take(2).forEachIndexed { index, user ->
                                 UserAvatar(
                                     name = user.name,
                                     imageUrl = user.getProfileImageUrl(baseUrl),
-                                    size = 24.dp,
+                                    size = 20.dp,
                                 )
                                 if (index == 0 && otherUsers.size > 1) {
                                     Spacer(Modifier.width(4.dp))
@@ -503,12 +565,12 @@ private fun DesktopChangeAccountSection(
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.height(24.dp).wrapContentWidth(),
+                                    modifier = Modifier.height(20.dp).wrapContentWidth(),
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier =
-                                            Modifier.widthIn(min = 24.dp)
+                                            Modifier.widthIn(min = 20.dp)
                                                 .padding(horizontal = 4.dp),
                                     ) {
                                         Text(
@@ -519,7 +581,7 @@ private fun DesktopChangeAccountSection(
                                     }
                                 }
                             }
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                         }
                         Surface(
                             shape = CircleShape,
@@ -540,7 +602,6 @@ private fun DesktopChangeAccountSection(
                         }
                     }
                 },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }
 
@@ -558,22 +619,16 @@ private fun DesktopChangeAccountSection(
                         color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    text = user.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingContent = {
+                        DesktopAccountMenuRow(
+                            headline = user.name,
+                            leading = {
                                 UserAvatar(
                                     name = user.name,
                                     imageUrl = user.getProfileImageUrl(baseUrl),
-                                    size = 32.dp,
+                                    size = 26.dp,
                                 )
                             },
-                            trailingContent =
+                            trailing =
                                 if (user.isLocked) {
                                     {
                                         Icon(
@@ -581,13 +636,12 @@ private fun DesktopChangeAccountSection(
                                             contentDescription =
                                                 stringResource(Res.string.account_locked),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 } else {
                                     null
                                 },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
                 }
@@ -600,9 +654,9 @@ private fun DesktopChangeAccountSection(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    ListItem(
-                        headlineContent = { Text(stringResource(Res.string.add_account)) },
-                        leadingContent = {
+                    DesktopAccountMenuRow(
+                        headline = stringResource(Res.string.add_account),
+                        leading = {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -617,7 +671,6 @@ private fun DesktopChangeAccountSection(
                                 }
                             }
                         },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
 
@@ -629,16 +682,15 @@ private fun DesktopChangeAccountSection(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    ListItem(
-                        headlineContent = { Text(stringResource(Res.string.manage_accounts)) },
-                        leadingContent = {
+                    DesktopAccountMenuRow(
+                        headline = stringResource(Res.string.manage_accounts),
+                        leading = {
                             Icon(
                                 painter = painterResource(Res.drawable.ic_user_settings),
                                 contentDescription = null,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
             }
@@ -658,6 +710,8 @@ private fun DesktopAccountMenuItemsList(
     onOpenKofi: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+
         // Block 1: Quick Connect
         Surface(
             onClick = onOpenQuickConnect,
@@ -666,30 +720,24 @@ private fun DesktopAccountMenuItemsList(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            ListItem(
-                headlineContent = {
-                    Text(
-                        text = stringResource(Res.string.quick_connect),
-                        color =
-                            if (isOffline) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            else Color.Unspecified,
-                    )
-                },
-                leadingContent = {
+            DesktopAccountMenuRow(
+                headline = stringResource(Res.string.quick_connect),
+                headlineColor =
+                    if (isOffline) disabledColor else MaterialTheme.colorScheme.onSurface,
+                leading = {
                     Icon(
                         painter = painterResource(Res.drawable.ic_quick_connect_code),
                         contentDescription = null,
                         tint =
-                            if (isOffline) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            if (isOffline) disabledColor
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Block 2: SyncPlay
         Surface(
@@ -699,45 +747,30 @@ private fun DesktopAccountMenuItemsList(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            ListItem(
-                headlineContent = {
-                    Text(
-                        text = stringResource(Res.string.nav_syncplay),
-                        color =
-                            if (isOffline) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            else Color.Unspecified,
-                    )
-                },
-                leadingContent = {
+            DesktopAccountMenuRow(
+                headline = stringResource(Res.string.nav_syncplay),
+                headlineColor =
+                    if (isOffline) disabledColor else MaterialTheme.colorScheme.onSurface,
+                supporting = syncPlaySummary,
+                supportingColor =
+                    if (isOffline) disabledColor else MaterialTheme.colorScheme.primary,
+                leading = {
                     Icon(
                         painter = painterResource(Res.drawable.ic_syncplay),
                         contentDescription = null,
                         tint =
                             when {
-                                isOffline -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                isOffline -> disabledColor
                                 syncPlaySummary != null -> MaterialTheme.colorScheme.primary
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 },
-                supportingContent =
-                    syncPlaySummary?.let { summary ->
-                        {
-                            Text(
-                                text = summary,
-                                color =
-                                    if (isOffline)
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                    else MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Block 3: Settings
         Surface(
@@ -746,20 +779,19 @@ private fun DesktopAccountMenuItemsList(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            ListItem(
-                headlineContent = { Text(stringResource(Res.string.settings)) },
-                leadingContent = {
+            DesktopAccountMenuRow(
+                headline = stringResource(Res.string.settings),
+                leading = {
                     Icon(
                         painter = painterResource(Res.drawable.ic_settings),
                         contentDescription = null,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Block 4: About + GitHub + Ko-fi
         Column {
@@ -769,16 +801,15 @@ private fun DesktopAccountMenuItemsList(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                ListItem(
-                    headlineContent = { Text(stringResource(Res.string.about)) },
-                    leadingContent = {
+                DesktopAccountMenuRow(
+                    headline = stringResource(Res.string.about),
+                    leading = {
                         Icon(
                             painter = painterResource(Res.drawable.ic_info),
                             contentDescription = null,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
             Spacer(Modifier.height(2.dp))
@@ -788,25 +819,24 @@ private fun DesktopAccountMenuItemsList(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                ListItem(
-                    headlineContent = { Text(stringResource(Res.string.github)) },
-                    supportingContent = { Text(stringResource(Res.string.view_source_code)) },
-                    leadingContent = {
+                DesktopAccountMenuRow(
+                    headline = stringResource(Res.string.github),
+                    supporting = stringResource(Res.string.view_source_code),
+                    leading = {
                         Icon(
                             painter = painterResource(Res.drawable.ic_github),
                             contentDescription = null,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     },
-                    trailingContent = {
+                    trailing = {
                         Icon(
                             painter = painterResource(Res.drawable.ic_external_link),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
             Spacer(Modifier.height(2.dp))
@@ -816,25 +846,24 @@ private fun DesktopAccountMenuItemsList(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                ListItem(
-                    headlineContent = { Text(stringResource(Res.string.support_kofi)) },
-                    supportingContent = { Text(stringResource(Res.string.sponsor_project)) },
-                    leadingContent = {
+                DesktopAccountMenuRow(
+                    headline = stringResource(Res.string.support_kofi),
+                    supporting = stringResource(Res.string.sponsor_project),
+                    leading = {
                         Icon(
                             painter = painterResource(Res.drawable.ic_coffee),
                             contentDescription = null,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     },
-                    trailingContent = {
+                    trailing = {
                         Icon(
                             painter = painterResource(Res.drawable.ic_external_link),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
         }
@@ -860,9 +889,9 @@ private fun previewOtherUsers(): List<User> =
 private fun DesktopAccountMenuCollapsedPreview() {
     SharedFindroidTheme(darkTheme = true) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.width(420.dp),
+            modifier = Modifier.width(368.dp),
         ) {
             DesktopAccountMenuContent(
                 userName = "David",
@@ -894,9 +923,9 @@ private fun DesktopAccountMenuCollapsedPreview() {
 private fun DesktopAccountMenuExpandedPreview() {
     SharedFindroidTheme(darkTheme = true) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.width(420.dp),
+            modifier = Modifier.width(368.dp),
         ) {
             DesktopAccountMenuContent(
                 userName = "David",
@@ -928,9 +957,9 @@ private fun DesktopAccountMenuExpandedPreview() {
 private fun DesktopAccountMenuOfflinePreview() {
     SharedFindroidTheme(darkTheme = false) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.width(420.dp),
+            modifier = Modifier.width(368.dp),
         ) {
             DesktopAccountMenuContent(
                 userName = "David",
