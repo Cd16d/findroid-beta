@@ -293,7 +293,7 @@ fun DesktopMovieDetailScreen(
                 DesktopChaptersRow(
                     chapters = item.chapters,
                     onChapterClick = { posTicks ->
-                        onPlay(item, posTicks / TICKS_PER_MS, selectedSource?.id)
+                        onPlay(item, posTicks, selectedSource?.id)
                     },
                 )
             }
@@ -849,7 +849,7 @@ fun DesktopEpisodeDetailScreen(
                 DesktopChaptersRow(
                     chapters = item.chapters,
                     onChapterClick = { posTicks ->
-                        onPlay(item, posTicks / TICKS_PER_MS, selectedSource?.id)
+                        onPlay(item, posTicks, selectedSource?.id)
                     },
                 )
             }
@@ -1314,7 +1314,7 @@ fun DesktopChaptersRow(
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
                             ) {
                                 Text(
-                                    text = formatDurationMs(chapter.startPosition / TICKS_PER_MS),
+                                    text = formatDurationMs(chapter.startPosition),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

@@ -68,6 +68,7 @@ import dev.jdtech.jellyfin.desktop.downloads.handleDesktopEpisodeCompleted
 import dev.jdtech.jellyfin.desktop.logging.DesktopLogging
 import dev.jdtech.jellyfin.desktop.player.DesktopTrickplayCache
 import dev.jdtech.jellyfin.desktop.player.DesktopVideoQualityOption
+import dev.jdtech.jellyfin.desktop.player.resolvePlayableItem
 import dev.jdtech.jellyfin.desktop.player.resolvePlaybackRequest
 import dev.jdtech.jellyfin.desktop.remote.DesktopRemotePlaybackTarget
 import dev.jdtech.jellyfin.desktop.resources.Res
@@ -699,41 +700,51 @@ private fun ApplicationScope.DesktopRoot() {
         mediaSourceIdOverride: String? = null,
     ) {
         scope.launch {
+            val playableItem = resolvePlayableItem(repository, item)
+            if (playableItem == null) {
+                Logger.w(
+                    MAIN_LOG_TAG,
+                    "No playable episode found for item=${item.id} ('${item.name}'); opening detail screen",
+                )
+                appState.navigateToItem(item)
+                return@launch
+            }
             val chosenKey =
                 qualityKeyOverride
                     ?: if (playerRememberQuality) playerDefaultQualityPref else "original"
             val quality = DesktopVideoQualityOption.fromKey(chosenKey)
-            val startPosMs = startPositionOverrideMs ?: (item.playbackPositionTicks / 10_000L)
+            val startPosMs =
+                startPositionOverrideMs ?: (playableItem.playbackPositionTicks / 10_000L)
             Logger.d(
                 MAIN_LOG_TAG,
-                "Preparing local playback for item=${item.id} ('${item.name}', quality=${quality.key}, replace=$replaceCurrentPlayer)",
+                "Preparing local playback for item=${playableItem.id} ('${playableItem.name}', quality=${quality.key}, replace=$replaceCurrentPlayer)",
             )
             if (!skipSyncPlayQueueStart && syncPlayState.isActive) {
-                syncPlayViewModel.startPlayback(item.id, startPosMs)
+                syncPlayViewModel.startPlayback(playableItem.id, startPosMs)
             }
             val chapterFallbackLabel = getString(Res.string.chapter_fallback, 1)
             val chapterPrefix = chapterFallbackLabel.substringBefore("1").trim()
             val req =
                 resolvePlaybackRequest(
                     repository = repository,
-                    item = item,
+                    item = playableItem,
                     quality = quality,
                     maxBitrateKbps = castMaxBitrateKbps,
                     preferredAudioLang = preferredAudioLangPref,
                     preferredSubtitleLang = preferredSubtitleLangPref,
                     startPositionMs = startPosMs,
-                    backdropUrl = item.backdropUrl(),
+                    backdropUrl = playableItem.backdropUrl(),
                     chapterFallbackFormatter = { idx ->
                         if (chapterPrefix.isNotEmpty()) "$chapterPrefix $idx" else "$idx"
                     },
                     mediaSourceIdOverride = mediaSourceIdOverride,
                 ) ?: return@launch
             activeQualityKey = quality.key
-            activePlayerItem = item
+            activePlayerItem = playableItem
             activeMediaSource =
-                (item as? FindroidSources)?.sources?.firstOrNull {
+                (playableItem as? FindroidSources)?.sources?.firstOrNull {
                     it.id == req.mediaSourceId
-                } ?: (item as? FindroidSources)?.sources?.firstOrNull()
+                } ?: (playableItem as? FindroidSources)?.sources?.firstOrNull()
             playerController.setPipActive(false)
             if (replaceCurrentPlayer && appState.currentRoute is DesktopRoute.Player) {
                 appState.goBack()

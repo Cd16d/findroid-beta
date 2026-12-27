@@ -6,6 +6,8 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMediaStream
 import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidPlayMethod
+import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.models.FindroidTrickplayInfo
 import dev.jdtech.jellyfin.models.JvmDeviceProfile
@@ -326,6 +328,87 @@ fun buildTranscodingDeviceProfile(
 }
 
 /**
+ * Resolves a browsable container ([FindroidShow] or [FindroidSeason]) into a concrete playable
+ * episode so invoking Play from the Home carousel or detail screens never hits `PlaybackInfo` on a
+ * series/season ID.
+ */
+suspend fun resolvePlayableItem(
+    repository: JellyfinRepository,
+    item: FindroidItem,
+): FindroidItem? =
+    when (item) {
+        is FindroidShow -> {
+            val nextUp =
+                runCatching { repository.getNextUp(item.id) }
+                    .onFailure {
+                        Logger.w(
+                            PLAYBACK_HELPER_TAG,
+                            "Failed to fetch nextUp for show=${item.id}",
+                            it,
+                        )
+                    }
+                    .getOrDefault(emptyList())
+                    .firstOrNull()
+            if (nextUp != null) {
+                nextUp
+            } else {
+                val seasons =
+                    runCatching { repository.getSeasons(item.id) }
+                        .onFailure {
+                            Logger.w(
+                                PLAYBACK_HELPER_TAG,
+                                "Failed to fetch seasons for show=${item.id}",
+                                it,
+                            )
+                        }
+                        .getOrDefault(emptyList())
+                val firstSeason = seasons.firstOrNull { it.indexNumber > 0 } ?: seasons.firstOrNull()
+                if (firstSeason == null) {
+                    null
+                } else {
+                    val episodes =
+                        runCatching {
+                                repository.getEpisodes(
+                                    seriesId = item.id,
+                                    seasonId = firstSeason.id,
+                                )
+                            }
+                            .onFailure {
+                                Logger.w(
+                                    PLAYBACK_HELPER_TAG,
+                                    "Failed to fetch episodes for show=${item.id}, season=${firstSeason.id}",
+                                    it,
+                                )
+                            }
+                            .getOrDefault(emptyList())
+                    episodes.firstOrNull { !it.missing } ?: episodes.firstOrNull()
+                }
+            }
+        }
+        is FindroidSeason -> {
+            val episodes =
+                runCatching {
+                        repository.getEpisodes(
+                            seriesId = item.seriesId,
+                            seasonId = item.id,
+                        )
+                    }
+                    .onFailure {
+                        Logger.w(
+                            PLAYBACK_HELPER_TAG,
+                            "Failed to fetch episodes for season=${item.id}",
+                            it,
+                        )
+                    }
+                    .getOrDefault(emptyList())
+            episodes.firstOrNull { !it.missing && !it.played }
+                ?: episodes.firstOrNull { !it.missing }
+                ?: episodes.firstOrNull()
+        }
+        else -> item
+    }
+
+/**
  * Resolves a [MediaPlaybackRequest] for [item] honoring preferred audio/subtitle languages and
  * either Direct Play (`ORIGINAL` / `AUTO`) or HLS transcoding (`1080p` / `720p` / `480p` / `360p`).
  */
@@ -456,7 +539,7 @@ suspend fun resolvePlaybackRequest(
             val name = ch.name?.takeIf { it.isNotBlank() }
             PlayerChapterInfo(
                 title = name ?: chapterFallbackFormatter(idx + 1),
-                startPositionMs = ch.startPosition / TICKS_PER_MS,
+                startPositionMs = ch.startPosition,
                 imageUrl = ch.imageUri,
             )
         }

@@ -1,8 +1,21 @@
 package dev.jdtech.jellyfin.desktop.player
 
+import dev.jdtech.jellyfin.models.FindroidChapter
+import dev.jdtech.jellyfin.models.FindroidEpisode
+import dev.jdtech.jellyfin.models.FindroidImages
 import dev.jdtech.jellyfin.models.FindroidMediaStream
 import dev.jdtech.jellyfin.models.FindroidMediaStreamType
+import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidSeason
+import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.models.FindroidSource
+import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.models.FindroidTrickplayInfo
+import dev.jdtech.jellyfin.repository.JellyfinRepository
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.model.api.MediaStreamProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -160,6 +173,192 @@ class DesktopPlaybackHelperTest {
         val tp = wrapper.sdkProfile.transcodingProfiles.first()
         assertEquals(MediaStreamProtocol.HLS, tp.protocol)
         assertTrue(tp.videoCodec.contains("h264"))
+    }
+
+    @Test
+    fun `resolvePlayableItem resolves show to nextUp or first episode and movie to itself`() =
+        runTest {
+            val repo = mockk<JellyfinRepository>()
+            val showId = Uuid.random()
+            val seasonId = Uuid.random()
+            val show =
+                FindroidShow(
+                    id = showId,
+                    name = "Severance",
+                    originalTitle = null,
+                    overview = "",
+                    sources = emptyList(),
+                    seasons = emptyList(),
+                    genres = emptyList(),
+                    people = emptyList(),
+                    runtimeTicks = 0L,
+                    communityRating = null,
+                    officialRating = null,
+                    status = "",
+                    productionYear = 2022,
+                    endDate = null,
+                    trailer = null,
+                    unplayedItemCount = 1,
+                    played = false,
+                    favorite = false,
+                    canPlay = true,
+                    canDownload = true,
+                    images = FindroidImages(),
+                    chapters = emptyList(),
+                    providerIds = emptyMap(),
+                )
+            val ep1 =
+                FindroidEpisode(
+                    id = Uuid.random(),
+                    name = "Good News About Hell",
+                    originalTitle = null,
+                    overview = "",
+                    indexNumber = 1,
+                    indexNumberEnd = null,
+                    parentIndexNumber = 1,
+                    sources = emptyList(),
+                    played = false,
+                    favorite = false,
+                    canPlay = true,
+                    canDownload = true,
+                    runtimeTicks = 0L,
+                    playbackPositionTicks = 0L,
+                    premiereDate = null,
+                    seriesId = showId,
+                    seriesName = "Severance",
+                    seasonId = seasonId,
+                    seasonName = "Season 1",
+                    communityRating = null,
+                    people = emptyList(),
+                    missing = false,
+                    images = FindroidImages(),
+                    chapters = emptyList(),
+                    trickplayInfo = null,
+                )
+            val season1 =
+                FindroidSeason(
+                    id = seasonId,
+                    name = "Season 1",
+                    seriesId = showId,
+                    seriesName = "Severance",
+                    originalTitle = null,
+                    overview = "",
+                    sources = emptyList(),
+                    indexNumber = 1,
+                    episodes = emptyList(),
+                    unplayedItemCount = 1,
+                    played = false,
+                    favorite = false,
+                    canPlay = true,
+                    canDownload = true,
+                    images = FindroidImages(),
+                    chapters = emptyList(),
+                )
+
+            coEvery { repo.getNextUp(showId) } returns listOf(ep1)
+            assertEquals(ep1, resolvePlayableItem(repo, show))
+
+            coEvery { repo.getNextUp(showId) } returns emptyList()
+            coEvery { repo.getSeasons(showId) } returns listOf(season1)
+            coEvery { repo.getEpisodes(seriesId = showId, seasonId = seasonId) } returns listOf(ep1)
+            assertEquals(ep1, resolvePlayableItem(repo, show))
+
+            coEvery { repo.getSeasons(showId) } returns emptyList()
+            assertNull(resolvePlayableItem(repo, show))
+
+            val movie =
+                FindroidMovie(
+                    id = Uuid.random(),
+                    name = "El Dorado",
+                    originalTitle = null,
+                    overview = "",
+                    sources = emptyList(),
+                    played = false,
+                    favorite = false,
+                    canPlay = true,
+                    canDownload = true,
+                    runtimeTicks = 0L,
+                    playbackPositionTicks = 0L,
+                    premiereDate = null,
+                    people = emptyList(),
+                    genres = emptyList(),
+                    communityRating = null,
+                    officialRating = null,
+                    status = "",
+                    productionYear = 2000,
+                    endDate = null,
+                    trailer = null,
+                    images = FindroidImages(),
+                    chapters = emptyList(),
+                    trickplayInfo = null,
+                    providerIds = emptyMap(),
+                )
+            assertEquals(movie, resolvePlayableItem(repo, movie))
+        }
+
+    @Test
+    fun `resolvePlaybackRequest preserves FindroidChapter millisecond timestamps`() = runTest {
+        val repo = mockk<JellyfinRepository>()
+        val movieId = Uuid.random()
+        val movie =
+            FindroidMovie(
+                id = movieId,
+                name = "El Dorado",
+                originalTitle = null,
+                overview = "",
+                sources = emptyList(),
+                played = false,
+                favorite = false,
+                canPlay = true,
+                canDownload = true,
+                runtimeTicks = 5_400_000_000L,
+                playbackPositionTicks = 0L,
+                premiereDate = null,
+                people = emptyList(),
+                genres = emptyList(),
+                communityRating = null,
+                officialRating = null,
+                status = "",
+                productionYear = 2000,
+                endDate = null,
+                trailer = null,
+                images = FindroidImages(),
+                chapters =
+                    listOf(
+                        FindroidChapter(startPosition = 0L, name = "Opening"),
+                        FindroidChapter(startPosition = 325_000L, name = "Scene 2"),
+                    ),
+                trickplayInfo = null,
+                providerIds = emptyMap(),
+            )
+        val source =
+            FindroidSource(
+                id = "src-1",
+                name = "1080p",
+                type = FindroidSourceType.REMOTE,
+                path = "",
+                size = 100L,
+                mediaStreams = emptyList(),
+            )
+        coEvery { repo.getMediaSources(movieId, includePath = true) } returns listOf(source)
+        coEvery { repo.getStreamUrl(movieId, "src-1") } returns "https://example.com/stream.mkv"
+        coEvery { repo.getSegments(movieId) } returns emptyList()
+
+        val req =
+            resolvePlaybackRequest(
+                repository = repo,
+                item = movie,
+                quality = DesktopVideoQualityOption.ORIGINAL,
+                maxBitrateKbps = 0,
+                preferredAudioLang = null,
+                preferredSubtitleLang = null,
+                startPositionMs = 0L,
+                backdropUrl = null,
+                chapterFallbackFormatter = { "Chapter $it" },
+            )
+        assertNotNull(req)
+        assertEquals(0L, req!!.chapters[0].startPositionMs)
+        assertEquals(325_000L, req.chapters[1].startPositionMs)
     }
 
     private fun stream(
