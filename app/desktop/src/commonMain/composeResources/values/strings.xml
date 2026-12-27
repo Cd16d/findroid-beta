@@ -831,7 +831,7 @@
     <string name="playback_info_direct_stream">Direct Stream</string>
 
     <!-- Player keyboard shortcut feedback & Settings reference -->
-    <string name="player_osd_volume">Volume: %1$d%%</string>
+    <string name="player_osd_volume">Volume: %1$d%</string>
     <string name="player_osd_muted">Muted</string>
     <string name="player_osd_unmuted">Unmuted</string>
     <string name="player_osd_speed">Speed: %1$sx</string>
@@ -842,7 +842,7 @@
     <string name="player_osd_aspect">Aspect: %1$s</string>
     <string name="player_osd_frame_next">Next frame</string>
     <string name="player_osd_frame_prev">Previous frame</string>
-    <string name="player_osd_seek_percent">Seek: %1$d%%</string>
+    <string name="player_osd_seek_percent">Seek: %1$d%</string>
 
     <string name="settings_group_shortcuts">Keyboard shortcuts</string>
     <string name="settings_shortcuts_title">Player shortcuts</string>
