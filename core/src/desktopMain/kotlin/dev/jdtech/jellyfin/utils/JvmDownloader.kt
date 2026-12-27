@@ -25,8 +25,10 @@ import dev.jdtech.jellyfin.platform.PlatformPaths
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
@@ -570,6 +572,71 @@ class JvmDownloader(
         runCatching { jellyfinRepository.getSegments(item.id) }
             .getOrDefault(emptyList())
             .forEach { seg -> database.insertSegment(seg.toFindroidSegmentsDto(item.id)) }
+        cacheOfflineImagesAsync(item)
+    }
+
+    private fun cacheOfflineImagesAsync(item: FindroidItem) {
+        val baseUrl = jellyfinApi.api.baseUrl?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return
+        val token = jellyfinApi.api.accessToken?.takeIf { it.isNotBlank() }
+        val imagesRoot = File(paths.filesDir.toString(), "images")
+        scope.launch(ioDispatcher) {
+            when (item) {
+                is FindroidMovie -> {
+                    cacheSingleImage(imagesRoot, item.id, "Primary", "primary", baseUrl, token)
+                    cacheSingleImage(imagesRoot, item.id, "Backdrop", "backdrop", baseUrl, token)
+                }
+                is FindroidEpisode -> {
+                    cacheSingleImage(imagesRoot, item.id, "Primary", "primary", baseUrl, token)
+                    cacheSingleImage(imagesRoot, item.id, "Primary", "backdrop", baseUrl, token)
+                    cacheSingleImage(
+                        imagesRoot,
+                        item.seriesId,
+                        "Primary",
+                        "primary",
+                        baseUrl,
+                        token,
+                    )
+                    cacheSingleImage(
+                        imagesRoot,
+                        item.seriesId,
+                        "Backdrop",
+                        "backdrop",
+                        baseUrl,
+                        token,
+                    )
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private suspend fun cacheSingleImage(
+        imagesRoot: File,
+        itemId: Uuid,
+        remoteType: String,
+        localName: String,
+        baseUrl: String,
+        token: String?,
+    ) {
+        val destDir = File(imagesRoot, itemId.toString())
+        val destFile = File(destDir, localName)
+        if (destFile.exists() && destFile.length() > 0L) return
+        try {
+            val url = "$baseUrl/Items/$itemId/Images/$remoteType?maxWidth=480&quality=85"
+            val response =
+                jellyfinApi.httpClient.get(url) {
+                    if (token != null) header("X-Emby-Token", token)
+                }
+            if (!response.status.isSuccess()) return
+            val bytes = response.bodyAsBytes()
+            if (bytes.isEmpty()) return
+            destDir.mkdirs()
+            destFile.writeBytes(bytes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort offline artwork cache; UI falls back to server URL or blurhash.
+        }
     }
 
     private fun ActiveTask.toProgress(): Downloader.Progress {

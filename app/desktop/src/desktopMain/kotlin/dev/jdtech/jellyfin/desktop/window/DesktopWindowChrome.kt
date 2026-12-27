@@ -423,6 +423,10 @@ class DesktopWindowController(
     }
 
     private fun scheduleMaximizedBoundsGuard(workArea: Rectangle, context: String) {
+        // When WindowsNativeWindowChrome is installed, Win32's native WS_THICKFRAME maximized
+        // outer rect (-7,-7) is expected and WM_NCCALCSIZE already clips the client area to
+        // rcWork. Calling applyBounds() here disturbs IsZoomed and the restore icon state.
+        if (WindowsNativeWindowChrome.isInstalled(window)) return
         SwingUtilities.invokeLater {
             if (stateMachine.mode != DesktopWindowMode.MAXIMIZED) return@invokeLater
             if (
@@ -499,7 +503,9 @@ class DesktopWindowController(
         stateMachine.maximize(currentBounds = window.bounds, workArea = workArea)
         updateMode(DesktopWindowMode.MAXIMIZED)
         applyResizerAndCursor(isFloating = false)
-        scheduleMaximizedBoundsGuard(workArea, context = "OS maximize")
+        if (!WindowsNativeWindowChrome.isInstalled(window)) {
+            scheduleMaximizedBoundsGuard(workArea, context = "OS maximize")
+        }
         Logger.d(WINDOW_LOG_TAG, "Synced OS maximize to work area ($workArea)")
     }
 

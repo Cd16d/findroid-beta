@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,6 +126,7 @@ import dev.jdtech.jellyfin.models.toFindroidMovie
 import dev.jdtech.jellyfin.models.toFindroidShow
 import dev.jdtech.jellyfin.models.totalDiskSize
 import dev.jdtech.jellyfin.platform.Logger
+import dev.jdtech.jellyfin.platform.PlatformPaths
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
@@ -134,6 +136,7 @@ import dev.jdtech.jellyfin.utils.toOptimizedImageModel
 import java.awt.Desktop
 import java.io.File
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -252,16 +255,50 @@ private data class LoadedDownloadsSnapshot(
     val freeBytes: Long,
 )
 
+private fun resolveDownloadedImageUri(
+    itemId: Uuid,
+    rawUri: String?,
+    imageType: String,
+    baseUrl: String,
+    filesDir: String,
+): String? {
+    if (!rawUri.isNullOrBlank()) {
+        if (
+            rawUri.startsWith("http://", ignoreCase = true) ||
+                rawUri.startsWith("https://", ignoreCase = true) ||
+                rawUri.startsWith("file:", ignoreCase = true)
+        ) {
+            return rawUri
+        }
+        if (filesDir.isNotBlank()) {
+            val localFile = File(filesDir, rawUri)
+            if (localFile.exists() && localFile.length() > 0L) {
+                return localFile.toURI().toString()
+            }
+        }
+    }
+    return baseUrl
+        .trimEnd('/')
+        .takeIf { it.isNotBlank() }
+        ?.let {
+            "$it/Items/$itemId/Images/$imageType"
+        }
+}
+
 private suspend fun pollActiveDownloads(
     downloader: Downloader,
     speedTrackers: MutableMap<Long, DownloadSpeedTracker>,
 ): List<ActiveDownloadEntry> =
     withContext(Dispatchers.IO) {
-        val raw = runCatching {
-            downloader.getActiveDownloads()
-        }
-            .onFailure { Logger.w(DOWNLOADS_LOG_TAG, "Failed to load active downloads", it) }
-            .getOrDefault(emptyList())
+        val raw =
+            try {
+                downloader.getActiveDownloads()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(DOWNLOADS_LOG_TAG, "Failed to load active downloads", e)
+                emptyList()
+            }
         val activeIds = raw.map { it.second }.toSet()
         speedTrackers.keys.retainAll(activeIds)
         val now = System.currentTimeMillis()
@@ -290,46 +327,55 @@ private suspend fun loadDownloadsSnapshot(
 ): LoadedDownloadsSnapshot =
     withContext(Dispatchers.IO) {
         val serverId = appPreferences.getValue(appPreferences.currentServer)
-        val userId = runCatching { repository.getUserId() }.getOrNull()
+        val userId =
+            try {
+                repository.getUserId()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
         val movies =
             if (serverId != null && userId != null) {
-                runCatching {
-                        database.getDownloadedMoviesByServerAndUser(serverId, userId).map {
-                            it.toFindroidMovie(database, userId)
-                        }
+                try {
+                    database.getDownloadedMoviesByServerAndUser(serverId, userId).map {
+                        it.toFindroidMovie(database, userId)
                     }
-                    .onFailure {
-                        Logger.w(DOWNLOADS_LOG_TAG, "Failed to load downloaded movies", it)
-                    }
-                    .getOrDefault(emptyList())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(DOWNLOADS_LOG_TAG, "Failed to load downloaded movies", e)
+                    emptyList()
+                }
             } else {
                 emptyList()
             }
         val shows =
             if (serverId != null && userId != null) {
-                runCatching {
-                        database.getDownloadedShowsByServerAndUser(serverId, userId).mapNotNull {
-                            showDto ->
-                            val show = showDto.toFindroidShow(database, userId)
-                            val episodes =
-                                database.getDownloadedEpisodesByShowAndUser(show.id, userId).map {
-                                    it.toFindroidEpisode(database, userId)
-                                }
-                            if (episodes.isEmpty()) {
-                                null
-                            } else {
-                                DesktopDownloadedShowEntry(
-                                    show = show,
-                                    episodes = episodes,
-                                    totalDiskSize = show.totalDiskSize(episodes),
-                                )
+                try {
+                    database.getDownloadedShowsByServerAndUser(serverId, userId).mapNotNull {
+                        showDto ->
+                        val show = showDto.toFindroidShow(database, userId)
+                        val episodes =
+                            database.getDownloadedEpisodesByShowAndUser(show.id, userId).map {
+                                it.toFindroidEpisode(database, userId)
                             }
+                        if (episodes.isEmpty()) {
+                            null
+                        } else {
+                            DesktopDownloadedShowEntry(
+                                show = show,
+                                episodes = episodes,
+                                totalDiskSize = show.totalDiskSize(episodes),
+                            )
                         }
                     }
-                    .onFailure {
-                        Logger.w(DOWNLOADS_LOG_TAG, "Failed to load downloaded shows", it)
-                    }
-                    .getOrDefault(emptyList())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(DOWNLOADS_LOG_TAG, "Failed to load downloaded shows", e)
+                    emptyList()
+                }
             } else {
                 emptyList()
             }
@@ -355,14 +401,18 @@ fun DesktopDownloadsScreen(
     database: ServerDatabaseDao = koinInject(),
     appPreferences: AppPreferences = koinInject(),
     downloader: Downloader = koinInject(),
+    platformPaths: PlatformPaths = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
+    val baseUrl = remember(repository) { runCatching { repository.getBaseUrl() }.getOrDefault("") }
+    val filesDir = remember(platformPaths) { platformPaths.filesDir.toString() }
     var loading by remember { mutableStateOf(true) }
     var movies by remember { mutableStateOf<List<FindroidMovie>>(emptyList()) }
     var shows by remember { mutableStateOf<List<DesktopDownloadedShowEntry>>(emptyList()) }
     var active by remember { mutableStateOf<List<ActiveDownloadEntry>>(emptyList()) }
     var usedBytes by remember { mutableStateOf(0L) }
     var freeBytes by remember { mutableStateOf(0L) }
+    var pollEpoch by remember { mutableIntStateOf(0) }
     val speedTrackers = remember { mutableMapOf<Long, DownloadSpeedTracker>() }
 
     var isSelectionMode by remember { mutableStateOf(false) }
@@ -382,6 +432,7 @@ fun DesktopDownloadsScreen(
         freeBytes = snapshot.freeBytes
         active = polled
         loading = false
+        pollEpoch++
     }
 
     LaunchedEffect(refreshTrigger) {
@@ -389,23 +440,24 @@ fun DesktopDownloadsScreen(
         reloadAll()
     }
 
-    // Lightweight in-memory polling; only hits DB/disk when an active transfer completes or exits.
-    LaunchedEffect(active.isNotEmpty()) {
+    // Single stable polling loop: refresh DB & disk BEFORE clearing active state so no race occurs
+    // when a download finishes and gets renamed to its final size.
+    LaunchedEffect(refreshTrigger, pollEpoch) {
         var prevActiveIds = active.map { it.downloadId }.toSet()
-        while (active.isNotEmpty()) {
+        while (prevActiveIds.isNotEmpty()) {
             delay(ACTIVE_POLL_INTERVAL_MS)
             val polled = pollActiveDownloads(downloader, speedTrackers)
             val nextIds = polled.map { it.downloadId }.toSet()
-            active = polled
             if (nextIds != prevActiveIds) {
-                prevActiveIds = nextIds
                 val snapshot =
                     loadDownloadsSnapshot(database, repository, appPreferences, downloadsDir)
                 movies = snapshot.movies
                 shows = snapshot.shows
                 usedBytes = snapshot.usedBytes
                 freeBytes = snapshot.freeBytes
+                prevActiveIds = nextIds
             }
+            active = polled
         }
     }
 
@@ -544,6 +596,8 @@ fun DesktopDownloadsScreen(
             items(active, key = { "active-${it.downloadId}" }) { entry ->
                 DesktopActiveDownloadRow(
                     entry = entry,
+                    baseUrl = baseUrl,
+                    filesDir = filesDir,
                     onTogglePause = {
                         scope.launch {
                             if (entry.progress.status == DownloadStatus.RUNNING) {
@@ -579,6 +633,8 @@ fun DesktopDownloadsScreen(
                 DesktopDownloadedMovieCard(
                     movie = movie,
                     subtitle = subtitle,
+                    baseUrl = baseUrl,
+                    filesDir = filesDir,
                     isSelectionMode = isSelectionMode,
                     isSelected = movie.id in selectedMovieIds,
                     onToggleSelect = {
@@ -607,6 +663,8 @@ fun DesktopDownloadsScreen(
                     seasonNumbers = entry.seasonNumbers,
                     episodeCount = entry.episodes.size,
                     totalDiskSize = entry.totalDiskSize,
+                    baseUrl = baseUrl,
+                    filesDir = filesDir,
                     isSelectionMode = isSelectionMode,
                     isSelected = entry.show.id in selectedShowIds,
                     onToggleSelect = {
@@ -775,11 +833,15 @@ fun DesktopShowDownloadsScreen(
     database: ServerDatabaseDao = koinInject(),
     appPreferences: AppPreferences = koinInject(),
     downloader: Downloader = koinInject(),
+    platformPaths: PlatformPaths = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
+    val baseUrl = remember(repository) { runCatching { repository.getBaseUrl() }.getOrDefault("") }
+    val filesDir = remember(platformPaths) { platformPaths.filesDir.toString() }
     var loading by remember { mutableStateOf(true) }
     var episodes by remember { mutableStateOf<List<FindroidEpisode>>(emptyList()) }
     var activeForShow by remember { mutableStateOf<List<ActiveDownloadEntry>>(emptyList()) }
+    var pollEpoch by remember { mutableIntStateOf(0) }
     val speedTrackers = remember { mutableMapOf<Long, DownloadSpeedTracker>() }
     val hideSpoilers = remember {
         runCatching { appPreferences.getValue(appPreferences.hideEpisodeSpoilers) }
@@ -793,23 +855,27 @@ fun DesktopShowDownloadsScreen(
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
 
     suspend fun reloadShow() {
-        val userId = runCatching { repository.getUserId() }.getOrNull()
+        val userId =
+            try {
+                repository.getUserId()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
         val loadedEps =
             if (userId != null) {
                 withContext(Dispatchers.IO) {
-                    runCatching {
-                            database.getDownloadedEpisodesByShowAndUser(showId, userId).map {
-                                it.toFindroidEpisode(database, userId)
-                            }
+                    try {
+                        database.getDownloadedEpisodesByShowAndUser(showId, userId).map {
+                            it.toFindroidEpisode(database, userId)
                         }
-                        .onFailure {
-                            Logger.w(
-                                DOWNLOADS_LOG_TAG,
-                                "Failed to load show episodes show=$showId",
-                                it,
-                            )
-                        }
-                        .getOrDefault(emptyList())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Logger.w(DOWNLOADS_LOG_TAG, "Failed to load show episodes show=$showId", e)
+                        emptyList()
+                    }
                 }
             } else {
                 emptyList()
@@ -818,6 +884,7 @@ fun DesktopShowDownloadsScreen(
         episodes = loadedEps
         activeForShow = activeAll.filter { (it.item as? FindroidEpisode)?.seriesId == showId }
         loading = false
+        pollEpoch++
     }
 
     LaunchedEffect(showId, refreshTrigger) {
@@ -825,20 +892,46 @@ fun DesktopShowDownloadsScreen(
         reloadShow()
     }
 
-    LaunchedEffect(activeForShow.isNotEmpty()) {
+    LaunchedEffect(showId, refreshTrigger, pollEpoch) {
         var prevIds = activeForShow.map { it.downloadId }.toSet()
-        while (activeForShow.isNotEmpty()) {
+        while (prevIds.isNotEmpty()) {
             delay(ACTIVE_POLL_INTERVAL_MS)
             val polled =
                 pollActiveDownloads(downloader, speedTrackers).filter {
                     (it.item as? FindroidEpisode)?.seriesId == showId
                 }
             val nextIds = polled.map { it.downloadId }.toSet()
-            activeForShow = polled
             if (nextIds != prevIds) {
+                val userId =
+                    try {
+                        repository.getUserId()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                if (userId != null) {
+                    episodes =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                database.getDownloadedEpisodesByShowAndUser(showId, userId).map {
+                                    it.toFindroidEpisode(database, userId)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Logger.w(
+                                    DOWNLOADS_LOG_TAG,
+                                    "Failed to reload show episodes show=$showId",
+                                    e,
+                                )
+                                emptyList()
+                            }
+                        }
+                }
                 prevIds = nextIds
-                reloadShow()
             }
+            activeForShow = polled
         }
     }
 
@@ -872,6 +965,8 @@ fun DesktopShowDownloadsScreen(
         activeByEpId = activeByEpId,
         totalEpisodeCount = mergedEpisodes.size,
         totalBytes = totalBytes,
+        baseUrl = baseUrl,
+        filesDir = filesDir,
         hideSpoilers = hideSpoilers,
         isSelectionMode = isSelectionMode,
         selectedEpisodeIds = selectedEpisodeIds,
@@ -1015,6 +1110,8 @@ private fun DesktopShowDownloadsContent(
     activeByEpId: Map<Uuid, ActiveDownloadEntry>,
     totalEpisodeCount: Int,
     totalBytes: Long,
+    baseUrl: String = "",
+    filesDir: String = "",
     hideSpoilers: Boolean,
     isSelectionMode: Boolean,
     selectedEpisodeIds: Set<Uuid>,
@@ -1134,6 +1231,8 @@ private fun DesktopShowDownloadsContent(
                     DesktopDownloadedEpisodeTile(
                         episode = ep,
                         activeEntry = activeByEpId[ep.id],
+                        baseUrl = baseUrl,
+                        filesDir = filesDir,
                         hideSpoiler = hideSpoilers && !ep.played,
                         isSelectionMode = isSelectionMode,
                         isSelected = ep.id in selectedEpisodeIds,
@@ -1290,6 +1389,8 @@ private fun formatActiveStatusText(entry: ActiveDownloadEntry): Pair<Float?, Str
 @Composable
 private fun DesktopActiveDownloadRow(
     entry: ActiveDownloadEntry,
+    baseUrl: String = "",
+    filesDir: String = "",
     onTogglePause: () -> Unit,
     onCancelClick: () -> Unit,
 ) {
@@ -1325,7 +1426,15 @@ private fun DesktopActiveDownloadRow(
                 modifier = Modifier.width(52.dp).aspectRatio(2f / 3f),
             ) {
                 val posterImg = entry.item.posterImage()
-                val url = posterImg?.uri.toOptimizedImageModel(widthDp = 52.dp, heightDp = 78.dp)
+                val resolvedUri =
+                    resolveDownloadedImageUri(
+                        itemId = (entry.item as? FindroidEpisode)?.seriesId ?: entry.item.id,
+                        rawUri = posterImg?.uri,
+                        imageType = "Primary",
+                        baseUrl = baseUrl,
+                        filesDir = filesDir,
+                    )
+                val url = resolvedUri.toOptimizedImageModel(widthDp = 52.dp, heightDp = 78.dp)
                 val blur =
                     remember(posterImg?.blurHash) {
                         posterImg?.blurHash.toBlurHashPainter(width = 24, height = 36)
@@ -1419,6 +1528,8 @@ private fun DesktopActiveDownloadRow(
 private fun DesktopDownloadedMovieCard(
     movie: FindroidMovie,
     subtitle: String,
+    baseUrl: String = "",
+    filesDir: String = "",
     isSelectionMode: Boolean,
     isSelected: Boolean,
     onToggleSelect: () -> Unit,
@@ -1447,7 +1558,15 @@ private fun DesktopDownloadedMovieCard(
                 modifier = Modifier.width(56.dp).aspectRatio(2f / 3f),
             ) {
                 val posterImg = movie.posterImage()
-                val url = posterImg?.uri.toOptimizedImageModel(widthDp = 56.dp, heightDp = 84.dp)
+                val resolvedUri =
+                    resolveDownloadedImageUri(
+                        itemId = movie.id,
+                        rawUri = posterImg?.uri,
+                        imageType = "Primary",
+                        baseUrl = baseUrl,
+                        filesDir = filesDir,
+                    )
+                val url = resolvedUri.toOptimizedImageModel(widthDp = 56.dp, heightDp = 84.dp)
                 val blurPlaceholder =
                     remember(posterImg?.blurHash) {
                         posterImg?.blurHash.toBlurHashPainter(width = 24, height = 36)
@@ -1523,6 +1642,8 @@ private fun DesktopDownloadedShowSummaryCard(
     seasonNumbers: List<Int>,
     episodeCount: Int,
     totalDiskSize: Long,
+    baseUrl: String = "",
+    filesDir: String = "",
     isSelectionMode: Boolean,
     isSelected: Boolean,
     onToggleSelect: () -> Unit,
@@ -1557,8 +1678,15 @@ private fun DesktopDownloadedShowSummaryCard(
                 modifier = Modifier.width(56.dp).aspectRatio(2f / 3f),
             ) {
                 val posterImg = show.posterImage()
-                val showUrl =
-                    posterImg?.uri.toOptimizedImageModel(widthDp = 56.dp, heightDp = 84.dp)
+                val resolvedUri =
+                    resolveDownloadedImageUri(
+                        itemId = show.id,
+                        rawUri = posterImg?.uri,
+                        imageType = "Primary",
+                        baseUrl = baseUrl,
+                        filesDir = filesDir,
+                    )
+                val showUrl = resolvedUri.toOptimizedImageModel(widthDp = 56.dp, heightDp = 84.dp)
                 val showBlur =
                     remember(posterImg?.blurHash) {
                         posterImg?.blurHash.toBlurHashPainter(width = 24, height = 36)
@@ -1623,6 +1751,8 @@ private fun DesktopDownloadedShowSummaryCard(
 private fun DesktopDownloadedEpisodeTile(
     episode: FindroidEpisode,
     activeEntry: ActiveDownloadEntry?,
+    baseUrl: String = "",
+    filesDir: String = "",
     hideSpoiler: Boolean,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -1670,7 +1800,15 @@ private fun DesktopDownloadedEpisodeTile(
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val img = episode.backdropImage()
-                    val url = img?.uri.toOptimizedImageModel(widthDp = 136.dp, heightDp = 76.dp)
+                    val resolvedUri =
+                        resolveDownloadedImageUri(
+                            itemId = episode.id,
+                            rawUri = img?.uri,
+                            imageType = "Primary",
+                            baseUrl = baseUrl,
+                            filesDir = filesDir,
+                        )
+                    val url = resolvedUri.toOptimizedImageModel(widthDp = 136.dp, heightDp = 76.dp)
                     val blur =
                         remember(img?.blurHash) {
                             img?.blurHash.toBlurHashPainter(width = 48, height = 27)
