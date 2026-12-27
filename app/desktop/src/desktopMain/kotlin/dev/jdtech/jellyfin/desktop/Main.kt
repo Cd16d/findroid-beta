@@ -1812,7 +1812,7 @@ private fun ApplicationScope.DesktopRoot() {
                             },
                             isSyncPlayActive = syncPlayState.isActive,
                             syncPlayLabel = syncPlaySummary,
-                            showRemoteFab = castEnabled && !remoteState.isConnected,
+                            showRemoteButton = castEnabled,
                             onOpenSyncPlay = {
                                 syncPlayViewModel.refreshGroups()
                                 appState.isSyncPlayOpen = true

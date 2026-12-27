@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -192,6 +190,7 @@ fun DesktopWindowTitleBar(
     showBack: Boolean = false,
     onBack: () -> Unit = {},
     leadingContent: (@Composable () -> Unit)? = null,
+    trailingActions: (@Composable () -> Unit)? = null,
     isDraggable: Boolean = true,
     lightContent: Boolean = false,
     onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
@@ -236,6 +235,26 @@ fun DesktopWindowTitleBar(
             }
 
             Spacer(modifier = Modifier.weight(1f).fillMaxHeight())
+
+            if (trailingActions != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(end = 4.dp),
+                ) {
+                    trailingActions()
+                }
+                Box(
+                    modifier =
+                        Modifier.padding(horizontal = 4.dp)
+                            .width(1.dp)
+                            .height(18.dp)
+                            .background(
+                                if (lightContent) Color.White.copy(alpha = 0.25f)
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            ),
+                )
+            }
 
             DesktopWindowControlButtons(
                 isMaximized = isMaximized,
@@ -373,7 +392,7 @@ fun DesktopShell(
     isSyncPlayActive: Boolean = false,
     syncPlayLabel: String? = null,
     onOpenSyncPlay: () -> Unit = {},
-    showRemoteFab: Boolean = !isRemoteConnected,
+    showRemoteButton: Boolean = true,
     isDraggable: Boolean = true,
     onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
     onSnapMaximize: (() -> Unit)? = null,
@@ -425,6 +444,55 @@ fun DesktopShell(
                         )
                     }
                 },
+                trailingActions =
+                    if (showRemoteButton) {
+                        {
+                            val castInteraction = remember { MutableInteractionSource() }
+                            val isCastHovered by castInteraction.collectIsHoveredAsState()
+                            val castContainer =
+                                when {
+                                    isRemoteConnected -> MaterialTheme.colorScheme.primaryContainer
+                                    isCastHovered ->
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                    else -> Color.Transparent
+                                }
+                            val castTint =
+                                if (isRemoteConnected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(
+                                modifier =
+                                    Modifier.size(34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(castContainer)
+                                        .hoverable(castInteraction)
+                                        .clickable(
+                                            interactionSource = castInteraction,
+                                            indication = null,
+                                            onClick = onOpenRemoteDevices,
+                                        ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_cast),
+                                    contentDescription = stringResource(Res.string.remote_devices),
+                                    tint = castTint,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                if (isRemoteConnected) {
+                                    Box(
+                                        modifier =
+                                            Modifier.align(Alignment.TopEnd)
+                                                .padding(5.dp)
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
             )
 
             // Main body: collapsible sidebar + rounded inset content card (+ optional remote
@@ -648,24 +716,6 @@ fun DesktopShell(
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
-                            }
-                        }
-
-                        if (showRemoteFab) {
-                            FloatingActionButton(
-                                onClick = onOpenRemoteDevices,
-                                shape = RoundedCornerShape(16.dp),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                elevation = FloatingActionButtonDefaults.elevation(4.dp, 6.dp),
-                                modifier =
-                                    Modifier.align(Alignment.BottomEnd).padding(24.dp).zIndex(20f),
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_cast),
-                                    contentDescription = stringResource(Res.string.remote_devices),
-                                    modifier = Modifier.size(24.dp),
-                                )
                             }
                         }
                     }
