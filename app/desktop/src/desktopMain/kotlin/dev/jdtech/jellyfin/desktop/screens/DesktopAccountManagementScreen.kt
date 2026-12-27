@@ -60,6 +60,9 @@ import dev.jdtech.jellyfin.desktop.account.DesktopAccountManagementViewModel
 import dev.jdtech.jellyfin.desktop.components.DesktopAccountUnlockOverlay
 import dev.jdtech.jellyfin.desktop.components.DesktopPinSetupDialog
 import dev.jdtech.jellyfin.desktop.resources.Res
+import dev.jdtech.jellyfin.desktop.resources.account_biometric_enable_prompt
+import dev.jdtech.jellyfin.desktop.resources.account_biometric_unlock
+import dev.jdtech.jellyfin.desktop.resources.account_biometric_unlock_sub
 import dev.jdtech.jellyfin.desktop.resources.account_lock_timeout
 import dev.jdtech.jellyfin.desktop.resources.account_lock_timeout_1m
 import dev.jdtech.jellyfin.desktop.resources.account_lock_timeout_5m
@@ -103,6 +106,7 @@ import dev.jdtech.jellyfin.desktop.resources.ic_camera
 import dev.jdtech.jellyfin.desktop.resources.ic_chevron_down
 import dev.jdtech.jellyfin.desktop.resources.ic_eye
 import dev.jdtech.jellyfin.desktop.resources.ic_eye_off
+import dev.jdtech.jellyfin.desktop.resources.ic_fingerprint
 import dev.jdtech.jellyfin.desktop.resources.ic_key
 import dev.jdtech.jellyfin.desktop.resources.ic_lock
 import dev.jdtech.jellyfin.desktop.resources.ic_log_out
@@ -158,6 +162,7 @@ fun DesktopAccountManagementScreen(
     var pendingPinVerification by remember { mutableStateOf<PendingPinVerification?>(null) }
 
     val selectPhotoTitle = stringResource(Res.string.account_photo_select_title)
+    val biometricEnablePrompt = stringResource(Res.string.account_biometric_enable_prompt)
 
     LaunchedEffect(userId) { viewModel.load(userId) }
 
@@ -213,6 +218,9 @@ fun DesktopAccountManagementScreen(
                 }
             },
             onChangePin = { pendingPinVerification = PendingPinVerification.CHANGE_PIN },
+            onToggleBiometric = { enabled ->
+                viewModel.setBiometricEnabled(enabled, biometricEnablePrompt)
+            },
             onSelectTimeout = viewModel::setLockTimeout,
             onChangePassword = {
                 viewModel.resetPasswordFlow()
@@ -337,6 +345,7 @@ private fun DesktopAccountManagementContent(
     onRemovePhoto: () -> Unit,
     onTogglePin: (Boolean) -> Unit,
     onChangePin: () -> Unit,
+    onToggleBiometric: (Boolean) -> Unit,
     onSelectTimeout: (AccountLockTimeout) -> Unit,
     onChangePassword: () -> Unit,
     onSignOut: () -> Unit,
@@ -453,7 +462,13 @@ private fun DesktopAccountManagementContent(
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
                         )
-                        val securityItemCount = if (user.isLocked) 3 else 1
+                        val showBiometricRow = user.isLocked && state.isBiometricAvailable
+                        val securityItemCount =
+                            when {
+                                !user.isLocked -> 1
+                                showBiometricRow -> 4
+                                else -> 3
+                            }
                         Surface(
                             shape = CentralShapes.getGroupShape(0, securityItemCount),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -520,8 +535,57 @@ private fun DesktopAccountManagementContent(
                                 }
                             }
 
+                            if (showBiometricRow) {
+                                Surface(
+                                    shape = CentralShapes.getGroupShape(2, securityItemCount),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier =
+                                            Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_fingerprint),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text =
+                                                    stringResource(
+                                                        Res.string.account_biometric_unlock,
+                                                    ),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            Text(
+                                                text =
+                                                    stringResource(
+                                                        Res.string.account_biometric_unlock_sub,
+                                                    ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = user.biometricEnabled,
+                                            enabled = !state.isVerifyingBiometric,
+                                            onCheckedChange = onToggleBiometric,
+                                        )
+                                    }
+                                }
+                            }
+
                             Surface(
-                                shape = CentralShapes.getGroupShape(2, securityItemCount),
+                                shape =
+                                    CentralShapes.getGroupShape(
+                                        if (showBiometricRow) 3 else 2,
+                                        securityItemCount,
+                                    ),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -879,6 +943,7 @@ private fun DesktopAccountManagementUnlockedPreview() {
             onRemovePhoto = {},
             onTogglePin = {},
             onChangePin = {},
+            onToggleBiometric = {},
             onSelectTimeout = {},
             onChangePassword = {},
             onSignOut = {},
@@ -901,10 +966,12 @@ private fun DesktopAccountManagementPinEnabledPreview() {
                             lockType = "PIN",
                             lockHash = "hash",
                             lockSalt = "salt",
+                            biometricEnabled = true,
                             lockTimeout = AccountLockTimeout.FIVE_MINUTES.name,
                         ),
                     serverName = "Home Jellyfin",
                     hasProfilePhoto = true,
+                    isBiometricAvailable = true,
                 ),
             snackbarHostState = remember { SnackbarHostState() },
             onBack = {},
@@ -912,6 +979,7 @@ private fun DesktopAccountManagementPinEnabledPreview() {
             onRemovePhoto = {},
             onTogglePin = {},
             onChangePin = {},
+            onToggleBiometric = {},
             onSelectTimeout = {},
             onChangePassword = {},
             onSignOut = {},

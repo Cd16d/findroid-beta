@@ -43,6 +43,9 @@ data class DesktopAccountUnlockState(
     val isForgotDialogOpen: Boolean = false,
     val isVerifyingPassword: Boolean = false,
     val passwordError: UnlockPasswordError? = null,
+    val isBiometricAvailable: Boolean = false,
+    val isBiometricInProgress: Boolean = false,
+    val biometricError: Boolean = false,
 )
 
 sealed interface DesktopAccountUnlockEvent {
@@ -63,6 +66,12 @@ class DesktopAccountUnlockViewModel(
     private val setupRepository: SetupRepository,
     private val userAvatarStore: UserAvatarStore,
     private val serverConnectionManager: ServerConnectionMonitor,
+    private val biometricAvailabilityProvider: suspend () -> Boolean = {
+        DesktopBiometricAuthenticator.isAvailable()
+    },
+    private val biometricAuthenticator: suspend (String) -> BiometricVerifyResult = {
+        DesktopBiometricAuthenticator.authenticate(it)
+    },
 ) : ViewModel() {
     internal var clock: () -> Long = { System.currentTimeMillis() }
 
@@ -74,6 +83,8 @@ class DesktopAccountUnlockViewModel(
 
     private var userJob: Job? = null
     private var countdownJob: Job? = null
+    private var biometricCheckJob: Job? = null
+    private var biometricJob: Job? = null
     private var initializedUserId: Uuid? = null
 
     init {
@@ -89,6 +100,10 @@ class DesktopAccountUnlockViewModel(
         userJob = null
         countdownJob?.cancel()
         countdownJob = null
+        biometricCheckJob?.cancel()
+        biometricCheckJob = null
+        biometricJob?.cancel()
+        biometricJob = null
         initializedUserId = null
         _state.value =
             DesktopAccountUnlockState(isOffline = serverConnectionManager.state.value.isOffline)
@@ -123,6 +138,19 @@ class DesktopAccountUnlockViewModel(
             startCountdown(user.lockoutUntilEpochMs)
         }
 
+        biometricCheckJob?.cancel()
+        biometricCheckJob =
+            if (user.biometricEnabled) {
+                viewModelScope.launch {
+                    val available = biometricAvailabilityProvider()
+                    if (initializedUserId == user.id) {
+                        _state.update { it.copy(isBiometricAvailable = available) }
+                    }
+                }
+            } else {
+                null
+            }
+
         userJob?.cancel()
         userJob = viewModelScope.launch {
             database.observeUser(user.id).collect { latest ->
@@ -141,12 +169,55 @@ class DesktopAccountUnlockViewModel(
         }
     }
 
+    fun triggerBiometricUnlock(reason: String) {
+        val current = _state.value
+        val user = current.user ?: return
+        if (current.isBiometricInProgress || current.lockoutRemainingSeconds > 0) return
+        if (!user.biometricEnabled) return
+        val userId = user.id
+
+        biometricJob?.cancel()
+        biometricJob = viewModelScope.launch {
+            _state.update { it.copy(isBiometricInProgress = true, biometricError = false) }
+            try {
+                // Prevent the Windows Security dialog stealing focus from re-locking the session.
+                accountSecurityManager.suppressNextBackgroundLock()
+                val result = biometricAuthenticator(reason)
+                if (initializedUserId != userId) return@launch
+                when (result) {
+                    BiometricVerifyResult.VERIFIED -> {
+                        Logger.i(TAG, "Windows Hello unlock succeeded for user=$userId")
+                        accountSecurityManager.onBiometricVerified(userId)
+                        _state.update {
+                            it.copy(
+                                enteredPin = "",
+                                attemptsRemaining = null,
+                                lockoutRemainingSeconds = 0,
+                                biometricError = false,
+                            )
+                        }
+                        eventsChannel.send(DesktopAccountUnlockEvent.Unlocked(userId))
+                    }
+                    BiometricVerifyResult.CANCELED -> Unit
+                    BiometricVerifyResult.NOT_AVAILABLE -> {
+                        _state.update { it.copy(isBiometricAvailable = false) }
+                    }
+                    BiometricVerifyResult.FAILED -> {
+                        _state.update { it.copy(biometricError = true) }
+                    }
+                }
+            } finally {
+                _state.update { it.copy(isBiometricInProgress = false) }
+            }
+        }
+    }
+
     fun onDigitPressed(digit: Int) {
         if (digit !in 0..9) return
         val current = _state.value
         if (current.lockoutRemainingSeconds > 0 || current.enteredPin.length >= PIN_LENGTH) return
         val nextPin = current.enteredPin + digit.toString()
-        _state.update { it.copy(enteredPin = nextPin) }
+        _state.update { it.copy(enteredPin = nextPin, biometricError = false) }
         if (nextPin.length == PIN_LENGTH) {
             submitPin(nextPin)
         }
@@ -174,6 +245,7 @@ class DesktopAccountUnlockViewModel(
                             enteredPin = "",
                             attemptsRemaining = null,
                             lockoutRemainingSeconds = 0,
+                            biometricError = false,
                         )
                     }
                     eventsChannel.send(DesktopAccountUnlockEvent.Unlocked(userId))
@@ -317,6 +389,8 @@ data class DesktopAccountManagementState(
     val passwordStep: Int = 1,
     val isUpdatingPassword: Boolean = false,
     val passwordError: AccountPasswordError? = null,
+    val isBiometricAvailable: Boolean = false,
+    val isVerifyingBiometric: Boolean = false,
 )
 
 sealed interface DesktopAccountManagementEvent {
@@ -340,6 +414,12 @@ class DesktopAccountManagementViewModel(
     private val userAvatarStore: UserAvatarStore,
     private val appPreferences: AppPreferences,
     private val serverConnectionManager: ServerConnectionMonitor,
+    private val biometricAvailabilityProvider: suspend () -> Boolean = {
+        DesktopBiometricAuthenticator.isAvailable()
+    },
+    private val biometricAuthenticator: suspend (String) -> BiometricVerifyResult = {
+        DesktopBiometricAuthenticator.authenticate(it)
+    },
 ) : ViewModel() {
     private val _state = MutableStateFlow(DesktopAccountManagementState())
     val state = _state.asStateFlow()
@@ -362,6 +442,13 @@ class DesktopAccountManagementViewModel(
     fun load(userId: Uuid) {
         if (loadedUserId == userId && observeJob?.isActive == true) return
         loadedUserId = userId
+
+        viewModelScope.launch {
+            val available = biometricAvailabilityProvider()
+            if (loadedUserId == userId) {
+                _state.update { it.copy(isBiometricAvailable = available) }
+            }
+        }
 
         observeJob?.cancel()
         observeJob = viewModelScope.launch {
@@ -485,6 +572,38 @@ class DesktopAccountManagementViewModel(
         viewModelScope.launch {
             Logger.d(TAG, "Setting lock timeout=${timeout.name} for user=$userId")
             accountSecurityManager.setLockTimeout(userId, timeout)
+        }
+    }
+
+    fun setBiometricEnabled(enabled: Boolean, confirmPrompt: String) {
+        val user = _state.value.user ?: return
+        if (!enabled) {
+            viewModelScope.launch {
+                Logger.i(TAG, "Disabling Windows Hello unlock for user=${user.id}")
+                accountSecurityManager.setBiometricEnabled(user.id, false)
+            }
+            return
+        }
+        if (!user.isLocked || _state.value.isVerifyingBiometric) return
+        viewModelScope.launch {
+            _state.update { it.copy(isVerifyingBiometric = true) }
+            try {
+                // Prevent the Windows Security dialog stealing focus from re-locking the session.
+                accountSecurityManager.suppressNextBackgroundLock()
+                when (biometricAuthenticator(confirmPrompt)) {
+                    BiometricVerifyResult.VERIFIED -> {
+                        Logger.i(TAG, "Enabled Windows Hello unlock for user=${user.id}")
+                        accountSecurityManager.setBiometricEnabled(user.id, true)
+                    }
+                    BiometricVerifyResult.NOT_AVAILABLE -> {
+                        _state.update { it.copy(isBiometricAvailable = false) }
+                    }
+                    BiometricVerifyResult.CANCELED,
+                    BiometricVerifyResult.FAILED -> Unit
+                }
+            } finally {
+                _state.update { it.copy(isVerifyingBiometric = false) }
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.desktop.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,9 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +66,7 @@ import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountUnlockEvent
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountUnlockState
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountUnlockViewModel
+import dev.jdtech.jellyfin.desktop.account.DesktopDeviceCapabilities
 import dev.jdtech.jellyfin.desktop.account.UnlockPasswordError
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.cancel
@@ -70,9 +74,12 @@ import dev.jdtech.jellyfin.desktop.resources.close
 import dev.jdtech.jellyfin.desktop.resources.ic_delete_left
 import dev.jdtech.jellyfin.desktop.resources.ic_eye
 import dev.jdtech.jellyfin.desktop.resources.ic_eye_off
+import dev.jdtech.jellyfin.desktop.resources.ic_fingerprint
 import dev.jdtech.jellyfin.desktop.resources.ic_lock
 import dev.jdtech.jellyfin.desktop.resources.ic_x
 import dev.jdtech.jellyfin.desktop.resources.pin_backspace
+import dev.jdtech.jellyfin.desktop.resources.pin_biometric_failed
+import dev.jdtech.jellyfin.desktop.resources.pin_biometric_prompt
 import dev.jdtech.jellyfin.desktop.resources.pin_clear
 import dev.jdtech.jellyfin.desktop.resources.pin_confirm_new
 import dev.jdtech.jellyfin.desktop.resources.pin_enter_new
@@ -82,13 +89,17 @@ import dev.jdtech.jellyfin.desktop.resources.pin_forgot
 import dev.jdtech.jellyfin.desktop.resources.pin_forgot_desc
 import dev.jdtech.jellyfin.desktop.resources.pin_forgot_offline
 import dev.jdtech.jellyfin.desktop.resources.pin_forgot_title
+import dev.jdtech.jellyfin.desktop.resources.pin_hide_keypad
+import dev.jdtech.jellyfin.desktop.resources.pin_keyboard_hint
 import dev.jdtech.jellyfin.desktop.resources.pin_locked_out_seconds
 import dev.jdtech.jellyfin.desktop.resources.pin_mismatch_error
 import dev.jdtech.jellyfin.desktop.resources.pin_network_error
 import dev.jdtech.jellyfin.desktop.resources.pin_remove_account
 import dev.jdtech.jellyfin.desktop.resources.pin_remove_account_confirm_desc
 import dev.jdtech.jellyfin.desktop.resources.pin_remove_account_confirm_title
+import dev.jdtech.jellyfin.desktop.resources.pin_show_keypad
 import dev.jdtech.jellyfin.desktop.resources.pin_switch_profile
+import dev.jdtech.jellyfin.desktop.resources.pin_unlock_biometric
 import dev.jdtech.jellyfin.desktop.resources.pin_verify_password
 import dev.jdtech.jellyfin.desktop.resources.pin_wrong_attempts_remaining
 import dev.jdtech.jellyfin.desktop.resources.pin_wrong_password
@@ -122,10 +133,25 @@ fun DesktopAccountUnlockOverlay(
     viewModel: DesktopAccountUnlockViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    val targetUser = state.user ?: user
     var showRemoveConfirm by remember { mutableStateOf(false) }
+    var biometricAutoTriggered by remember(user.id) { mutableStateOf(false) }
+    val biometricPrompt = stringResource(Res.string.pin_biometric_prompt, targetUser.name)
 
     LaunchedEffect(user.id) { viewModel.initialize(user) }
     DisposableEffect(user.id) { onDispose { viewModel.reset() } }
+
+    LaunchedEffect(targetUser.id, state.isBiometricAvailable) {
+        if (
+            !biometricAutoTriggered &&
+                state.isBiometricAvailable &&
+                targetUser.biometricEnabled &&
+                state.lockoutRemainingSeconds == 0
+        ) {
+            biometricAutoTriggered = true
+            viewModel.triggerBiometricUnlock(biometricPrompt)
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -137,7 +163,7 @@ fun DesktopAccountUnlockOverlay(
     }
 
     DesktopAccountUnlockContent(
-        state = state.copy(user = state.user ?: user),
+        state = state.copy(user = targetUser),
         isDismissible = isDismissible,
         canSwitchProfile = canSwitchProfile,
         onDigitPressed = viewModel::onDigitPressed,
@@ -146,6 +172,7 @@ fun DesktopAccountUnlockOverlay(
         onForgotPin = viewModel::openForgotDialog,
         onSwitchProfile = onSwitchProfile,
         onDismiss = onDismiss,
+        onTriggerBiometric = { viewModel.triggerBiometricUnlock(biometricPrompt) },
         modifier = modifier.zIndex(200f),
     )
 
@@ -305,10 +332,13 @@ fun DesktopAccountUnlockContent(
     onSwitchProfile: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onTriggerBiometric: () -> Unit = {},
+    initialShowKeypad: Boolean = !remember { DesktopDeviceCapabilities.hasPhysicalKeyboard() },
 ) {
     val user = state.user
     val focusRequester = remember { FocusRequester() }
     val shakeOffset = remember { Animatable(0f) }
+    var showKeypad by remember { mutableStateOf(initialShowKeypad) }
 
     LaunchedEffect(state.errorTrigger) {
         if (state.errorTrigger > 0) {
@@ -332,6 +362,7 @@ fun DesktopAccountUnlockContent(
                 stringResource(Res.string.pin_locked_out_seconds, state.lockoutRemainingSeconds)
             state.attemptsRemaining != null ->
                 stringResource(Res.string.pin_wrong_attempts_remaining, state.attemptsRemaining)
+            state.biometricError -> stringResource(Res.string.pin_biometric_failed)
             else -> null
         }
 
@@ -431,15 +462,58 @@ fun DesktopAccountUnlockContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.height(20.dp),
+                    modifier = Modifier.heightIn(min = 20.dp),
                 )
 
-                PinNumericKeypad(
-                    enabled = !isLockedOut,
-                    onDigitPressed = onDigitPressed,
-                    onClear = onClearPin,
-                    onBackspace = onBackspace,
-                )
+                if (!showKeypad) {
+                    Text(
+                        text = stringResource(Res.string.pin_keyboard_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                AnimatedVisibility(visible = showKeypad) {
+                    PinNumericKeypad(
+                        enabled = !isLockedOut,
+                        onDigitPressed = onDigitPressed,
+                        onClear = onClearPin,
+                        onBackspace = onBackspace,
+                    )
+                }
+
+                if (state.isBiometricAvailable && user?.biometricEnabled == true && !isLockedOut) {
+                    FilledTonalButton(
+                        onClick = onTriggerBiometric,
+                        enabled = !state.isBiometricInProgress,
+                        shape = CircleShape,
+                    ) {
+                        if (state.isBiometricInProgress) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_fingerprint),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(Res.string.pin_unlock_biometric))
+                    }
+                }
+
+                TextButton(onClick = { showKeypad = !showKeypad }) {
+                    Text(
+                        stringResource(
+                            if (showKeypad) Res.string.pin_hide_keypad
+                            else Res.string.pin_show_keypad,
+                        ),
+                    )
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -484,11 +558,13 @@ private fun DesktopPinSetupContent(
     onPinConfirmed: (String) -> Unit,
     modifier: Modifier = Modifier,
     initialMismatch: Boolean = false,
+    initialShowKeypad: Boolean = !remember { DesktopDeviceCapabilities.hasPhysicalKeyboard() },
 ) {
     var firstPin by remember { mutableStateOf<String?>(null) }
     var currentInput by remember { mutableStateOf("") }
     var hasMismatch by remember { mutableStateOf(initialMismatch) }
     var mismatchTrigger by remember { mutableIntStateOf(0) }
+    var showKeypad by remember { mutableStateOf(initialShowKeypad) }
 
     val focusRequester = remember { FocusRequester() }
     val shakeOffset = remember { Animatable(0f) }
@@ -617,25 +693,50 @@ private fun DesktopPinSetupContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.height(20.dp),
+                        modifier = Modifier.heightIn(min = 20.dp),
                     )
-                    PinNumericKeypad(
-                        enabled = true,
-                        onDigitPressed = { digit ->
-                            if (currentInput.length < DesktopAccountUnlockViewModel.PIN_LENGTH) {
-                                hasMismatch = false
-                                currentInput += digit.toString()
-                            }
-                        },
-                        onClear = { currentInput = "" },
-                        onBackspace = {
-                            if (currentInput.isNotEmpty()) {
-                                currentInput = currentInput.dropLast(1)
-                            }
-                        },
-                    )
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(Res.string.cancel))
+                    if (!showKeypad) {
+                        Text(
+                            text = stringResource(Res.string.pin_keyboard_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    AnimatedVisibility(visible = showKeypad) {
+                        PinNumericKeypad(
+                            enabled = true,
+                            onDigitPressed = { digit ->
+                                if (
+                                    currentInput.length < DesktopAccountUnlockViewModel.PIN_LENGTH
+                                ) {
+                                    hasMismatch = false
+                                    currentInput += digit.toString()
+                                }
+                            },
+                            onClear = { currentInput = "" },
+                            onBackspace = {
+                                if (currentInput.isNotEmpty()) {
+                                    currentInput = currentInput.dropLast(1)
+                                }
+                            },
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { showKeypad = !showKeypad }) {
+                            Text(
+                                stringResource(
+                                    if (showKeypad) Res.string.pin_hide_keypad
+                                    else Res.string.pin_show_keypad,
+                                ),
+                            )
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(Res.string.cancel))
+                        }
                     }
                 }
             }
@@ -794,8 +895,10 @@ private fun DesktopAccountUnlockPreview() {
                                 lockType = "PIN",
                                 lockHash = "hash",
                                 lockSalt = "salt",
+                                biometricEnabled = true,
                             ),
                         enteredPin = "12",
+                        isBiometricAvailable = true,
                     ),
                 isDismissible = true,
                 canSwitchProfile = true,
@@ -805,6 +908,7 @@ private fun DesktopAccountUnlockPreview() {
                 onForgotPin = {},
                 onSwitchProfile = {},
                 onDismiss = {},
+                initialShowKeypad = false,
             )
         }
     }
@@ -838,6 +942,7 @@ private fun DesktopAccountUnlockErrorPreview() {
                 onForgotPin = {},
                 onSwitchProfile = {},
                 onDismiss = {},
+                initialShowKeypad = true,
             )
         }
     }
@@ -852,6 +957,7 @@ private fun DesktopPinSetupPreview() {
                 onDismiss = {},
                 onPinConfirmed = {},
                 initialMismatch = true,
+                initialShowKeypad = true,
             )
         }
     }
