@@ -696,8 +696,8 @@ private fun DesktopEpisodeCardRow(
                     text =
                         stringResource(
                             Res.string.episode_code,
-                            episode.parentIndexNumber,
-                            episode.indexNumber,
+                            episode.parentIndexNumber.toString().padStart(2, '0'),
+                            episode.indexNumber.toString().padStart(2, '0'),
                         ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -792,7 +792,7 @@ fun DesktopEpisodeDetailScreen(
             DetailBackdropHeader(
                 item = item,
                 meta =
-                    "${item.seriesName} • ${stringResource(Res.string.episode_code, item.parentIndexNumber, item.indexNumber)}",
+                    "${item.seriesName} • ${stringResource(Res.string.episode_code, item.parentIndexNumber.toString().padStart(2, '0'), item.indexNumber.toString().padStart(2, '0'))}",
                 hasRemoteDevice = hasRemoteDevice,
                 hideBackdrop = hideSpoiler,
                 trailerUrl = null,

@@ -102,7 +102,7 @@
     <string name="section_filmography">Known For</string>
     <string name="runtime_minutes">%1$d min</string>
     <string name="season_number">Season %1$d</string>
-    <string name="episode_code">S%1$02dE%2$02d</string>
+    <string name="episode_code">S%1$sE%2$s</string>
     <string name="person_born">Born %1$s</string>
 
     <!-- Downloads -->
@@ -255,7 +255,7 @@
     <string name="player_subtitle_options">Subtitle options</string>
     <string name="player_subtitle_sync">Subtitle synchronization</string>
     <string name="player_subtitle_delay_zero">0.0s</string>
-    <string name="player_subtitle_delay_format">%1$+.2fs</string>
+    <string name="player_subtitle_delay_format">%1$ss</string>
     <string name="player_subtitle_step_minus">-100ms</string>
     <string name="player_subtitle_step_plus">+100ms</string>
     <string name="player_subtitle_reset">Reset</string>
@@ -628,10 +628,10 @@
     <string name="syncplay_active_stream_fallback">Active group stream</string>
     <string name="syncplay_telemetry_rtt_ms">RTT %1$d ms</string>
     <string name="syncplay_telemetry_offset_ms">Offset %1$d ms</string>
-    <string name="syncplay_telemetry_drift_ms">Drift %1$+d ms</string>
+    <string name="syncplay_telemetry_drift_ms">Drift %1$s ms</string>
     <string name="syncplay_extra_offset_label">Extra time offset</string>
     <string name="syncplay_extra_offset_zero">0 ms</string>
-    <string name="syncplay_extra_offset_value">%1$+d ms</string>
+    <string name="syncplay_extra_offset_value">%1$s ms</string>
     <string name="syncplay_extra_offset_minus">-25 ms</string>
     <string name="syncplay_extra_offset_plus">+25 ms</string>
     <string name="syncplay_extra_offset_reset">Reset</string>

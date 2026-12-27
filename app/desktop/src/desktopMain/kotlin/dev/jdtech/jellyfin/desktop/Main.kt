@@ -535,10 +535,12 @@ private fun ApplicationScope.DesktopRoot() {
         if (syncPlayState.isActive && syncPlayTelemetry.isCalibrated) {
             val rttText =
                 stringResource(Res.string.syncplay_telemetry_rtt_ms, syncPlayTelemetry.rttMs)
+            val driftMs = syncPlayTelemetry.driftMs.roundToLong()
+            val driftSigned = if (driftMs >= 0L) "+$driftMs" else "$driftMs"
             val driftText =
                 stringResource(
                     Res.string.syncplay_telemetry_drift_ms,
-                    syncPlayTelemetry.driftMs.roundToLong(),
+                    driftSigned,
                 )
             "$rttText · $driftText"
         } else {

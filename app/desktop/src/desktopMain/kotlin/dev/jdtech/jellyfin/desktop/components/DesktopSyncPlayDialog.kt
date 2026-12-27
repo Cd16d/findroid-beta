@@ -768,11 +768,13 @@ private fun SyncPlayActiveGroupSection(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val driftMs = telemetry.driftMs.roundToLong()
+                    val driftSigned = if (driftMs >= 0L) "+$driftMs" else "$driftMs"
                     Text(
                         text =
                             stringResource(
                                 Res.string.syncplay_telemetry_drift_ms,
-                                telemetry.driftMs.roundToLong(),
+                                driftSigned,
                             ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -794,9 +796,12 @@ private fun SyncPlayActiveGroupSection(
                                 if (extraOffsetMs == 0L) {
                                     stringResource(Res.string.syncplay_extra_offset_zero)
                                 } else {
+                                    val offsetSigned =
+                                        if (extraOffsetMs > 0L) "+$extraOffsetMs"
+                                        else "$extraOffsetMs"
                                     stringResource(
                                         Res.string.syncplay_extra_offset_value,
-                                        extraOffsetMs,
+                                        offsetSigned,
                                     )
                                 },
                             style = MaterialTheme.typography.labelSmall,

@@ -981,8 +981,8 @@ private fun DesktopDownloadedShowCard(
                                         text =
                                             stringResource(
                                                 Res.string.episode_code,
-                                                ep.parentIndexNumber,
-                                                ep.indexNumber,
+                                                ep.parentIndexNumber.toString().padStart(2, '0'),
+                                                ep.indexNumber.toString().padStart(2, '0'),
                                             ),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
