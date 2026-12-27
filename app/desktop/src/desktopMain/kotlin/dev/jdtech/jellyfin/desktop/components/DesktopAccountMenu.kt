@@ -78,12 +78,10 @@ import dev.jdtech.jellyfin.desktop.resources.ic_info
 import dev.jdtech.jellyfin.desktop.resources.ic_lock
 import dev.jdtech.jellyfin.desktop.resources.ic_plus
 import dev.jdtech.jellyfin.desktop.resources.ic_quick_connect_code
-import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
 import dev.jdtech.jellyfin.desktop.resources.ic_user_settings
 import dev.jdtech.jellyfin.desktop.resources.ic_x
 import dev.jdtech.jellyfin.desktop.resources.manage_account
 import dev.jdtech.jellyfin.desktop.resources.manage_accounts
-import dev.jdtech.jellyfin.desktop.resources.nav_syncplay
 import dev.jdtech.jellyfin.desktop.resources.offline_mode
 import dev.jdtech.jellyfin.desktop.resources.quick_connect
 import dev.jdtech.jellyfin.desktop.resources.quick_connect_authorize
@@ -128,12 +126,10 @@ fun DesktopAccountMenuOverlay(
     onManageAccount: () -> Unit,
     onQuickConnectSubmit: (String) -> Unit,
     onClearQuickConnect: () -> Unit,
-    onOpenSyncPlay: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     sidebarWidth: Dp = 72.dp,
-    syncPlaySummary: String? = null,
     versionName: String = "1.2.1",
     versionCode: Int = 35,
 ) {
@@ -187,7 +183,6 @@ fun DesktopAccountMenuOverlay(
                     isAccountListExpanded = isAccountListExpanded,
                     baseUrl = baseUrl,
                     isOffline = isOffline,
-                    syncPlaySummary = syncPlaySummary,
                     versionName = versionName,
                     versionCode = versionCode,
                     onClose = onClose,
@@ -206,10 +201,6 @@ fun DesktopAccountMenuOverlay(
                         onManageAccount()
                     },
                     onOpenQuickConnect = { showQuickConnectDialog = true },
-                    onOpenSyncPlay = {
-                        onClose()
-                        onOpenSyncPlay()
-                    },
                     onOpenAbout = {
                         onClose()
                         onOpenAbout()
@@ -293,12 +284,10 @@ fun DesktopAccountMenuContent(
     onManageAccounts: () -> Unit,
     onManageAccount: () -> Unit,
     onOpenQuickConnect: () -> Unit,
-    onOpenSyncPlay: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenGithub: () -> Unit,
     onOpenKofi: () -> Unit,
     modifier: Modifier = Modifier,
-    syncPlaySummary: String? = null,
     versionName: String = "1.2.1",
     versionCode: Int = 35,
 ) {
@@ -365,9 +354,7 @@ fun DesktopAccountMenuContent(
             // Separate M3 Expressive blocks matching AccountMenuItemsList
             DesktopAccountMenuItemsList(
                 isOffline = isOffline,
-                syncPlaySummary = syncPlaySummary,
                 onOpenQuickConnect = onOpenQuickConnect,
-                onOpenSyncPlay = onOpenSyncPlay,
                 onOpenAbout = onOpenAbout,
                 onOpenGithub = onOpenGithub,
                 onOpenKofi = onOpenKofi,
@@ -692,9 +679,7 @@ private fun DesktopChangeAccountSection(
 @Composable
 private fun DesktopAccountMenuItemsList(
     isOffline: Boolean,
-    syncPlaySummary: String?,
     onOpenQuickConnect: () -> Unit,
-    onOpenSyncPlay: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenGithub: () -> Unit,
     onOpenKofi: () -> Unit,
@@ -729,40 +714,7 @@ private fun DesktopAccountMenuItemsList(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Block 2: SyncPlay
-        Surface(
-            onClick = onOpenSyncPlay,
-            enabled = !isOffline,
-            shape = CentralShapes.GroupSingle,
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DesktopAccountMenuRow(
-                headline = stringResource(Res.string.nav_syncplay),
-                headlineColor =
-                    if (isOffline) disabledColor else MaterialTheme.colorScheme.onSurface,
-                supporting = syncPlaySummary,
-                supportingColor =
-                    if (isOffline) disabledColor else MaterialTheme.colorScheme.primary,
-                leading = {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_syncplay),
-                        contentDescription = null,
-                        tint =
-                            when {
-                                isOffline -> disabledColor
-                                syncPlaySummary != null -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        modifier = Modifier.size(20.dp),
-                    )
-                },
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Block 3: About + GitHub + Ko-fi
+        // Block 2: About + GitHub + Ko-fi
         Column {
             Surface(
                 onClick = onOpenAbout,
@@ -869,7 +821,6 @@ private fun DesktopAccountMenuCollapsedPreview() {
                 isAccountListExpanded = false,
                 baseUrl = "",
                 isOffline = false,
-                syncPlaySummary = null,
                 onClose = {},
                 onToggleAccountList = {},
                 onSwitchUser = {},
@@ -877,7 +828,6 @@ private fun DesktopAccountMenuCollapsedPreview() {
                 onManageAccounts = {},
                 onManageAccount = {},
                 onOpenQuickConnect = {},
-                onOpenSyncPlay = {},
                 onOpenAbout = {},
                 onOpenGithub = {},
                 onOpenKofi = {},
@@ -902,7 +852,6 @@ private fun DesktopAccountMenuExpandedPreview() {
                 isAccountListExpanded = true,
                 baseUrl = "",
                 isOffline = false,
-                syncPlaySummary = "Movie Night (3)",
                 onClose = {},
                 onToggleAccountList = {},
                 onSwitchUser = {},
@@ -910,7 +859,6 @@ private fun DesktopAccountMenuExpandedPreview() {
                 onManageAccounts = {},
                 onManageAccount = {},
                 onOpenQuickConnect = {},
-                onOpenSyncPlay = {},
                 onOpenAbout = {},
                 onOpenGithub = {},
                 onOpenKofi = {},
@@ -942,7 +890,6 @@ private fun DesktopAccountMenuOfflinePreview() {
                 onManageAccounts = {},
                 onManageAccount = {},
                 onOpenQuickConnect = {},
-                onOpenSyncPlay = {},
                 onOpenAbout = {},
                 onOpenGithub = {},
                 onOpenKofi = {},

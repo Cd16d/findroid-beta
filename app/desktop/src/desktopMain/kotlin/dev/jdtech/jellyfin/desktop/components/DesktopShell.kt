@@ -1,7 +1,10 @@
 package dev.jdtech.jellyfin.desktop.components
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -50,6 +53,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.zIndex
@@ -89,6 +93,10 @@ import dev.jdtech.jellyfin.desktop.resources.search_shortcut_hint
 import dev.jdtech.jellyfin.desktop.resources.settings
 import dev.jdtech.jellyfin.desktop.resources.sidebar_collapse
 import dev.jdtech.jellyfin.desktop.resources.sidebar_expand
+import dev.jdtech.jellyfin.desktop.resources.titlebar_remote_devices_connected_tooltip
+import dev.jdtech.jellyfin.desktop.resources.titlebar_remote_devices_tooltip
+import dev.jdtech.jellyfin.desktop.resources.titlebar_syncplay_active_tooltip
+import dev.jdtech.jellyfin.desktop.resources.titlebar_syncplay_tooltip
 import dev.jdtech.jellyfin.desktop.resources.window_close
 import dev.jdtech.jellyfin.desktop.resources.window_maximize
 import dev.jdtech.jellyfin.desktop.resources.window_minimize
@@ -448,16 +456,36 @@ fun DesktopShell(
                     }
                 },
                 trailingActions = {
+                    val syncPlayTooltip =
+                        if (syncPlayLabel != null) {
+                            stringResource(
+                                Res.string.titlebar_syncplay_active_tooltip,
+                                syncPlayLabel,
+                            )
+                        } else {
+                            stringResource(Res.string.titlebar_syncplay_tooltip)
+                        }
                     DesktopTitleBarActionButton(
                         iconRes = Res.drawable.ic_syncplay,
-                        contentDescription = syncPlayLabel ?: stringResource(Res.string.nav_syncplay),
+                        contentDescription =
+                            syncPlayLabel ?: stringResource(Res.string.nav_syncplay),
+                        tooltipText = syncPlayTooltip,
                         isActive = isSyncPlayActive,
                         onClick = onOpenSyncPlay,
                     )
                     if (showRemoteButton) {
+                        val remoteTooltip =
+                            stringResource(
+                                if (isRemoteConnected) {
+                                    Res.string.titlebar_remote_devices_connected_tooltip
+                                } else {
+                                    Res.string.titlebar_remote_devices_tooltip
+                                },
+                            )
                         DesktopTitleBarActionButton(
                             iconRes = Res.drawable.ic_cast,
                             contentDescription = stringResource(Res.string.remote_devices),
+                            tooltipText = remoteTooltip,
                             isActive = isRemoteConnected,
                             onClick = onOpenRemoteDevices,
                         )
@@ -690,10 +718,12 @@ fun DesktopShell(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DesktopTitleBarActionButton(
     iconRes: DrawableResource,
     contentDescription: String,
+    tooltipText: String,
     isActive: Boolean,
     onClick: () -> Unit,
 ) {
@@ -708,34 +738,59 @@ private fun DesktopTitleBarActionButton(
     val tint =
         if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier =
-            Modifier.size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(containerColor)
-                .hoverable(interactionSource)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ),
-        contentAlignment = Alignment.Center,
+    TooltipArea(
+        tooltip = {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 6.dp,
+            ) {
+                Text(
+                    text = tooltipText,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        },
+        delayMillis = 300,
+        tooltipPlacement =
+            TooltipPlacement.ComponentRect(
+                anchor = Alignment.BottomCenter,
+                alignment = Alignment.BottomCenter,
+                offset = DpOffset(0.dp, 6.dp),
+            ),
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(18.dp),
-        )
-        if (isActive) {
-            Box(
-                modifier =
-                    Modifier.align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+        Box(
+            modifier =
+                Modifier.size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(containerColor)
+                    .hoverable(interactionSource)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(18.dp),
             )
+            if (isActive) {
+                Box(
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(5.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                )
+            }
         }
     }
 }

@@ -15,6 +15,10 @@
     <string name="window_restore">Restore</string>
     <string name="window_close">Close</string>
     <string name="remote_devices">Remote devices</string>
+    <string name="titlebar_syncplay_tooltip">SyncPlay — Watch together in sync</string>
+    <string name="titlebar_syncplay_active_tooltip">SyncPlay — %1$s</string>
+    <string name="titlebar_remote_devices_tooltip">Cast — Play on or control another device</string>
+    <string name="titlebar_remote_devices_connected_tooltip">Cast — Connected to remote device</string>
 
     <!-- Sidebar -->
     <string name="sidebar_collapse">Collapse sidebar</string>

@@ -2038,7 +2038,6 @@ private fun ApplicationScope.DesktopRoot() {
                             isOffline = mainState.isOfflineMode,
                             isQuickConnectLoading = accountState.isQuickConnectLoading,
                             quickConnectSuccess = accountState.quickConnectSuccess,
-                            syncPlaySummary = syncPlaySummary,
                             versionName = appBuildInfo.versionName,
                             versionCode = appBuildInfo.versionCode,
                             onClose = { appState.isAccountMenuOpen = false },
@@ -2065,10 +2064,6 @@ private fun ApplicationScope.DesktopRoot() {
                             },
                             onClearQuickConnect = {
                                 accountViewModel.onAction(AccountAction.ClearQuickConnectStatus)
-                            },
-                            onOpenSyncPlay = {
-                                syncPlayViewModel.refreshGroups()
-                                appState.isSyncPlayOpen = true
                             },
                             onOpenAbout = {
                                 appState.settingsCategory = DesktopSettingsCategory.ABOUT
