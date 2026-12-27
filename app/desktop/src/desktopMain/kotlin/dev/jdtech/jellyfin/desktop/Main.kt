@@ -580,15 +580,19 @@ private fun ApplicationScope.DesktopRoot() {
         }
     }
 
+    LaunchedEffect(mainState.currentUserId) {
+        if (mainState.currentUserId != null) {
+            accountViewModel.loadData()
+            syncPlayViewModel.refreshGroups()
+        }
+    }
+
     LaunchedEffect(Unit) {
         remoteControlViewModel.receiver.configureDeviceCapabilities(supportsTvNavigation = false)
         remoteControlViewModel.receiver.onAppForegrounded()
-        syncPlayViewModel.refreshGroups()
-        accountViewModel.loadData()
         accountViewModel.events.collect { event ->
             if (event is AccountEvent.UserSwitched) {
                 appState.isAccountMenuOpen = false
-                accountViewModel.loadData()
                 syncPlayViewModel.refreshGroups()
                 appState.navigate(DesktopRoute.Home, clearHistory = true)
             }

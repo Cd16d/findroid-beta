@@ -14,6 +14,7 @@ import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -64,6 +65,8 @@ class UserAvatarStore(
                     val path = getLocalAvatarPath(user.id, user.primaryImageTag) ?: continue
                     bitmapCacheHook.onFileReady(path)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.w(TAG, "Failed to preload user avatar bitmaps", e)
             }
@@ -128,6 +131,8 @@ class UserAvatarStore(
                 } else {
                     null
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.w(TAG, "Failed to download user avatar for $userId", e)
                 null
@@ -196,6 +201,7 @@ class UserAvatarStore(
                     )
                 }
                     .onFailure { e ->
+                        if (e is CancellationException) throw e
                         Logger.w(TAG, "Failed to sync avatar for user ${user.id}", e)
                     }
             }

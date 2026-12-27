@@ -14,6 +14,7 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.Downloader
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,18 +39,22 @@ class AccountViewModel(
     private val eventsChannel = Channel<AccountEvent>()
     val events = eventsChannel.receiveAsFlow()
 
+    private var loadJob: Job? = null
+
     fun loadData() {
         Logger.i(TAG, "Loading data")
-        viewModelScope.launch(Dispatchers.Default) {
-            appPreferences.getValue(appPreferences.currentServer)?.let { serverId ->
-                loadUser(serverId)
-                val baseUrl = repository.getBaseUrl()
-                if (!serverConnectionManager.state.value.isOffline && baseUrl.isNotBlank()) {
-                    userAvatarStore.syncAllUsersForServer(serverId, baseUrl)
+        loadJob?.cancel()
+        loadJob =
+            viewModelScope.launch(Dispatchers.Default) {
+                appPreferences.getValue(appPreferences.currentServer)?.let { serverId ->
                     loadUser(serverId)
+                    val baseUrl = repository.getBaseUrl()
+                    if (!serverConnectionManager.state.value.isOffline && baseUrl.isNotBlank()) {
+                        userAvatarStore.syncAllUsersForServer(serverId, baseUrl)
+                        loadUser(serverId)
+                    }
                 }
             }
-        }
     }
 
     private suspend fun loadUser(serverId: String) {
@@ -85,11 +90,12 @@ class AccountViewModel(
 
     private fun switchUser(userId: Uuid) {
         viewModelScope.launch {
-            appPreferences.getValue(appPreferences.currentServer)?.let { serverId ->
-                homeCacheStore.setActiveKey(serverId, userId)
-            }
+            loadJob?.cancel()
+            val serverId = appPreferences.getValue(appPreferences.currentServer)
+            serverId?.let { homeCacheStore.setActiveKey(it, userId) }
             accountSecurityManager.switchUnlockedUser(userId)
             repository.setCurrentUser(userId)
+            serverId?.let { loadUser(it) }
             eventsChannel.send(AccountEvent.UserSwitched)
 
             // Refresh metadata/avatar after firing the navigation event so switching closes the
@@ -109,6 +115,7 @@ class AccountViewModel(
             } else {
                 downloader.downloadUserImage(userId, imageTag)
             }
+            serverId?.let { loadUser(it) }
         }
     }
 
