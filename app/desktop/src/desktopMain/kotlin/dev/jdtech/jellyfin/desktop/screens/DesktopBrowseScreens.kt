@@ -29,6 +29,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -73,7 +74,17 @@ import dev.jdtech.jellyfin.desktop.resources.home_latest_in
 import dev.jdtech.jellyfin.desktop.resources.home_next_up
 import dev.jdtech.jellyfin.desktop.resources.home_offline_banner
 import dev.jdtech.jellyfin.desktop.resources.home_offline_downloads
+import dev.jdtech.jellyfin.desktop.resources.ic_arrow_down
+import dev.jdtech.jellyfin.desktop.resources.ic_arrow_up
+import dev.jdtech.jellyfin.desktop.resources.ic_calendar
+import dev.jdtech.jellyfin.desktop.resources.ic_check
+import dev.jdtech.jellyfin.desktop.resources.ic_eye
+import dev.jdtech.jellyfin.desktop.resources.ic_eye_off
+import dev.jdtech.jellyfin.desktop.resources.ic_film
 import dev.jdtech.jellyfin.desktop.resources.ic_server_off
+import dev.jdtech.jellyfin.desktop.resources.ic_sparkles
+import dev.jdtech.jellyfin.desktop.resources.ic_tag
+import dev.jdtech.jellyfin.desktop.resources.ic_video_quality
 import dev.jdtech.jellyfin.desktop.resources.library_empty
 import dev.jdtech.jellyfin.desktop.resources.library_filter_unwatched
 import dev.jdtech.jellyfin.desktop.resources.library_sort_asc
@@ -458,7 +469,8 @@ fun DesktopLibraryScreen(
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            modifier =
+                Modifier.fillMaxWidth().padding(start = 68.dp, end = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -476,6 +488,16 @@ fun DesktopLibraryScreen(
                                 LibraryAction.ChangeSorting(SortBy.NAME, state.sortOrder),
                             )
                         },
+                        leadingIcon =
+                            if (state.sortBy == SortBy.NAME) {
+                                {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_check),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
                         label = { Text(stringResource(Res.string.sort_name)) },
                         shape = CircleShape,
                     )
@@ -488,6 +510,16 @@ fun DesktopLibraryScreen(
                                 LibraryAction.ChangeSorting(SortBy.DATE_ADDED, state.sortOrder),
                             )
                         },
+                        leadingIcon =
+                            if (state.sortBy == SortBy.DATE_ADDED) {
+                                {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_check),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
                         label = { Text(stringResource(Res.string.sort_date_added)) },
                         shape = CircleShape,
                     )
@@ -500,6 +532,16 @@ fun DesktopLibraryScreen(
                                 LibraryAction.ChangeSorting(SortBy.RELEASE_DATE, state.sortOrder),
                             )
                         },
+                        leadingIcon =
+                            if (state.sortBy == SortBy.RELEASE_DATE) {
+                                {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_check),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
                         label = { Text(stringResource(Res.string.sort_premiere_date)) },
                         shape = CircleShape,
                     )
@@ -512,6 +554,16 @@ fun DesktopLibraryScreen(
                                 LibraryAction.ChangeSorting(SortBy.IMDB_RATING, state.sortOrder),
                             )
                         },
+                        leadingIcon =
+                            if (state.sortBy == SortBy.IMDB_RATING) {
+                                {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_check),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
                         label = { Text(stringResource(Res.string.sort_rating)) },
                         shape = CircleShape,
                     )
@@ -523,6 +575,17 @@ fun DesktopLibraryScreen(
                             val nextOrder = if (isAsc) SortOrder.DESCENDING else SortOrder.ASCENDING
                             viewModel.onAction(
                                 LibraryAction.ChangeSorting(state.sortBy, nextOrder),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                painter =
+                                    painterResource(
+                                        if (isAsc) Res.drawable.ic_arrow_up
+                                        else Res.drawable.ic_arrow_down,
+                                    ),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
                             )
                         },
                         label = {
@@ -542,6 +605,13 @@ fun DesktopLibraryScreen(
                         onClick = {
                             viewModel.onAction(
                                 LibraryAction.ToggleWatchedFilter(!state.filterWatched),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_eye_off),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
                             )
                         },
                         label = { Text(stringResource(Res.string.library_filter_unwatched)) },
@@ -641,7 +711,7 @@ fun DesktopCollectionScreen(
                 text = name,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 24.dp),
+                modifier = Modifier.padding(start = 68.dp, end = 24.dp),
             )
         }
         items(state.sections, key = { it.id }) { section ->
@@ -985,25 +1055,87 @@ private fun DesktopSearchFilterBar(
     onClearAll: () -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 24.dp),
+        contentPadding = PaddingValues(start = 68.dp, end = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val categories =
             listOf(
-                FilterCategory.VIDEO_TYPE to Res.string.search_filter_type,
-                FilterCategory.VIDEO_QUALITY to Res.string.search_filter_quality,
-                FilterCategory.FEATURES to Res.string.search_filter_features,
-                FilterCategory.PLAY_STATE to Res.string.search_filter_play_state,
-                FilterCategory.GENRES to Res.string.search_filter_genres,
-                FilterCategory.YEARS to Res.string.search_filter_years,
+                Triple(FilterCategory.VIDEO_TYPE, Res.string.search_filter_type, Res.drawable.ic_film),
+                Triple(
+                    FilterCategory.VIDEO_QUALITY,
+                    Res.string.search_filter_quality,
+                    Res.drawable.ic_video_quality,
+                ),
+                Triple(
+                    FilterCategory.FEATURES,
+                    Res.string.search_filter_features,
+                    Res.drawable.ic_sparkles,
+                ),
+                Triple(
+                    FilterCategory.PLAY_STATE,
+                    Res.string.search_filter_play_state,
+                    Res.drawable.ic_eye,
+                ),
+                Triple(
+                    FilterCategory.GENRES,
+                    Res.string.search_filter_genres,
+                    Res.drawable.ic_tag,
+                ),
+                Triple(
+                    FilterCategory.YEARS,
+                    Res.string.search_filter_years,
+                    Res.drawable.ic_calendar,
+                ),
             )
-        categories.forEach { (cat, labelRes) ->
+        categories.forEach { (cat, labelRes, iconRes) ->
             item(cat.name) {
+                val isSelected = expandedCategory == cat || state.isCategoryActive(cat)
+                val badgeText = state.getCategoryBadgeText(cat)
                 FilterChip(
-                    selected = expandedCategory == cat || state.isCategoryActive(cat),
+                    selected = isSelected,
                     onClick = { onToggleCategory(cat) },
                     label = { Text(stringResource(labelRes)) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(iconRes),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    trailingIcon =
+                        if (badgeText != null) {
+                            {
+                                Surface(
+                                    shape = CircleShape,
+                                    color =
+                                        if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = badgeText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color =
+                                                if (isSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     shape = CircleShape,
                 )
             }
@@ -1011,6 +1143,13 @@ private fun DesktopSearchFilterBar(
         item("random") {
             AssistChip(
                 onClick = onRandomClick,
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_sparkles),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
                 label = { Text(stringResource(Res.string.search_random)) },
                 shape = CircleShape,
             )

@@ -1794,6 +1794,7 @@ private fun ApplicationScope.DesktopRoot() {
                             },
                             isSyncPlayActive = syncPlayState.isActive,
                             syncPlayLabel = syncPlaySummary,
+                            showRemoteFab = castEnabled && !remoteState.isConnected,
                             onOpenSyncPlay = {
                                 syncPlayViewModel.refreshGroups()
                                 appState.isSyncPlayOpen = true
@@ -1965,6 +1966,7 @@ private fun ApplicationScope.DesktopRoot() {
                                 is DesktopRoute.AccountManagement ->
                                     DesktopAccountManagementScreen(
                                         userId = route.userId,
+                                        showInlineBackButton = false,
                                         onBack = { appState.goBack() },
                                     )
                                 else -> Unit

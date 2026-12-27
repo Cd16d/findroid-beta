@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,8 +25,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -85,11 +90,13 @@ import dev.jdtech.jellyfin.desktop.resources.download_season
 import dev.jdtech.jellyfin.desktop.resources.episode_code
 import dev.jdtech.jellyfin.desktop.resources.ic_cast
 import dev.jdtech.jellyfin.desktop.resources.ic_check
+import dev.jdtech.jellyfin.desktop.resources.ic_dolby
 import dev.jdtech.jellyfin.desktop.resources.ic_download
 import dev.jdtech.jellyfin.desktop.resources.ic_eye_off
 import dev.jdtech.jellyfin.desktop.resources.ic_film
 import dev.jdtech.jellyfin.desktop.resources.ic_heart
 import dev.jdtech.jellyfin.desktop.resources.ic_heart_filled
+import dev.jdtech.jellyfin.desktop.resources.ic_info
 import dev.jdtech.jellyfin.desktop.resources.ic_play
 import dev.jdtech.jellyfin.desktop.resources.ic_user
 import dev.jdtech.jellyfin.desktop.resources.person_movies
@@ -491,7 +498,7 @@ fun DesktopSeasonDetailScreen(
     ) {
         item("title") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(start = 44.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -929,6 +936,7 @@ fun DesktopPersonDetailScreen(
     ) {
         item("bio") {
             Row(
+                modifier = Modifier.padding(start = 44.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -1190,27 +1198,64 @@ fun DesktopVideoMetadataBar(
     metadata: VideoMetadata,
     modifier: Modifier = Modifier,
 ) {
-    val badges = remember(metadata) { extractMetadataBadges(metadata) }
-    if (badges.isEmpty()) return
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        badges.forEach { badge ->
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            ) {
-                Text(
-                    text = badge,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
+        metadata.resolution.firstOrNull()?.let { res ->
+            DesktopVideoMetadataChip(text = res.raw)
         }
+        metadata.videoCodecs.firstOrNull()?.let { codec ->
+            DesktopVideoMetadataChip(text = codec.raw)
+        }
+        metadata.displayProfiles.firstOrNull()?.let { profile ->
+            DesktopVideoMetadataChip(
+                text = profile.raw,
+                hasDolbyIcon = profile == DisplayProfile.DOLBY_VISION,
+            )
+        }
+        metadata.audioCodecs.firstOrNull()?.let { codec ->
+            DesktopVideoMetadataChip(
+                text = codec.raw,
+                hasDolbyIcon =
+                    codec == AudioCodec.AC3 ||
+                        codec == AudioCodec.EAC3 ||
+                        codec == AudioCodec.TRUEHD,
+            )
+        }
+        metadata.audioChannels.firstOrNull()?.let { ch ->
+            DesktopVideoMetadataChip(text = ch.raw)
+        }
+    }
+}
+
+@Composable
+private fun DesktopVideoMetadataChip(
+    text: String,
+    hasDolbyIcon: Boolean = false,
+) {
+    Row(
+        modifier =
+            Modifier.clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hasDolbyIcon) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_dolby),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(width = 16.dp, height = 11.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -1344,73 +1389,113 @@ fun DesktopExtraInfoCard(
     sourceName: String?,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = CentralShapes.GroupSingle,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Card(
         modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(Res.string.section_extra_info),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (!sourceName.isNullOrBlank()) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_info),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
                 Text(
-                    text = sourceName,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = stringResource(Res.string.section_extra_info),
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
                 )
+                if (!sourceName.isNullOrBlank()) {
+                    Text(
+                        text = sourceName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            if (metadata.size > 0L) {
-                ExtraInfoRow(
-                    label = stringResource(Res.string.detail_file_size),
-                    value = formatBytesHuman(metadata.size),
-                )
-            }
-            if (metadata.videoTracks.isNotEmpty()) {
-                ExtraInfoRow(
-                    label = stringResource(Res.string.detail_video_tracks),
-                    value = metadata.videoTracks.joinToString(" · "),
-                )
-            }
-            if (metadata.audioTracks.isNotEmpty()) {
-                ExtraInfoRow(
-                    label = stringResource(Res.string.detail_audio_tracks),
-                    value = metadata.audioTracks.joinToString(" · "),
-                )
-            }
-            if (metadata.subtitleTracks.isNotEmpty()) {
-                ExtraInfoRow(
-                    label = stringResource(Res.string.detail_subtitle_tracks),
-                    value = metadata.subtitleTracks.joinToString(" · "),
-                )
+
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (metadata.size > 0L) {
+                    ExtraInfoRow(stringResource(Res.string.detail_file_size)) {
+                        Text(
+                            text = formatBytesHuman(metadata.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                if (metadata.videoTracks.isNotEmpty()) {
+                    ExtraInfoRow(stringResource(Res.string.detail_video_tracks)) {
+                        metadata.videoTracks.forEach { track ->
+                            Text(
+                                text = track,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                    }
+                }
+                if (metadata.audioTracks.isNotEmpty()) {
+                    ExtraInfoRow(stringResource(Res.string.detail_audio_tracks)) {
+                        metadata.audioTracks.forEach { track ->
+                            Text(
+                                text = track,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                    }
+                }
+                if (metadata.subtitleTracks.isNotEmpty()) {
+                    ExtraInfoRow(stringResource(Res.string.detail_subtitle_tracks)) {
+                        metadata.subtitleTracks.forEach { track ->
+                            Text(
+                                text = track,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ExtraInfoRow(label: String, value: String) {
+private fun ExtraInfoRow(
+    label: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Start,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(88.dp),
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(horizontalAlignment = Alignment.End) { content() }
     }
 }
 

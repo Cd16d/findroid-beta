@@ -149,6 +149,7 @@ private enum class PendingPinVerification {
 fun DesktopAccountManagementScreen(
     userId: Uuid,
     onBack: () -> Unit,
+    showInlineBackButton: Boolean = true,
     viewModel: DesktopAccountManagementViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -193,6 +194,7 @@ fun DesktopAccountManagementScreen(
         DesktopAccountManagementContent(
             state = state,
             snackbarHostState = snackbarHostState,
+            showInlineBackButton = showInlineBackButton,
             onBack = onBack,
             onChangePhoto = {
                 viewModel.suppressNextBackgroundLock()
@@ -349,6 +351,7 @@ private fun DesktopAccountManagementContent(
     onSelectTimeout: (AccountLockTimeout) -> Unit,
     onChangePassword: () -> Unit,
     onSignOut: () -> Unit,
+    showInlineBackButton: Boolean = true,
 ) {
     val user = state.user
     var timeoutMenuExpanded by remember { mutableStateOf(false) }
@@ -370,14 +373,19 @@ private fun DesktopAccountManagementContent(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Row(
+                    modifier =
+                        if (showInlineBackButton) Modifier
+                        else Modifier.padding(start = 40.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_arrow_left),
-                            contentDescription = stringResource(Res.string.setup_back),
-                        )
+                    if (showInlineBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_arrow_left),
+                                contentDescription = stringResource(Res.string.setup_back),
+                            )
+                        }
                     }
                     Text(
                         text = stringResource(Res.string.account_manage_title),

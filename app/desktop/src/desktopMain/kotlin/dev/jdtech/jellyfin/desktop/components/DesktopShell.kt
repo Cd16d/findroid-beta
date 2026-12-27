@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -371,6 +373,7 @@ fun DesktopShell(
     isSyncPlayActive: Boolean = false,
     syncPlayLabel: String? = null,
     onOpenSyncPlay: () -> Unit = {},
+    showRemoteFab: Boolean = !isRemoteConnected,
     isDraggable: Boolean = true,
     onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
     onSnapMaximize: (() -> Unit)? = null,
@@ -408,18 +411,6 @@ fun DesktopShell(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(start = 6.dp),
                     ) {
-                        if (canGoBack && !isRootTab) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_arrow_left),
-                                    contentDescription = stringResource(Res.string.nav_back),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
                         Image(
                             painter = painterResource(Res.drawable.ic_logo),
                             contentDescription = null,
@@ -525,7 +516,7 @@ fun DesktopShell(
                         }
                     }
 
-                    // Bottom-left stack (bottom-to-top): User Avatar -> Cast -> active SyncPlay
+                    // Bottom-left stack (bottom-to-top): User Avatar -> active SyncPlay
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -590,53 +581,6 @@ fun DesktopShell(
                             }
                         }
 
-                        Surface(
-                            onClick = onOpenRemoteDevices,
-                            shape = CircleShape,
-                            color =
-                                if (isRemoteConnected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth().height(42.dp),
-                        ) {
-                            Row(
-                                modifier =
-                                    Modifier.fillMaxSize()
-                                        .padding(
-                                            horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
-                                        ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement =
-                                    if (isSidebarExpanded) Arrangement.Start
-                                    else Arrangement.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_cast),
-                                    contentDescription = stringResource(Res.string.remote_devices),
-                                    tint =
-                                        if (isRemoteConnected)
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                if (isSidebarExpanded) {
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = stringResource(Res.string.remote_devices),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight =
-                                            if (isRemoteConnected) FontWeight.SemiBold
-                                            else FontWeight.Medium,
-                                        color =
-                                            if (isRemoteConnected)
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-
                         Row(
                             modifier =
                                 Modifier.fillMaxWidth()
@@ -682,7 +626,51 @@ fun DesktopShell(
                             .fillMaxHeight()
                             .padding(end = if (sidePanel != null) 8.dp else 0.dp),
                 ) {
-                    content()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        content()
+
+                        if (canGoBack && !isRootTab) {
+                            Surface(
+                                onClick = onBack,
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.58f),
+                                contentColor = Color.White,
+                                modifier =
+                                    Modifier.align(Alignment.TopStart)
+                                        .padding(start = 16.dp, top = 16.dp)
+                                        .size(40.dp)
+                                        .zIndex(20f),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_arrow_left),
+                                        contentDescription = stringResource(Res.string.nav_back),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showRemoteFab) {
+                            FloatingActionButton(
+                                onClick = onOpenRemoteDevices,
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                elevation = FloatingActionButtonDefaults.elevation(4.dp, 6.dp),
+                                modifier =
+                                    Modifier.align(Alignment.BottomEnd)
+                                        .padding(24.dp)
+                                        .zIndex(20f),
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_cast),
+                                    contentDescription = stringResource(Res.string.remote_devices),
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Optional expandable remote-only sidepanel (400.dp)
