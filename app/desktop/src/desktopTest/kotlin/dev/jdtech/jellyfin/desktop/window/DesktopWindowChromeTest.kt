@@ -183,4 +183,36 @@ class DesktopWindowChromeTest {
         assertEquals(osRestored, restoredFromOversized)
         assertEquals(osRestored, sm.savedFloatingBounds)
     }
+
+    @Test
+    fun computeInitialFloatingWindowBounds_clampsAndCentersAcrossDisplays() {
+        // 1920x1080 @ 125% scaling (work area 1536x816 dp)
+        val scaledWorkArea = Rectangle(0, 0, 1536, 816)
+        val scaledBounds = computeInitialFloatingWindowBounds(scaledWorkArea)
+        assertTrue(scaledBounds.width <= 1360)
+        assertTrue(scaledBounds.height <= 768)
+        assertTrue(scaledBounds.height <= scaledWorkArea.height)
+        assertTrue(scaledBounds.y > 0)
+        assertTrue(scaledBounds.y + scaledBounds.height < scaledWorkArea.height)
+        assertEquals((scaledWorkArea.width - scaledBounds.width) / 2, scaledBounds.x)
+        assertEquals((scaledWorkArea.height - scaledBounds.height) / 2, scaledBounds.y)
+
+        // Large 4K work area preserves 1360x840 centered inside work area
+        val largeWorkArea = Rectangle(0, 0, 3840, 2100)
+        val largeBounds = computeInitialFloatingWindowBounds(largeWorkArea)
+        assertEquals(1360, largeBounds.width)
+        assertEquals(840, largeBounds.height)
+        assertEquals((3840 - 1360) / 2, largeBounds.x)
+        assertEquals((2100 - 840) / 2, largeBounds.y)
+
+        // Small work area clamps cleanly without overflowing
+        val smallWorkArea = Rectangle(0, 0, 1024, 640)
+        val smallBounds = computeInitialFloatingWindowBounds(smallWorkArea)
+        assertEquals(960, smallBounds.width)
+        assertEquals(600, smallBounds.height)
+        assertTrue(smallBounds.x >= smallWorkArea.x)
+        assertTrue(smallBounds.y >= smallWorkArea.y)
+        assertTrue(smallBounds.x + smallBounds.width <= smallWorkArea.x + smallWorkArea.width)
+        assertTrue(smallBounds.y + smallBounds.height <= smallWorkArea.y + smallWorkArea.height)
+    }
 }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -96,6 +97,33 @@ fun computeMonitorWorkArea(screenBounds: Rectangle, screenInsets: Insets): Recta
         height,
     )
 }
+
+/** Computes centered initial floating window bounds with breathing room inside [workArea]. */
+fun computeInitialFloatingWindowBounds(workArea: Rectangle): Rectangle {
+    val targetW =
+        DEFAULT_FLOATING_WIDTH.coerceAtMost((workArea.width - 64).coerceAtLeast(MIN_WINDOW_WIDTH))
+    val targetH =
+        DEFAULT_FLOATING_HEIGHT.coerceAtMost(
+            (workArea.height - 48).coerceAtLeast(MIN_WINDOW_HEIGHT),
+        )
+    val x = workArea.x + ((workArea.width - targetW) / 2).coerceAtLeast(0)
+    val y = workArea.y + ((workArea.height - targetH) / 2).coerceAtLeast(0)
+    return clampBoundsToWorkArea(Rectangle(x, y, targetW, targetH), workArea)
+}
+
+/**
+ * Resolves the default initial floating window size and position clamped to the primary monitor's
+ * usable work area, falling back safely in headless environments.
+ */
+fun computeDefaultInitialWindowGeometry(): Pair<DpSize, WindowPosition> = runCatching {
+    val gc =
+        GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
+    val insets = Toolkit.getDefaultToolkit().getScreenInsets(gc)
+    val workArea = computeMonitorWorkArea(gc.bounds, insets)
+    val rect = computeInitialFloatingWindowBounds(workArea)
+    DpSize(rect.width.dp, rect.height.dp) to WindowPosition.Absolute(rect.x.dp, rect.y.dp)
+}
+    .getOrElse { DpSize(1280.dp, 760.dp) to WindowPosition.Aligned(Alignment.Center) }
 
 /** Clamps floating window bounds so they fit cleanly inside the target monitor work area. */
 fun clampBoundsToWorkArea(
@@ -369,9 +397,31 @@ class DesktopWindowController(
         (window as? JFrame)?.maximizedBounds = workArea
     }
 
+    private fun applyMaximizedPlacement(workArea: Rectangle) {
+        isApplyingBoundsProgrammatically = true
+        try {
+            syncMaximizedBounds(workArea)
+            applyResizerAndCursor(isFloating = false)
+            windowState.placement = WindowPlacement.Maximized
+            (window as? Frame)?.let { frame ->
+                val state = frame.extendedState
+                if ((state and Frame.MAXIMIZED_BOTH) == 0) {
+                    frame.extendedState = state or Frame.MAXIMIZED_BOTH
+                }
+            }
+        } finally {
+            SwingUtilities.invokeLater { isApplyingBoundsProgrammatically = false }
+        }
+    }
+
     private fun scheduleMaximizedBoundsGuard(workArea: Rectangle, context: String) {
         SwingUtilities.invokeLater {
             if (stateMachine.mode != DesktopWindowMode.MAXIMIZED) return@invokeLater
+            if (
+                (window as? Frame)?.let { (it.extendedState and Frame.MAXIMIZED_BOTH) == 0 } == true
+            ) {
+                return@invokeLater
+            }
             val actual = window.bounds
             Logger.d(
                 WINDOW_LOG_TAG,
@@ -418,14 +468,12 @@ class DesktopWindowController(
     fun maximize() {
         if (stateMachine.mode == DesktopWindowMode.MAXIMIZED) return
         val workArea = currentWorkArea()
-        syncMaximizedBounds(workArea)
         val (newMode, _) =
             stateMachine.maximize(
                 currentBounds = window.bounds,
                 workArea = workArea,
             )
-        applyResizerAndCursor(isFloating = false)
-        windowState.placement = WindowPlacement.Maximized
+        applyMaximizedPlacement(workArea)
         updateMode(newMode)
         scheduleMaximizedBoundsGuard(workArea, context = "maximize")
         Logger.d(WINDOW_LOG_TAG, "Maximized window to work area ($workArea)")
@@ -460,16 +508,11 @@ class DesktopWindowController(
                 workArea = workArea,
             )
         if (newMode == DesktopWindowMode.FLOATING) {
-            if (windowState.placement != WindowPlacement.Floating) {
-                windowState.placement = WindowPlacement.Floating
-            }
             applyResizerAndCursor(isFloating = true)
-            applyBounds(targetBounds)
+            applyBounds(targetBounds, clearMaximized = true)
             updateMode(newMode)
         } else {
-            syncMaximizedBounds(workArea)
-            applyResizerAndCursor(isFloating = false)
-            windowState.placement = WindowPlacement.Maximized
+            applyMaximizedPlacement(workArea)
             updateMode(newMode)
             scheduleMaximizedBoundsGuard(workArea, context = "toggleMaximize")
         }
@@ -503,16 +546,11 @@ class DesktopWindowController(
         val workArea = currentWorkArea()
         val (newMode, targetBounds) = stateMachine.exitFullscreen(workArea)
         if (newMode == DesktopWindowMode.FLOATING) {
-            if (windowState.placement != WindowPlacement.Floating) {
-                windowState.placement = WindowPlacement.Floating
-            }
             applyResizerAndCursor(isFloating = true)
-            applyBounds(targetBounds)
+            applyBounds(targetBounds, clearMaximized = true)
             updateMode(newMode)
         } else {
-            syncMaximizedBounds(workArea)
-            applyResizerAndCursor(isFloating = false)
-            windowState.placement = WindowPlacement.Maximized
+            applyMaximizedPlacement(workArea)
             updateMode(newMode)
             scheduleMaximizedBoundsGuard(workArea, context = "exitFullscreen")
         }

@@ -32,7 +32,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Window
@@ -118,6 +117,7 @@ import dev.jdtech.jellyfin.desktop.window.DesktopWindowController
 import dev.jdtech.jellyfin.desktop.window.DesktopWindowMode
 import dev.jdtech.jellyfin.desktop.window.applyDesktopWindowIcon
 import dev.jdtech.jellyfin.desktop.window.applyWindowsWindowAttributes
+import dev.jdtech.jellyfin.desktop.window.computeDefaultInitialWindowGeometry
 import dev.jdtech.jellyfin.di.desktopCoreModule
 import dev.jdtech.jellyfin.film.di.commonFilmModule
 import dev.jdtech.jellyfin.film.presentation.account.AccountAction
@@ -499,7 +499,12 @@ private fun ApplicationScope.DesktopRoot() {
 
     val appState = rememberDesktopAppState(DesktopRoute.Home)
     val searchFocusRequester = remember { FocusRequester() }
-    val windowState = rememberWindowState(size = DpSize(1360.dp, 840.dp))
+    val initialWindowGeometry = remember { computeDefaultInitialWindowGeometry() }
+    val windowState =
+        rememberWindowState(
+            size = initialWindowGeometry.first,
+            position = initialWindowGeometry.second,
+        )
     val scope = rememberCoroutineScope()
 
     // Hoisted window mode controls resizable flag and native Windows DWM corner rounding
