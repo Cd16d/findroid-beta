@@ -28,6 +28,49 @@ class DesktopPlaybackHelperTest {
     }
 
     @Test
+    fun `DesktopVideoQualityOption handles resolution tiers, fixed keys, and bitrate formatting`() {
+        val tiers4k =
+            DesktopVideoQualityOption.getAvailableResolutions(
+                sourceWidth = 3840,
+                sourceHeight = 2160,
+                maxBitrateKbps = 0,
+            )
+        assertEquals(listOf("4K", "1080p", "720p", "360p", "240p"), tiers4k.map { it.name })
+
+        val tiers1080pCapped =
+            DesktopVideoQualityOption.getAvailableResolutions(
+                sourceWidth = 1920,
+                sourceHeight = 1080,
+                maxBitrateKbps = 10_000,
+            )
+        assertEquals(listOf("1080p", "720p", "360p", "240p"), tiers1080pCapped.map { it.name })
+        val tier1080p = tiers1080pCapped.first { it.name == "1080p" }
+        assertTrue(tier1080p.bitratesBps.all { it <= 10_000_000 })
+
+        val fixed = DesktopVideoQualityOption.fromKey("1080p_10000000")
+        assertTrue(fixed.isFixed)
+        assertEquals("1080p", fixed.resolutionName)
+        assertEquals(10_000_000, fixed.maxBitrateBps)
+        assertEquals(1920, fixed.maxWidth)
+        assertEquals(1080, fixed.maxHeight)
+        assertEquals("1080p • 10 Mbps", fixed.displayLabel)
+
+        val created = DesktopVideoQualityOption.createFixedOption("720p", 1_500_000)
+        assertEquals("720p_1500000", created.key)
+        assertEquals("720p • 1.5 Mbps", created.displayLabel)
+
+        assertEquals("10 Mbps", DesktopVideoQualityOption.formatBitrate(10_000_000))
+        assertEquals("1.5 Mbps", DesktopVideoQualityOption.formatBitrate(1_500_000))
+        assertEquals("720 kbps", DesktopVideoQualityOption.formatBitrate(720_000))
+        assertEquals("", DesktopVideoQualityOption.formatBitrate(0))
+
+        // Wait: "720p" legacy shorthand resolves to Q_720P with 5 Mbps for backwards compatibility
+        val fromLegacy = DesktopVideoQualityOption.fromKey("720p")
+        assertEquals(DesktopVideoQualityOption.Q_720P, fromLegacy)
+        assertEquals("720p • 5 Mbps", fromLegacy.displayLabel)
+    }
+
+    @Test
     fun `selectPreferredStreamIndex matches ISO 639-1 and 639-2 aliases and falls back to default`() {
         val streams =
             listOf(

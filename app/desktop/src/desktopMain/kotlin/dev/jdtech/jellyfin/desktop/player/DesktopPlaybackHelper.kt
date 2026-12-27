@@ -36,29 +36,190 @@ import org.jetbrains.skia.Image as SkiaImage
 private const val PLAYBACK_HELPER_TAG = "DesktopPlaybackHelper"
 private const val TICKS_PER_MS = 10_000L
 
+/** Resolution tier with supported bitrate steps matching Android's `ResolutionTier`. */
+data class DesktopResolutionTier(
+    val name: String,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val bitratesBps: List<Int>,
+    val defaultBitrateBps: Int,
+)
+
 /** Video quality tier selectable from the Desktop player Settings popup. */
 data class DesktopVideoQualityOption(
     val key: String,
     val maxBitrateBps: Int?,
     val maxWidth: Int?,
     val maxHeight: Int?,
+    val resolutionName: String? = null,
 ) {
+    val isOriginal: Boolean
+        get() = key.equals("original", ignoreCase = true)
+
+    val isAuto: Boolean
+        get() = key.equals("auto", ignoreCase = true)
+
     val isTranscode: Boolean
         get() = maxBitrateBps != null
 
+    val isFixed: Boolean
+        get() = !isOriginal && !isAuto && maxBitrateBps != null
+
+    val displayLabel: String
+        get() =
+            when {
+                isOriginal -> "Original"
+                isAuto -> "Auto"
+                resolutionName != null && maxBitrateBps != null ->
+                    "$resolutionName • ${formatBitrate(maxBitrateBps)}"
+                maxBitrateBps != null -> formatBitrate(maxBitrateBps)
+                else -> key
+            }
+
     companion object {
-        val ORIGINAL = DesktopVideoQualityOption("original", null, null, null)
-        val AUTO = DesktopVideoQualityOption("auto", null, null, null)
-        val Q_1080P = DesktopVideoQualityOption("1080p", 10_000_000, 1920, 1080)
-        val Q_720P = DesktopVideoQualityOption("720p", 5_000_000, 1280, 720)
-        val Q_480P = DesktopVideoQualityOption("480p", 2_000_000, 854, 480)
-        val Q_360P = DesktopVideoQualityOption("360p", 1_000_000, 640, 360)
+        val ORIGINAL = DesktopVideoQualityOption("original", null, null, null, null)
+        val AUTO = DesktopVideoQualityOption("auto", null, null, null, null)
+        val Q_1080P = DesktopVideoQualityOption("1080p", 10_000_000, 1920, 1080, "1080p")
+        val Q_720P = DesktopVideoQualityOption("720p", 5_000_000, 1280, 720, "720p")
+        val Q_480P = DesktopVideoQualityOption("480p", 2_000_000, 854, 480, "480p")
+        val Q_360P = DesktopVideoQualityOption("360p", 1_000_000, 640, 360, "360p")
 
         val ALL_OPTIONS: List<DesktopVideoQualityOption> =
             listOf(ORIGINAL, AUTO, Q_1080P, Q_720P, Q_480P, Q_360P)
 
-        fun fromKey(key: String?): DesktopVideoQualityOption =
-            ALL_OPTIONS.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: ORIGINAL
+        val RESOLUTION_TIERS: List<DesktopResolutionTier> =
+            listOf(
+                DesktopResolutionTier(
+                    name = "4K",
+                    maxWidth = 3840,
+                    maxHeight = 2160,
+                    bitratesBps = listOf(40_000_000, 60_000_000, 80_000_000, 120_000_000),
+                    defaultBitrateBps = 60_000_000,
+                ),
+                DesktopResolutionTier(
+                    name = "1080p",
+                    maxWidth = 1920,
+                    maxHeight = 1080,
+                    bitratesBps =
+                        listOf(
+                            4_000_000,
+                            6_000_000,
+                            8_000_000,
+                            10_000_000,
+                            15_000_000,
+                            20_000_000,
+                            40_000_000,
+                        ),
+                    defaultBitrateBps = 10_000_000,
+                ),
+                DesktopResolutionTier(
+                    name = "720p",
+                    maxWidth = 1280,
+                    maxHeight = 720,
+                    bitratesBps = listOf(1_500_000, 2_000_000, 3_000_000, 4_000_000, 6_000_000),
+                    defaultBitrateBps = 3_000_000,
+                ),
+                DesktopResolutionTier(
+                    name = "360p",
+                    maxWidth = 640,
+                    maxHeight = 360,
+                    bitratesBps = listOf(420_000, 720_000, 1_000_000, 1_500_000),
+                    defaultBitrateBps = 1_000_000,
+                ),
+                DesktopResolutionTier(
+                    name = "240p",
+                    maxWidth = 426,
+                    maxHeight = 240,
+                    bitratesBps = listOf(320_000, 420_000, 600_000),
+                    defaultBitrateBps = 420_000,
+                ),
+            )
+
+        fun formatBitrate(bitrateBps: Int): String {
+            if (bitrateBps <= 0) return ""
+            val mbps = bitrateBps / 1_000_000.0
+            return if (mbps >= 1.0) {
+                if (mbps % 1.0 == 0.0) "${mbps.toInt()} Mbps"
+                else String.format(Locale.ROOT, "%.1f Mbps", mbps)
+            } else {
+                "${bitrateBps / 1000} kbps"
+            }
+        }
+
+        fun createFixedOption(
+            resolutionName: String,
+            bitrateBps: Int,
+        ): DesktopVideoQualityOption {
+            val tier = RESOLUTION_TIERS.firstOrNull { it.name.equals(resolutionName, true) }
+            val resolvedName = tier?.name ?: resolutionName
+            return DesktopVideoQualityOption(
+                key = "${resolvedName}_$bitrateBps",
+                maxBitrateBps = bitrateBps,
+                maxWidth = tier?.maxWidth,
+                maxHeight = tier?.maxHeight,
+                resolutionName = resolvedName,
+            )
+        }
+
+        fun getAvailableResolutions(
+            sourceWidth: Int?,
+            sourceHeight: Int?,
+            maxBitrateKbps: Int = 0,
+        ): List<DesktopResolutionTier> {
+            val width = sourceWidth?.takeIf { it > 0 } ?: 1920
+            val height = sourceHeight?.takeIf { it > 0 } ?: 1080
+            val bitrateCapBps = maxBitrateKbps.takeIf { it > 0 }?.let { it * 1000 }
+
+            return RESOLUTION_TIERS.mapNotNull { tier ->
+                val isAllowed =
+                    when (tier.name) {
+                        "4K" -> width > 1920 || height > 1080
+                        "1080p" -> width > 1280 || height > 720
+                        "720p" -> width > 854 || height > 480
+                        "360p" -> width > 426 || height > 240
+                        "240p" -> true
+                        else -> width >= tier.maxWidth || height >= tier.maxHeight
+                    }
+                if (!isAllowed) return@mapNotNull null
+
+                val filteredBitrates =
+                    if (bitrateCapBps != null) {
+                        tier.bitratesBps.filter { it <= bitrateCapBps }
+                    } else {
+                        tier.bitratesBps
+                    }
+                if (filteredBitrates.isEmpty()) return@mapNotNull null
+
+                val adjustedDefault =
+                    if (tier.defaultBitrateBps in filteredBitrates) {
+                        tier.defaultBitrateBps
+                    } else {
+                        filteredBitrates.last()
+                    }
+                tier.copy(
+                    bitratesBps = filteredBitrates,
+                    defaultBitrateBps = adjustedDefault,
+                )
+            }
+        }
+
+        fun fromKey(key: String?): DesktopVideoQualityOption {
+            val trimmed = key?.trim().orEmpty()
+            if (trimmed.isEmpty()) return ORIGINAL
+            ALL_OPTIONS.firstOrNull { it.key.equals(trimmed, ignoreCase = true) }
+                ?.let {
+                    return it
+                }
+            if (trimmed.contains("_")) {
+                val parts = trimmed.split("_")
+                val resName = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return ORIGINAL
+                val bps = parts.getOrNull(1)?.toIntOrNull() ?: return ORIGINAL
+                if (bps > 0) return createFixedOption(resName, bps)
+            }
+            val tier = RESOLUTION_TIERS.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+            if (tier != null) return createFixedOption(tier.name, tier.defaultBitrateBps)
+            return ORIGINAL
+        }
 
         fun availableOptions(
             sourceHeight: Int?,
@@ -296,6 +457,7 @@ suspend fun resolvePlaybackRequest(
             PlayerChapterInfo(
                 title = name ?: chapterFallbackFormatter(idx + 1),
                 startPositionMs = ch.startPosition / TICKS_PER_MS,
+                imageUrl = ch.imageUri,
             )
         }
 

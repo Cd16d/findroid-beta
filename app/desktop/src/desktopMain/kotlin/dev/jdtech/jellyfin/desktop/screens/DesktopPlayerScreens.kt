@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,13 +40,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.Button
@@ -58,7 +61,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -84,10 +86,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,10 +105,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,16 +115,28 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.rememberWindowState
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerOverlayBackground
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetBackground
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
+import dev.jdtech.jellyfin.desktop.components.DesktopAmbientPlayerBackground
+import dev.jdtech.jellyfin.desktop.components.DesktopCenteredOffsetSliderSection
+import dev.jdtech.jellyfin.desktop.components.DesktopPlaybackInfoView
+import dev.jdtech.jellyfin.desktop.components.DesktopPlaybackSpeedPicker
+import dev.jdtech.jellyfin.desktop.components.DesktopPlayerItemInfoContent
+import dev.jdtech.jellyfin.desktop.components.DesktopVideoQualitySelectionContent
 import dev.jdtech.jellyfin.desktop.components.DesktopVideoSeekBar
 import dev.jdtech.jellyfin.desktop.components.DesktopVolumeSlider
+import dev.jdtech.jellyfin.desktop.components.DesktopWindowControlButtons
+import dev.jdtech.jellyfin.desktop.components.backdropImage
+import dev.jdtech.jellyfin.desktop.components.computeDesktopAmbientBorderAlpha
 import dev.jdtech.jellyfin.desktop.components.formatDurationMs
-import dev.jdtech.jellyfin.desktop.components.posterUrl
+import dev.jdtech.jellyfin.desktop.components.hasDesktopAmbientBlackBars
+import dev.jdtech.jellyfin.desktop.components.posterImage
+import dev.jdtech.jellyfin.desktop.player.DesktopVideoQualityOption
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.cancel
 import dev.jdtech.jellyfin.desktop.resources.close
@@ -140,13 +153,14 @@ import dev.jdtech.jellyfin.desktop.resources.ic_chevron_right
 import dev.jdtech.jellyfin.desktop.resources.ic_closed_caption
 import dev.jdtech.jellyfin.desktop.resources.ic_dialog_boost
 import dev.jdtech.jellyfin.desktop.resources.ic_fast_forward
+import dev.jdtech.jellyfin.desktop.resources.ic_fullscreen
+import dev.jdtech.jellyfin.desktop.resources.ic_fullscreen_exit
+import dev.jdtech.jellyfin.desktop.resources.ic_info
 import dev.jdtech.jellyfin.desktop.resources.ic_launcher
-import dev.jdtech.jellyfin.desktop.resources.ic_minus
 import dev.jdtech.jellyfin.desktop.resources.ic_pause
 import dev.jdtech.jellyfin.desktop.resources.ic_picture_in_picture
 import dev.jdtech.jellyfin.desktop.resources.ic_play
 import dev.jdtech.jellyfin.desktop.resources.ic_playback_speed
-import dev.jdtech.jellyfin.desktop.resources.ic_plus
 import dev.jdtech.jellyfin.desktop.resources.ic_rewind
 import dev.jdtech.jellyfin.desktop.resources.ic_settings
 import dev.jdtech.jellyfin.desktop.resources.ic_skip_back
@@ -154,11 +168,8 @@ import dev.jdtech.jellyfin.desktop.resources.ic_skip_forward
 import dev.jdtech.jellyfin.desktop.resources.ic_sleep_timer
 import dev.jdtech.jellyfin.desktop.resources.ic_sleep_timer_pause
 import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
-import dev.jdtech.jellyfin.desktop.resources.ic_undo
 import dev.jdtech.jellyfin.desktop.resources.ic_upload
 import dev.jdtech.jellyfin.desktop.resources.ic_video_quality
-import dev.jdtech.jellyfin.desktop.resources.ic_window_maximize
-import dev.jdtech.jellyfin.desktop.resources.ic_window_restore
 import dev.jdtech.jellyfin.desktop.resources.ic_wrench
 import dev.jdtech.jellyfin.desktop.resources.ic_x
 import dev.jdtech.jellyfin.desktop.resources.nav_back
@@ -169,7 +180,6 @@ import dev.jdtech.jellyfin.desktop.resources.player_aspect_ratio
 import dev.jdtech.jellyfin.desktop.resources.player_aspect_stretch
 import dev.jdtech.jellyfin.desktop.resources.player_audio
 import dev.jdtech.jellyfin.desktop.resources.player_back_10
-import dev.jdtech.jellyfin.desktop.resources.player_cast_header
 import dev.jdtech.jellyfin.desktop.resources.player_chapters
 import dev.jdtech.jellyfin.desktop.resources.player_close
 import dev.jdtech.jellyfin.desktop.resources.player_dialogue_boost
@@ -182,15 +192,6 @@ import dev.jdtech.jellyfin.desktop.resources.player_exit_fullscreen
 import dev.jdtech.jellyfin.desktop.resources.player_forward_10
 import dev.jdtech.jellyfin.desktop.resources.player_fullscreen
 import dev.jdtech.jellyfin.desktop.resources.player_info
-import dev.jdtech.jellyfin.desktop.resources.player_info_audio
-import dev.jdtech.jellyfin.desktop.resources.player_info_container
-import dev.jdtech.jellyfin.desktop.resources.player_info_engine
-import dev.jdtech.jellyfin.desktop.resources.player_info_hwdec
-import dev.jdtech.jellyfin.desktop.resources.player_info_method
-import dev.jdtech.jellyfin.desktop.resources.player_info_resolution
-import dev.jdtech.jellyfin.desktop.resources.player_info_resolution_value
-import dev.jdtech.jellyfin.desktop.resources.player_info_subtitle_delay
-import dev.jdtech.jellyfin.desktop.resources.player_info_video
 import dev.jdtech.jellyfin.desktop.resources.player_load_external_subtitle
 import dev.jdtech.jellyfin.desktop.resources.player_load_external_subtitle_summary
 import dev.jdtech.jellyfin.desktop.resources.player_next
@@ -199,20 +200,13 @@ import dev.jdtech.jellyfin.desktop.resources.player_no_episodes
 import dev.jdtech.jellyfin.desktop.resources.player_no_tracks
 import dev.jdtech.jellyfin.desktop.resources.player_none
 import dev.jdtech.jellyfin.desktop.resources.player_now_playing
-import dev.jdtech.jellyfin.desktop.resources.player_overview_empty
 import dev.jdtech.jellyfin.desktop.resources.player_pause
 import dev.jdtech.jellyfin.desktop.resources.player_pip
 import dev.jdtech.jellyfin.desktop.resources.player_pip_restore
 import dev.jdtech.jellyfin.desktop.resources.player_play
 import dev.jdtech.jellyfin.desktop.resources.player_previous
-import dev.jdtech.jellyfin.desktop.resources.player_quality_1080p
-import dev.jdtech.jellyfin.desktop.resources.player_quality_360p
-import dev.jdtech.jellyfin.desktop.resources.player_quality_480p
-import dev.jdtech.jellyfin.desktop.resources.player_quality_720p
 import dev.jdtech.jellyfin.desktop.resources.player_quality_auto
-import dev.jdtech.jellyfin.desktop.resources.player_quality_direct_play
 import dev.jdtech.jellyfin.desktop.resources.player_quality_original
-import dev.jdtech.jellyfin.desktop.resources.player_quality_transcode
 import dev.jdtech.jellyfin.desktop.resources.player_quick_speed_badge
 import dev.jdtech.jellyfin.desktop.resources.player_settings
 import dev.jdtech.jellyfin.desktop.resources.player_skip_commercial
@@ -227,13 +221,13 @@ import dev.jdtech.jellyfin.desktop.resources.player_sleep_timer_minutes
 import dev.jdtech.jellyfin.desktop.resources.player_sleep_timer_off
 import dev.jdtech.jellyfin.desktop.resources.player_speed
 import dev.jdtech.jellyfin.desktop.resources.player_speed_format
-import dev.jdtech.jellyfin.desktop.resources.player_subtitle_delay_format
 import dev.jdtech.jellyfin.desktop.resources.player_subtitle_delay_zero
 import dev.jdtech.jellyfin.desktop.resources.player_subtitle_options
 import dev.jdtech.jellyfin.desktop.resources.player_subtitle_reset
 import dev.jdtech.jellyfin.desktop.resources.player_subtitle_step_minus
 import dev.jdtech.jellyfin.desktop.resources.player_subtitle_step_plus
 import dev.jdtech.jellyfin.desktop.resources.player_subtitle_sync
+import dev.jdtech.jellyfin.desktop.resources.player_subtitle_sync_active
 import dev.jdtech.jellyfin.desktop.resources.player_subtitles
 import dev.jdtech.jellyfin.desktop.resources.player_tab_info
 import dev.jdtech.jellyfin.desktop.resources.player_track_default
@@ -243,15 +237,18 @@ import dev.jdtech.jellyfin.desktop.resources.player_up_next_in
 import dev.jdtech.jellyfin.desktop.resources.player_up_next_label
 import dev.jdtech.jellyfin.desktop.resources.player_up_next_play_now
 import dev.jdtech.jellyfin.desktop.resources.player_video_quality
-import dev.jdtech.jellyfin.desktop.resources.runtime_minutes
 import dev.jdtech.jellyfin.desktop.resources.season_number
 import dev.jdtech.jellyfin.desktop.resources.syncplay_speed_locked
 import dev.jdtech.jellyfin.desktop.resources.syncplay_title
+import dev.jdtech.jellyfin.desktop.window.DesktopWindowDragArea
+import dev.jdtech.jellyfin.desktop.window.applyDesktopWindowIcon
+import dev.jdtech.jellyfin.desktop.window.applyWindowsWindowAttributes
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
-import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegmentType
+import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidTrickplayInfo
 import dev.jdtech.jellyfin.platform.Logger
 import dev.jdtech.jellyfin.player.core.controller.AspectRatioMode
@@ -262,13 +259,16 @@ import dev.jdtech.jellyfin.player.core.controller.PlayerSegmentInfo
 import dev.jdtech.jellyfin.player.core.controller.PlayerState
 import dev.jdtech.jellyfin.player.core.controller.PlayerTrackInfo
 import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
+import dev.jdtech.jellyfin.repository.JellyfinRepository
+import dev.jdtech.jellyfin.utils.toBlurHashPainter
+import dev.jdtech.jellyfin.utils.toOptimizedImageUri
 import java.awt.FileDialog
 import java.awt.Frame
+import java.awt.Point
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
@@ -302,6 +302,10 @@ private enum class DesktopSettingsSubPage {
     SPEED,
     ASPECT_RATIO,
     SLEEP_TIMER,
+}
+
+private enum class DesktopSidePanelMode {
+    CONTENT,
     PLAYBACK_INFO,
 }
 
@@ -337,6 +341,8 @@ fun DesktopMpvVideoSurface(
     controller: DesktopMpvPlayerController,
     aspectRatioMode: AspectRatioMode,
     modifier: Modifier = Modifier,
+    manageViewportSize: Boolean = true,
+    backgroundColor: Color = Color.Transparent,
 ) {
     val frame by controller.videoFrame.collectAsState()
     var lastFrameErrorAtMs by remember { mutableLongStateOf(0L) }
@@ -373,11 +379,19 @@ fun DesktopMpvVideoSurface(
 
     Canvas(
         modifier =
-            modifier.background(Color.Black).onSizeChanged { size ->
-                if (size.width > 0 && size.height > 0) {
-                    controller.setViewportSize(size.width, size.height)
-                }
-            },
+            modifier
+                .background(backgroundColor)
+                .then(
+                    if (manageViewportSize) {
+                        Modifier.onSizeChanged { size ->
+                            if (size.width > 0 && size.height > 0) {
+                                controller.setViewportSize(size.width, size.height)
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
     ) {
         val bmp = bitmap ?: return@Canvas
         val srcW = bmp.width.toFloat()
@@ -492,6 +506,17 @@ fun DesktopInWindowPlayerScreen(
     onSyncPlaySeekTo: ((Long) -> Unit)? = null,
     onOpenSyncPlayPanel: (() -> Unit)? = null,
     currentItem: FindroidItem? = null,
+    currentShow: FindroidShow? = null,
+    activeMediaSource: FindroidSource? = null,
+    isSyncPlayActive: Boolean = false,
+    syncPlayTimeOffsetMs: Double? = null,
+    syncPlayDriftMs: Double? = null,
+    repository: JellyfinRepository? = null,
+    sourceWidth: Int? = null,
+    sourceHeight: Int? = null,
+    maxBitrateKbps: Int = 0,
+    onOpenUrl: (String) -> Unit = {},
+    onPlayItem: (FindroidItem) -> Unit = {},
     seasons: List<FindroidSeason> = emptyList(),
     selectedSeasonId: Uuid? = null,
     seasonEpisodes: List<FindroidEpisode> = emptyList(),
@@ -514,15 +539,26 @@ fun DesktopInWindowPlayerScreen(
     gestureSeekEnabled: Boolean = true,
     gestureQuickSpeedEnabled: Boolean = true,
     nextEpisode: FindroidEpisode? = null,
+    windowScope: WindowScope? = null,
+    isWindowMaximized: Boolean = false,
+    onMinimizeWindow: (() -> Unit)? = null,
+    onToggleMaximizeWindow: (() -> Unit)? = null,
+    onCloseWindow: (() -> Unit)? = null,
+    onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
+    onSnapMaximize: (() -> Unit)? = null,
 ) {
+    val hasWindowControls =
+        onMinimizeWindow != null && onToggleMaximizeWindow != null && onCloseWindow != null
     val state by controller.state.collectAsState()
     val focusRequester = remember { FocusRequester() }
     var showHud by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
+    var lastPointerPos by remember { mutableStateOf(Offset.Unspecified) }
 
     var activePopup by remember { mutableStateOf<DesktopPlayerPopupType?>(null) }
     var settingsSubPage by remember { mutableStateOf(DesktopSettingsSubPage.MAIN) }
     var isSidePanelOpen by remember { mutableStateOf(false) }
+    var sidePanelMode by remember { mutableStateOf(DesktopSidePanelMode.CONTENT) }
     var selectedNavTab by remember { mutableStateOf(DesktopPlayerNavTab.CHAPTERS) }
     var isSubtitleOptionsExpanded by remember { mutableStateOf(false) }
     var sleepTimerStatus by remember { mutableStateOf(DesktopSleepTimerStatus()) }
@@ -590,11 +626,23 @@ fun DesktopInWindowPlayerScreen(
         lastInteraction++
     }
 
-    fun openSidePanel() {
+    fun openSidePanel(tab: DesktopPlayerNavTab? = null) {
         activePopup = null
-        if (!isSeries && selectedNavTab == DesktopPlayerNavTab.EPISODES) {
-            selectedNavTab = DesktopPlayerNavTab.CHAPTERS
-        }
+        sidePanelMode = DesktopSidePanelMode.CONTENT
+        val targetTab = tab ?: selectedNavTab
+        selectedNavTab =
+            if (!isSeries && targetTab == DesktopPlayerNavTab.EPISODES) {
+                DesktopPlayerNavTab.CHAPTERS
+            } else {
+                targetTab
+            }
+        isSidePanelOpen = true
+        lastInteraction++
+    }
+
+    fun openPlaybackInfoPanel() {
+        activePopup = null
+        sidePanelMode = DesktopSidePanelMode.PLAYBACK_INFO
         isSidePanelOpen = true
         lastInteraction++
     }
@@ -834,14 +882,26 @@ fun DesktopInWindowPlayerScreen(
             label = "desktopPanelProgress",
         )
     val effectiveFullscreen = isFullscreen || state.isFullscreen
+    val isShrunkOrAnimating = isSidePanelOpen || panelProgress > 0.001f
 
-    Box(
+    BoxWithConstraints(
         modifier =
             Modifier.fillMaxSize()
                 .background(Color.Black)
                 .focusRequester(focusRequester)
                 .focusable()
-                .onPointerEvent(PointerEventType.Move) { lastInteraction++ }
+                .onPointerEvent(PointerEventType.Move) { event ->
+                    val pos = event.changes.firstOrNull()?.position ?: Offset.Unspecified
+                    // Ignore synthetic stationary Move events emitted by Skiko so HUD auto-hides.
+                    if (
+                        pos != Offset.Unspecified &&
+                            (lastPointerPos == Offset.Unspecified ||
+                                (pos - lastPointerPos).getDistance() > 4f)
+                    ) {
+                        lastPointerPos = pos
+                        lastInteraction++
+                    }
+                }
                 .onPointerEvent(PointerEventType.Scroll) { event ->
                     if (!currentGesturesEnabled || activePopup != null || isSidePanelOpen) {
                         return@onPointerEvent
@@ -947,190 +1007,213 @@ fun DesktopInWindowPlayerScreen(
                     }
                 },
     ) {
-        // Subtle ambient glow radiating seamlessly behind the shrunk video card across the dark
-        // shared screen canvas when the side panel is open and Ambient Mode is enabled.
-        if (isSidePanelOpen && ambientModeEnabled) {
-            Box(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors =
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                        Color(0xFF1F2B38).copy(alpha = 0.10f),
-                                        Color.Transparent,
-                                    ),
-                            ),
-                        ),
-            )
+        val screenWidth = maxWidth
+        val screenHeight = maxHeight
+        val density = LocalDensity.current
+        val screenWidthPx = with(density) { screenWidth.roundToPx() }.coerceAtLeast(1)
+        val screenHeightPx = with(density) { screenHeight.roundToPx() }.coerceAtLeast(1)
+
+        // Drive libmpv software buffer strictly from stable outer viewport dimensions so opening,
+        // closing, or switching tabs inside the side panel never reallocates video buffers.
+        LaunchedEffect(screenWidthPx, screenHeightPx) {
+            containerWidthPx = screenWidthPx
+            controller.setViewportSize(screenWidthPx, screenHeightPx)
         }
 
-        // Video stage: full-bleed normally, smoothly shrunk with zero dark scrim when side panel
-        // opens (left column contains ONLY centered title, bright shrunk video, seeker, and 5
-        // centered playback controls).
-        if (isSidePanelOpen) {
-            Column(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .padding(
-                            start = 24.dp,
-                            end = SidePanelWidth + 24.dp,
-                            top = 24.dp,
-                            bottom = 20.dp,
-                        ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                // Centered Title & Subtitle only (no back button)
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = request.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (!request.subtitle.isNullOrBlank()) {
-                        Text(
-                            text = request.subtitle.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+        val effectiveSourceW = sourceWidth?.takeIf { it > 0 } ?: state.stats.width
+        val effectiveSourceH = sourceHeight?.takeIf { it > 0 } ?: state.stats.height
+        val videoAspectRatio =
+            remember(effectiveSourceW, effectiveSourceH) {
+                if (effectiveSourceW != null && effectiveSourceH != null && effectiveSourceH > 0) {
+                    (effectiveSourceW.toFloat() / effectiveSourceH.toFloat()).coerceIn(0.5f, 3.5f)
+                } else {
+                    16f / 9f
                 }
+            }
 
-                // Bright, un-dimmed shrunk 16:9 video card (ZERO dark overlay/scrim)
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(CentralShapes.ExtraLargeCard)
-                                .background(Color.Black)
-                                .clickable(
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    onClick = { isSidePanelOpen = false },
-                                ),
-                    ) {
-                        if (!state.isPipActive) {
-                            DesktopMpvVideoSurface(
-                                controller = controller,
-                                aspectRatioMode = AspectRatioMode.FIT,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+        val minTitleTopPadding = if (hasWindowControls) 48.dp else 24.dp
+        val titleContentHeight = if (!request.subtitle.isNullOrBlank()) 52.dp else 32.dp
+        val reservedTopHeight = minTitleTopPadding + titleContentHeight + 16.dp
+        val bottomControllerPadding = 20.dp
+        val controllerContentHeight = 112.dp
+        val reservedBottomHeight = bottomControllerPadding + controllerContentHeight + 32.dp
+
+        val (shrunkVideoWidth, shrunkVideoHeight) =
+            remember(
+                screenWidth,
+                screenHeight,
+                videoAspectRatio,
+                reservedTopHeight,
+                reservedBottomHeight,
+            ) {
+                val maxW = (screenWidth - SidePanelWidth - 32.dp).coerceAtLeast(0.dp)
+                val maxH =
+                    (screenHeight - reservedTopHeight - reservedBottomHeight).coerceAtLeast(0.dp)
+                if (videoAspectRatio > 0f && maxW.value > 0f && maxH.value > 0f) {
+                    val containerRatio = maxW.value / maxH.value
+                    if (containerRatio > videoAspectRatio) {
+                        (maxH * videoAspectRatio) to maxH
+                    } else {
+                        maxW to (maxW / videoAspectRatio)
+                    }
+                } else {
+                    maxW to maxH
+                }
+            }
+
+        val (fullVideoWidth, fullVideoHeight) =
+            remember(screenWidth, screenHeight, videoAspectRatio, state.aspectRatioMode) {
+                when (state.aspectRatioMode) {
+                    AspectRatioMode.STRETCH -> screenWidth to screenHeight
+                    AspectRatioMode.CROP -> {
+                        val containerRatio =
+                            screenWidth.value / screenHeight.value.coerceAtLeast(1f)
+                        if (containerRatio > videoAspectRatio) {
+                            screenWidth to (screenWidth / videoAspectRatio)
+                        } else {
+                            (screenHeight * videoAspectRatio) to screenHeight
+                        }
+                    }
+                    AspectRatioMode.FIT -> {
+                        val containerRatio =
+                            screenWidth.value / screenHeight.value.coerceAtLeast(1f)
+                        if (containerRatio > videoAspectRatio) {
+                            (screenHeight * videoAspectRatio) to screenHeight
+                        } else {
+                            screenWidth to (screenWidth / videoAspectRatio)
                         }
                     }
                 }
+            }
 
-                // Bottom deck when side panel is open: ONLY Seeker + centered 5 Playback Controls
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+        val targetWidth = if (isShrunkOrAnimating) shrunkVideoWidth else screenWidth
+        val targetHeight = if (isShrunkOrAnimating) shrunkVideoHeight else screenHeight
+
+        val shrunkCenterX = (screenWidth - SidePanelWidth) / 2
+        val shrunkCenterY =
+            reservedTopHeight +
+                ((screenHeight - reservedTopHeight - reservedBottomHeight).coerceAtLeast(0.dp) / 2)
+        val fullCenterX = screenWidth / 2
+        val fullCenterY = screenHeight / 2
+
+        val targetCenterX = if (isShrunkOrAnimating) shrunkCenterX else fullCenterX
+        val targetCenterY = if (isShrunkOrAnimating) shrunkCenterY else fullCenterY
+
+        val videoTop = targetCenterY - (targetHeight / 2)
+        val titleTopPadding = maxOf(minTitleTopPadding, (videoTop - titleContentHeight) / 2)
+
+        val ambientWidth = if (isShrunkOrAnimating) targetWidth + 600.dp else screenWidth
+        val ambientHeight = if (isShrunkOrAnimating) targetHeight + 600.dp else screenHeight
+        val ambientVideoMargin = if (isShrunkOrAnimating) 300.dp else 0.dp
+
+        val hasBlackBars =
+            hasDesktopAmbientBlackBars(
+                containerWidthDp = screenWidth.value,
+                containerHeightDp = screenHeight.value,
+                videoAspectRatio = videoAspectRatio,
+                isFitMode = state.aspectRatioMode == AspectRatioMode.FIT,
+                isShrunkOrAnimating = isShrunkOrAnimating,
+            )
+        val isAmbientActive = ambientModeEnabled && !state.isPipActive && hasBlackBars
+
+        val startScaleX =
+            if (shrunkVideoWidth.value > 0f) fullVideoWidth.value / shrunkVideoWidth.value else 1f
+        val startScaleY =
+            if (shrunkVideoHeight.value > 0f) fullVideoHeight.value / shrunkVideoHeight.value
+            else 1f
+        val startTransX = with(density) { (fullCenterX - shrunkCenterX).toPx() }
+        val startTransY = with(density) { (fullCenterY - shrunkCenterY).toPx() }
+
+        // 1. Live Ambient Mode layer sampling libmpv frames (matching Android Tablet PlayerScreen)
+        if (!state.isPipActive) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier =
+                        Modifier.requiredSize(ambientWidth, ambientHeight)
+                            .offset(
+                                x = targetCenterX - fullCenterX,
+                                y = targetCenterY - fullCenterY,
+                            )
+                            .graphicsLayer {
+                                val p = panelProgress
+                                if (isShrunkOrAnimating) {
+                                    scaleX = startScaleX + (1f - startScaleX) * p
+                                    scaleY = startScaleY + (1f - startScaleY) * p
+                                    translationX = startTransX * (1f - p)
+                                    translationY = startTransY * (1f - p)
+                                }
+                            },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    DesktopVideoPlayerSeeker(
-                        positionMs = state.positionMs,
-                        durationMs = state.durationMs,
-                        bufferedPositionMs = state.bufferedPositionMs,
-                        chapters = state.chapters,
-                        showChapterMarkers = showChapterMarkers,
-                        segments = state.segments,
-                        isBuffering = state.isBuffering || state.status == PlaybackStatus.LOADING,
-                        isScrubbing = isScrubbing,
-                        scrubPositionMs = scrubPositionMs,
-                        isSeries = isSeries,
-                        onSeek = { fraction ->
-                            val target = (fraction * state.durationMs.coerceAtLeast(1L)).toLong()
-                            if (onSyncPlaySeekTo != null) {
-                                onSyncPlaySeekTo(target)
-                            } else {
-                                controller.seekTo(target)
-                            }
-                            lastInteraction++
-                        },
-                        onScrubbingChanged = { scrubbing, posMs, _ ->
-                            isScrubbing = scrubbing
-                            scrubPositionMs = posMs
-                            lastInteraction++
-                        },
-                        onOpenChapters = { selectedNavTab = DesktopPlayerNavTab.CHAPTERS },
-                    )
-                    DesktopPlaybackControlsRow(
+                    DesktopAmbientPlayerBackground(
+                        controller = controller,
                         isPlaying = state.isPlaying,
-                        isBuffering = state.isBuffering || state.status == PlaybackStatus.LOADING,
-                        seekBackMs = seekBackMs,
-                        seekForwardMs = seekForwardMs,
-                        hasPreviousItem = hasPreviousItem,
-                        hasNextItem = hasNextItem,
-                        onPlayPause = {
-                            if (onSyncPlayTogglePlayPause != null) {
-                                onSyncPlayTogglePlayPause()
-                            } else {
-                                controller.togglePlayPause()
-                            }
-                            lastInteraction++
-                        },
-                        onSeekRelative = { delta ->
-                            if (onSyncPlaySeekTo != null) {
-                                val maxDur = state.durationMs.coerceAtLeast(0L)
-                                val target =
-                                    (state.positionMs + delta).coerceAtLeast(0L).let {
-                                        if (maxDur > 0L) it.coerceAtMost(maxDur) else it
-                                    }
-                                onSyncPlaySeekTo(target)
-                            } else {
-                                controller.seekBy(delta)
-                            }
-                            lastInteraction++
-                        },
-                        onPreviousItem = onPreviousItem,
-                        onNextItem = onNextItem,
-                        playButtonSize = 56.dp,
-                        secondaryButtonSize = 44.dp,
+                        enabled = isAmbientActive,
+                        blackBorderAlpha = computeDesktopAmbientBorderAlpha(panelProgress),
+                        videoMargin = ambientVideoMargin,
+                        ambientAlpha = 0.72f,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
-        } else {
+        }
+
+        // 2. Single persistent libmpv video surface transformed smoothly via graphicsLayer
+        if (!state.isPipActive) {
+            val videoCornerRadius = 24.dp * panelProgress
             Box(
-                modifier =
-                    Modifier.fillMaxSize().onSizeChanged {
-                        containerWidthPx = it.width.coerceAtLeast(1)
-                    },
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
             ) {
-                if (!state.isPipActive) {
+                Box(
+                    modifier =
+                        Modifier.size(targetWidth, targetHeight)
+                            .offset(
+                                x = targetCenterX - fullCenterX,
+                                y = targetCenterY - fullCenterY,
+                            )
+                            .graphicsLayer {
+                                val p = panelProgress
+                                if (isShrunkOrAnimating) {
+                                    scaleX = startScaleX + (1f - startScaleX) * p
+                                    scaleY = startScaleY + (1f - startScaleY) * p
+                                    translationX = startTransX * (1f - p)
+                                    translationY = startTransY * (1f - p)
+                                }
+                            }
+                            .then(
+                                if (videoCornerRadius > 0.dp) {
+                                    Modifier.clip(RoundedCornerShape(videoCornerRadius))
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                ) {
                     DesktopMpvVideoSurface(
                         controller = controller,
-                        aspectRatioMode = state.aspectRatioMode,
+                        aspectRatioMode =
+                            if (isShrunkOrAnimating) AspectRatioMode.FIT else state.aspectRatioMode,
+                        manageViewportSize = false,
                         modifier =
                             Modifier.fillMaxSize()
-                                .pointerInput(activePopup) {
+                                .pointerInput(activePopup, isSidePanelOpen) {
                                     detectTapGestures(
                                         onTap = {
-                                            if (activePopup != null) {
-                                                activePopup = null
-                                            } else if (showHud && state.isPlaying) {
-                                                showHud = false
-                                            } else {
-                                                showHud = true
+                                            when {
+                                                isSidePanelOpen -> isSidePanelOpen = false
+                                                activePopup != null -> activePopup = null
+                                                showHud && state.isPlaying -> showHud = false
+                                                else -> showHud = true
                                             }
                                             lastInteraction++
                                         },
                                         onPress = {
                                             if (
-                                                !currentGesturesEnabled ||
+                                                isSidePanelOpen ||
+                                                    !currentGesturesEnabled ||
                                                     !currentGestureQuickSpeedEnabled ||
                                                     !currentSyncPlaySummary.isNullOrBlank() ||
                                                     activePopup != null
@@ -1159,7 +1242,8 @@ fun DesktopInWindowPlayerScreen(
                                         },
                                         onDoubleTap = { offset ->
                                             if (
-                                                !currentGesturesEnabled ||
+                                                isSidePanelOpen ||
+                                                    !currentGesturesEnabled ||
                                                     !currentGestureSeekEnabled ||
                                                     activePopup != null
                                             ) {
@@ -1205,19 +1289,18 @@ fun DesktopInWindowPlayerScreen(
                                         },
                                     )
                                 }
-                                .pointerInput(activePopup) {
+                                .pointerInput(activePopup, isSidePanelOpen) {
                                     detectVerticalDragGestures(
                                         onDragStart = { volumeDragRemainder = 0f },
                                         onVerticalDrag = { change, dragAmount ->
                                             if (
-                                                !currentGesturesEnabled ||
+                                                isSidePanelOpen ||
+                                                    !currentGesturesEnabled ||
                                                     !currentGestureVbEnabled ||
                                                     activePopup != null
                                             ) {
                                                 return@detectVerticalDragGestures
                                             }
-                                            // Touch vertical swipe on right half controls volume
-                                            // (no double-tap volume/brightness).
                                             if (
                                                 change.type == PointerType.Touch &&
                                                     change.position.x > containerWidthPx / 2f
@@ -1244,7 +1327,142 @@ fun DesktopInWindowPlayerScreen(
                                 },
                     )
                 }
+            }
+        }
 
+        // Non-blocking top drag strip sits behind HUD, Back button, and window controls.
+        if (onMinimizeWindow != null && onToggleMaximizeWindow != null && onCloseWindow != null) {
+            DesktopWindowDragArea(
+                window = windowScope?.window,
+                isDraggable = !effectiveFullscreen,
+                onDoubleClick = onToggleMaximizeWindow,
+                onBeginDragFromMaximized = onBeginDragFromMaximized,
+                onSnapMaximize = onSnapMaximize,
+                modifier =
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(start = 88.dp, end = 152.dp)
+                        .height(52.dp),
+            ) {}
+        }
+
+        // 3. Shrunk-mode chrome (centered title above video + seeker & 5 playback controls below)
+        AnimatedVisibility(
+            visible = isSidePanelOpen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.fillMaxSize().padding(end = SidePanelWidth),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier =
+                        Modifier.align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = titleTopPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = request.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (!request.subtitle.isNullOrBlank()) {
+                        Text(
+                            text = request.subtitle.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+
+                Column(
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(
+                                start = 24.dp,
+                                end = 24.dp,
+                                bottom = bottomControllerPadding,
+                            ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    DesktopVideoPlayerSeeker(
+                        positionMs = state.positionMs,
+                        durationMs = state.durationMs,
+                        bufferedPositionMs = state.bufferedPositionMs,
+                        chapters = state.chapters,
+                        showChapterMarkers = showChapterMarkers,
+                        segments = state.segments,
+                        segmentColors = segmentColors,
+                        isBuffering = state.isBuffering || state.status == PlaybackStatus.LOADING,
+                        isScrubbing = isScrubbing,
+                        scrubPositionMs = scrubPositionMs,
+                        isSeries = isSeries,
+                        onSeek = { fraction ->
+                            val target = (fraction * state.durationMs.coerceAtLeast(1L)).toLong()
+                            if (onSyncPlaySeekTo != null) {
+                                onSyncPlaySeekTo(target)
+                            } else {
+                                controller.seekTo(target)
+                            }
+                            lastInteraction++
+                        },
+                        onScrubbingChanged = { scrubbing, posMs, touchX ->
+                            isScrubbing = scrubbing
+                            scrubPositionMs = posMs
+                            scrubTouchX = touchX
+                            lastInteraction++
+                        },
+                        onOpenChapters = { selectedNavTab = DesktopPlayerNavTab.CHAPTERS },
+                    )
+                    DesktopPlaybackControlsRow(
+                        isPlaying = state.isPlaying,
+                        isBuffering = state.isBuffering || state.status == PlaybackStatus.LOADING,
+                        seekBackMs = seekBackMs,
+                        seekForwardMs = seekForwardMs,
+                        hasPreviousItem = hasPreviousItem,
+                        hasNextItem = hasNextItem,
+                        onPlayPause = {
+                            if (onSyncPlayTogglePlayPause != null) {
+                                onSyncPlayTogglePlayPause()
+                            } else {
+                                controller.togglePlayPause()
+                            }
+                            lastInteraction++
+                        },
+                        onSeekRelative = { delta ->
+                            if (onSyncPlaySeekTo != null) {
+                                val maxDur = state.durationMs.coerceAtLeast(0L)
+                                val target =
+                                    (state.positionMs + delta).coerceAtLeast(0L).let {
+                                        if (maxDur > 0L) it.coerceAtMost(maxDur) else it
+                                    }
+                                onSyncPlaySeekTo(target)
+                            } else {
+                                controller.seekBy(delta)
+                            }
+                            lastInteraction++
+                        },
+                        onPreviousItem = onPreviousItem,
+                        onNextItem = onNextItem,
+                        playButtonSize = 56.dp,
+                        secondaryButtonSize = 44.dp,
+                    )
+                }
+            }
+        }
+
+        // 4. Normal fullscreen overlays (hidden while Side Panel is open)
+        if (!isSidePanelOpen) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 // Error overlay card
                 if (state.status == PlaybackStatus.ERROR) {
                     Surface(
@@ -1290,10 +1508,10 @@ fun DesktopInWindowPlayerScreen(
                     seekForwardMs = seekForwardMs,
                     selectedQualityKey = selectedQualityKey,
                     availableQualityKeys = availableQualityKeys,
-                    onSelectQuality = { key ->
-                        activePopup = null
-                        onSelectQuality(key)
-                    },
+                    sourceWidth = effectiveSourceW,
+                    sourceHeight = effectiveSourceH,
+                    maxBitrateKbps = maxBitrateKbps,
+                    onSelectQuality = { key -> onSelectQuality(key) },
                     isSeries = isSeries,
                     activePopup = activePopup,
                     settingsSubPage = settingsSubPage,
@@ -1358,7 +1576,9 @@ fun DesktopInWindowPlayerScreen(
                     onTogglePopup = ::togglePopup,
                     onDismissPopup = { activePopup = null },
                     onSettingsSubPageChange = { settingsSubPage = it },
-                    onOpenChapters = ::openSidePanel,
+                    onOpenChapters = { openSidePanel(DesktopPlayerNavTab.CHAPTERS) },
+                    onOpenInfo = { openSidePanel(DesktopPlayerNavTab.INFO) },
+                    onOpenPlaybackInfo = ::openPlaybackInfoPanel,
                     onSelectAudio = { id -> controller.selectAudioTrack(id) },
                     onSelectSubtitle = { id -> controller.selectSubtitleTrack(id) },
                     onToggleSubtitleOptions = {
@@ -1389,6 +1609,7 @@ fun DesktopInWindowPlayerScreen(
                     },
                     onPreviousItem = onPreviousItem,
                     onNextItem = onNextItem,
+                    reserveWindowControlsSpace = hasWindowControls,
                 )
 
                 // SyncPlay status / notification glass banner pill
@@ -1547,7 +1768,7 @@ fun DesktopInWindowPlayerScreen(
             }
         }
 
-        // Seamless 432.dp right SidePanel (NO separate background color, NO divider seam)
+        // 5. Seamless 432.dp right SidePanel (transparent over live Ambient Mode, zero seam)
         AnimatedVisibility(
             visible = isSidePanelOpen,
             enter =
@@ -1556,28 +1777,90 @@ fun DesktopInWindowPlayerScreen(
             exit =
                 slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
                     fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.CenterEnd).width(SidePanelWidth).fillMaxHeight(),
+            modifier =
+                Modifier.align(Alignment.CenterEnd)
+                    .width(SidePanelWidth)
+                    .fillMaxHeight()
+                    .padding(top = if (hasWindowControls) 38.dp else 0.dp),
         ) {
-            DesktopContentSidePanel(
-                isSeries = isSeries,
-                selectedTab = selectedNavTab,
-                onTabSelected = { selectedNavTab = it },
-                state = state,
-                currentItem = currentItem,
-                seasons = seasons,
-                selectedSeasonId = selectedSeasonId,
-                seasonEpisodes = seasonEpisodes,
-                onSelectSeason = onSelectSeason,
-                onSelectEpisode = { ep ->
-                    isSidePanelOpen = false
-                    onSelectEpisode(ep)
-                },
-                onSeekChapter = { posMs ->
-                    controller.seekTo(posMs)
-                    isSidePanelOpen = false
-                },
-                onClose = { isSidePanelOpen = false },
-            )
+            when (sidePanelMode) {
+                DesktopSidePanelMode.CONTENT ->
+                    DesktopContentSidePanel(
+                        isSeries = isSeries,
+                        selectedTab = selectedNavTab,
+                        onTabSelected = { selectedNavTab = it },
+                        state = state,
+                        currentItem = currentItem,
+                        currentShow = currentShow,
+                        repository = repository,
+                        seasons = seasons,
+                        selectedSeasonId = selectedSeasonId,
+                        seasonEpisodes = seasonEpisodes,
+                        onSelectSeason = onSelectSeason,
+                        onSelectEpisode = { ep ->
+                            isSidePanelOpen = false
+                            onSelectEpisode(ep)
+                        },
+                        onPlayItem = { item ->
+                            isSidePanelOpen = false
+                            onPlayItem(item)
+                        },
+                        onOpenUrl = onOpenUrl,
+                        onSeekChapter = { posMs ->
+                            controller.seekTo(posMs)
+                            isSidePanelOpen = false
+                        },
+                        onClose = { isSidePanelOpen = false },
+                    )
+
+                DesktopSidePanelMode.PLAYBACK_INFO ->
+                    DesktopPlaybackInfoSidePanel(
+                        state = state,
+                        activeMediaSource = activeMediaSource,
+                        isSyncPlayActive = isSyncPlayActive || !syncPlaySummary.isNullOrBlank(),
+                        syncPlayTimeOffsetMs = syncPlayTimeOffsetMs,
+                        syncPlayDriftMs = syncPlayDriftMs,
+                        onClose = { isSidePanelOpen = false },
+                    )
+            }
+        }
+
+        // Always-visible top-right window controls inside the player with an edge-flush corner hit
+        // proxy for the Close (×) button.
+        if (onMinimizeWindow != null && onToggleMaximizeWindow != null && onCloseWindow != null) {
+            val cornerCloseInteractionSource = remember { MutableInteractionSource() }
+            val isCornerCloseHovered by cornerCloseInteractionSource.collectIsHoveredAsState()
+            Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                // Transparent hit proxy reaching exact pixel (width-1, 0) so slamming the cursor
+                // into the top-end corner highlights and activates the inset × button.
+                Box(
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .size(width = 54.dp, height = 50.dp)
+                            .hoverable(cornerCloseInteractionSource)
+                            .clickable(
+                                interactionSource = cornerCloseInteractionSource,
+                                indication = null,
+                                onClick = onCloseWindow,
+                            ),
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = GlassBackgroundColor,
+                    border = GlassBorderStroke,
+                    modifier = Modifier.padding(top = 12.dp, end = 16.dp),
+                ) {
+                    DesktopWindowControlButtons(
+                        isMaximized = isWindowMaximized || effectiveFullscreen,
+                        onMinimize = onMinimizeWindow,
+                        onToggleMaximize = onToggleMaximizeWindow,
+                        onCloseWindow = onCloseWindow,
+                        lightContent = true,
+                        externalCloseHovered = isCornerCloseHovered,
+                        modifier = Modifier.padding(2.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -1624,6 +1907,9 @@ private fun DesktopPlayerHudContent(
     selectedQualityKey: String = "original",
     availableQualityKeys: List<String> =
         listOf("original", "auto", "1080p", "720p", "480p", "360p"),
+    sourceWidth: Int? = null,
+    sourceHeight: Int? = null,
+    maxBitrateKbps: Int = 0,
     onSelectQuality: (String) -> Unit = {},
     isSeries: Boolean,
     activePopup: DesktopPlayerPopupType?,
@@ -1648,6 +1934,8 @@ private fun DesktopPlayerHudContent(
     onDismissPopup: () -> Unit,
     onSettingsSubPageChange: (DesktopSettingsSubPage) -> Unit,
     onOpenChapters: () -> Unit,
+    onOpenInfo: () -> Unit = {},
+    onOpenPlaybackInfo: () -> Unit = {},
     onSelectAudio: (Int) -> Unit,
     onSelectSubtitle: (Int?) -> Unit,
     onToggleSubtitleOptions: () -> Unit,
@@ -1662,6 +1950,7 @@ private fun DesktopPlayerHudContent(
     onOpenSyncPlay: () -> Unit,
     onPreviousItem: (() -> Unit)?,
     onNextItem: (() -> Unit)?,
+    reserveWindowControlsSpace: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isBuffering = state.isBuffering || state.status == PlaybackStatus.LOADING
@@ -1711,7 +2000,11 @@ private fun DesktopPlayerHudContent(
                 onOpenSyncPlay = onOpenSyncPlay,
                 modifier =
                     Modifier.align(Alignment.TopCenter)
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                        .padding(
+                            start = 24.dp,
+                            end = if (reserveWindowControlsSpace) 140.dp else 24.dp,
+                            top = 20.dp,
+                        ),
             )
 
             // Bottom Control Deck: Seeker + Row(LEFT: Playback, RIGHT: Volume + Options pill)
@@ -1823,8 +2116,8 @@ private fun DesktopPlayerHudContent(
                         ) {
                             BottomPillActionIcon(
                                 icon =
-                                    if (isFullscreen) Res.drawable.ic_window_restore
-                                    else Res.drawable.ic_window_maximize,
+                                    if (isFullscreen) Res.drawable.ic_fullscreen_exit
+                                    else Res.drawable.ic_fullscreen,
                                 contentDescription =
                                     stringResource(
                                         if (isFullscreen) Res.string.player_exit_fullscreen
@@ -1885,10 +2178,16 @@ private fun DesktopPlayerHudContent(
                         isSeries = isSeries,
                         selectedQualityKey = selectedQualityKey,
                         availableQualityKeys = availableQualityKeys,
+                        sourceWidth = sourceWidth,
+                        sourceHeight = sourceHeight,
+                        maxBitrateKbps = maxBitrateKbps,
                         onSelectQuality = onSelectQuality,
                         onBack = { onSettingsSubPageChange(DesktopSettingsSubPage.MAIN) },
                         onClose = onDismissPopup,
                         onNavigateSettings = onSettingsSubPageChange,
+                        onOpenInfo = onOpenInfo,
+                        onOpenPlaybackInfo = onOpenPlaybackInfo,
+                        onOpenSyncPlay = onOpenSyncPlay,
                         onSelectAudio = onSelectAudio,
                         onSelectSubtitle = onSelectSubtitle,
                         onToggleSubtitleOptions = onToggleSubtitleOptions,
@@ -2384,10 +2683,16 @@ private fun DesktopPlayerPopupCard(
     selectedQualityKey: String = "original",
     availableQualityKeys: List<String> =
         listOf("original", "auto", "1080p", "720p", "480p", "360p"),
+    sourceWidth: Int? = null,
+    sourceHeight: Int? = null,
+    maxBitrateKbps: Int = 0,
     onSelectQuality: (String) -> Unit = {},
     onBack: () -> Unit,
     onClose: () -> Unit,
     onNavigateSettings: (DesktopSettingsSubPage) -> Unit,
+    onOpenInfo: () -> Unit = {},
+    onOpenPlaybackInfo: () -> Unit = {},
+    onOpenSyncPlay: () -> Unit = {},
     onSelectAudio: (Int) -> Unit,
     onSelectSubtitle: (Int?) -> Unit,
     onToggleSubtitleOptions: () -> Unit,
@@ -2415,7 +2720,6 @@ private fun DesktopPlayerPopupCard(
                         DesktopSettingsSubPage.SPEED -> Res.string.player_speed
                         DesktopSettingsSubPage.ASPECT_RATIO -> Res.string.player_aspect_ratio
                         DesktopSettingsSubPage.SLEEP_TIMER -> Res.string.player_sleep_timer
-                        DesktopSettingsSubPage.PLAYBACK_INFO -> Res.string.player_info
                     }
             },
         )
@@ -2524,7 +2828,6 @@ private fun DesktopPlayerPopupCard(
 
                     DesktopPlayerPopupType.SETTINGS ->
                         when (settingsSubPage) {
-                            // Strictly 6 items (no Audio, no Subtitles, no Lock Screen)
                             DesktopSettingsSubPage.MAIN -> {
                                 val sleepLabel =
                                     when (val mode = sleepTimerStatus.mode) {
@@ -2542,9 +2845,20 @@ private fun DesktopPlayerPopupCard(
                                                 else Res.string.player_sleep_timer_end_of_media,
                                             )
                                     }
+                                if (!syncPlaySummary.isNullOrBlank()) {
+                                    AndroidStyleNavigationItem(
+                                        title = stringResource(Res.string.syncplay_title),
+                                        subtitle = syncPlaySummary,
+                                        icon = Res.drawable.ic_syncplay,
+                                        onClick = {
+                                            onClose()
+                                            onOpenSyncPlay()
+                                        },
+                                    )
+                                }
                                 AndroidStyleNavigationItem(
                                     title = stringResource(Res.string.player_video_quality),
-                                    subtitle = qualityOptionLabel(selectedQualityKey),
+                                    subtitle = desktopQualitySummaryLabel(selectedQualityKey),
                                     icon = Res.drawable.ic_video_quality,
                                     onClick = {
                                         onNavigateSettings(DesktopSettingsSubPage.QUALITY)
@@ -2588,45 +2902,31 @@ private fun DesktopPlayerPopupCard(
                                     },
                                 )
                                 AndroidStyleNavigationItem(
+                                    title = stringResource(Res.string.player_tab_info),
+                                    icon = Res.drawable.ic_info,
+                                    onClick = {
+                                        onClose()
+                                        onOpenInfo()
+                                    },
+                                )
+                                AndroidStyleNavigationItem(
                                     title = stringResource(Res.string.player_info),
                                     icon = Res.drawable.ic_chart_line,
                                     onClick = {
-                                        onNavigateSettings(DesktopSettingsSubPage.PLAYBACK_INFO)
+                                        onClose()
+                                        onOpenPlaybackInfo()
                                     },
                                 )
                             }
 
                             DesktopSettingsSubPage.QUALITY -> {
-                                val directPlayLabel =
-                                    stringResource(Res.string.player_quality_direct_play)
-                                val transcodeLabel =
-                                    stringResource(Res.string.player_quality_transcode)
-                                availableQualityKeys.forEach { key ->
-                                    val isDirect = key == "original" || key == "auto"
-                                    val chips = buildList {
-                                        add(if (isDirect) directPlayLabel else transcodeLabel)
-                                        if (
-                                            key == "original" &&
-                                                state.stats.width != null &&
-                                                state.stats.height != null
-                                        ) {
-                                            add(
-                                                stringResource(
-                                                    Res.string.player_info_resolution_value,
-                                                    state.stats.width!!,
-                                                    state.stats.height!!,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                    AndroidStyleSelectableTrackItem(
-                                        title = qualityOptionLabel(key),
-                                        chips = chips,
-                                        isSelected =
-                                            selectedQualityKey.equals(key, ignoreCase = true),
-                                        onClick = { onSelectQuality(key) },
-                                    )
-                                }
+                                DesktopVideoQualitySelectionContent(
+                                    selectedQualityKey = selectedQualityKey,
+                                    sourceWidth = sourceWidth ?: state.stats.width,
+                                    sourceHeight = sourceHeight ?: state.stats.height,
+                                    maxBitrateKbps = maxBitrateKbps,
+                                    onSelectQuality = onSelectQuality,
+                                )
                             }
 
                             DesktopSettingsSubPage.SPEED -> {
@@ -2645,28 +2945,14 @@ private fun DesktopPlayerPopupCard(
                                         )
                                     }
                                 }
-                                SpeedPresets.forEach { speed ->
-                                    AndroidStyleSelectableTrackItem(
-                                        title =
-                                            stringResource(
-                                                Res.string.player_speed_format,
-                                                formatSpeed(speed),
-                                            ),
-                                        chips = emptyList(),
-                                        isSelected = abs(state.speed - speed) < 0.01f,
-                                        enabled = !isLocked,
-                                        onClick = { onSelectSpeed(speed) },
+                                Box(modifier = Modifier.alpha(if (isLocked) 0.45f else 1f)) {
+                                    DesktopPlaybackSpeedPicker(
+                                        currentSpeed = state.speed,
+                                        onSpeedChange = { speed ->
+                                            if (!isLocked) onSelectSpeed(speed)
+                                        },
                                     )
                                 }
-                                Slider(
-                                    value = state.speed,
-                                    onValueChange = {
-                                        onSelectSpeed((it * 20f).roundToInt() / 20f)
-                                    },
-                                    valueRange = 0.25f..4.0f,
-                                    enabled = !isLocked,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
 
                             DesktopSettingsSubPage.ASPECT_RATIO -> {
@@ -2714,69 +3000,6 @@ private fun DesktopPlayerPopupCard(
                                         onSelectSleepTimer(DesktopSleepTimerMode.EndOfMedia)
                                     },
                                 )
-                            }
-
-                            DesktopSettingsSubPage.PLAYBACK_INFO -> {
-                                Surface(
-                                    shape = CentralShapes.GroupSingle,
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    border =
-                                        BorderStroke(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                        ),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        InfoRow(
-                                            stringResource(Res.string.player_info_engine),
-                                            state.stats.backendName.ifBlank { "-" },
-                                        )
-                                        InfoRow(
-                                            stringResource(Res.string.player_info_method),
-                                            state.stats.playMethod.name,
-                                        )
-                                        InfoRow(
-                                            stringResource(Res.string.player_info_hwdec),
-                                            state.stats.hwdec ?: "-",
-                                        )
-                                        InfoRow(
-                                            stringResource(Res.string.player_info_video),
-                                            state.stats.videoCodec ?: "-",
-                                        )
-                                        InfoRow(
-                                            stringResource(Res.string.player_info_audio),
-                                            state.stats.audioCodec ?: "-",
-                                        )
-                                        InfoRow(
-                                            stringResource(Res.string.player_info_container),
-                                            state.stats.container ?: "-",
-                                        )
-                                        if (
-                                            state.stats.width != null && state.stats.height != null
-                                        ) {
-                                            InfoRow(
-                                                stringResource(Res.string.player_info_resolution),
-                                                stringResource(
-                                                    Res.string.player_info_resolution_value,
-                                                    state.stats.width!!,
-                                                    state.stats.height!!,
-                                                ),
-                                            )
-                                        }
-                                        if (state.subtitleDelayMs != 0L) {
-                                            InfoRow(
-                                                stringResource(
-                                                    Res.string.player_info_subtitle_delay,
-                                                ),
-                                                formatSubtitleDelayText(state.subtitleDelayMs),
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
                 }
@@ -2904,7 +3127,8 @@ private fun DesktopSubtitleOptionsCard(
                     )
                     if (subtitleDelayMs != 0L && !isExpanded) {
                         Text(
-                            text = delayText,
+                            text =
+                                stringResource(Res.string.player_subtitle_sync_active, delayText),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -2934,121 +3158,20 @@ private fun DesktopSubtitleOptionsCard(
                             ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
+                        DesktopCenteredOffsetSliderSection(
+                            title = stringResource(Res.string.player_subtitle_sync),
+                            valueMs = subtitleDelayMs,
+                            formattedValue = delayText,
+                            minValueMs = -5000L,
+                            maxValueMs = 5000L,
+                            sliderSnapStepMs = 50L,
+                            buttonStepMs = 100L,
+                            minusStepLabel = stringResource(Res.string.player_subtitle_step_minus),
+                            plusStepLabel = stringResource(Res.string.player_subtitle_step_plus),
+                            resetLabel = stringResource(Res.string.player_subtitle_reset),
+                            onValueChange = { onDelayChange(it.coerceIn(-5000L, 5000L)) },
                             modifier = Modifier.padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.player_subtitle_sync),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Text(
-                                text = delayText,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
-                                        modifier =
-                                            Modifier.size(38.dp)
-                                                .clip(CircleShape)
-                                                .background(PlayerOverlayBackground)
-                                                .clickable {
-                                                    onDelayChange(subtitleDelayMs - 100L)
-                                                },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_minus),
-                                            contentDescription =
-                                                stringResource(
-                                                    Res.string.player_subtitle_step_minus,
-                                                ),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text =
-                                            stringResource(Res.string.player_subtitle_step_minus),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.65f),
-                                    )
-                                }
-                                Slider(
-                                    value = subtitleDelayMs.toFloat().coerceIn(-5000f, 5000f),
-                                    onValueChange = {
-                                        val snapped = ((it / 50f).roundToInt() * 50L)
-                                        onDelayChange(if (abs(snapped) < 50L) 0L else snapped)
-                                    },
-                                    valueRange = -5000f..5000f,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
-                                        modifier =
-                                            Modifier.size(38.dp)
-                                                .clip(CircleShape)
-                                                .background(PlayerOverlayBackground)
-                                                .clickable {
-                                                    onDelayChange(subtitleDelayMs + 100L)
-                                                },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_plus),
-                                            contentDescription =
-                                                stringResource(
-                                                    Res.string.player_subtitle_step_plus,
-                                                ),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = stringResource(Res.string.player_subtitle_step_plus),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.65f),
-                                    )
-                                }
-                            }
-                            if (subtitleDelayMs != 0L) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = PlayerOverlayBackground,
-                                    onClick = { onDelayChange(0L) },
-                                ) {
-                                    Row(
-                                        modifier =
-                                            Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_undo),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Text(
-                                            text = stringResource(Res.string.player_subtitle_reset),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color.White,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        )
                     }
 
                     Surface(
@@ -3109,11 +3232,15 @@ private fun DesktopContentSidePanel(
     onTabSelected: (DesktopPlayerNavTab) -> Unit,
     state: PlayerState,
     currentItem: FindroidItem?,
+    currentShow: FindroidShow? = null,
+    repository: JellyfinRepository? = null,
     seasons: List<FindroidSeason>,
     selectedSeasonId: Uuid?,
     seasonEpisodes: List<FindroidEpisode>,
     onSelectSeason: (Uuid) -> Unit,
     onSelectEpisode: (FindroidEpisode) -> Unit,
+    onPlayItem: (FindroidItem) -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
     onSeekChapter: (Long) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3174,81 +3301,27 @@ private fun DesktopContentSidePanel(
                     EmptyPanelMessage(stringResource(Res.string.player_no_chapters))
                 } else {
                     val activeChapterIdx =
-                        state.chapters.indexOfLast { it.startPositionMs <= state.positionMs }
+                        remember(state.positionMs, state.chapters) {
+                            state.chapters.indexOfLast { it.startPositionMs <= state.positionMs }
+                        }
+                    val chapterListState = rememberLazyListState()
+                    LaunchedEffect(activeChapterIdx) {
+                        if (activeChapterIdx >= 0) {
+                            chapterListState.animateScrollToItem(activeChapterIdx)
+                        }
+                    }
                     LazyColumn(
+                        state = chapterListState,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
-                        items(state.chapters.size) { idx ->
-                            val ch = state.chapters[idx]
-                            val isCurrent = idx == activeChapterIdx
-                            Surface(
+                        itemsIndexed(state.chapters) { idx, ch ->
+                            DesktopPlayerChapterCard(
+                                chapter = ch,
+                                index = idx,
+                                isCurrent = idx == activeChapterIdx,
                                 onClick = { onSeekChapter(ch.startPositionMs) },
-                                shape = CentralShapes.GroupSingle,
-                                color =
-                                    if (isCurrent) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(
-                                            alpha = 0.25f,
-                                        )
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                border =
-                                    if (isCurrent) {
-                                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                                    } else {
-                                        BorderStroke(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.outlineVariant.copy(
-                                                alpha = 0.2f,
-                                            ),
-                                        )
-                                    },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier =
-                                        Modifier.fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = ch.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight =
-                                            if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Box(
-                                        modifier =
-                                            Modifier.clip(CentralShapes.Chip)
-                                                .background(
-                                                    if (isCurrent) {
-                                                        MaterialTheme.colorScheme.primary.copy(
-                                                            alpha = 0.18f,
-                                                        )
-                                                    } else {
-                                                        Color.White.copy(alpha = 0.08f)
-                                                    },
-                                                )
-                                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                                    ) {
-                                        Text(
-                                            text = formatDurationMs(ch.startPositionMs),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color =
-                                                if (isCurrent) MaterialTheme.colorScheme.primary
-                                                else Color.White.copy(alpha = 0.78f),
-                                        )
-                                    }
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -3313,125 +3386,123 @@ private fun DesktopContentSidePanel(
             }
 
             DesktopPlayerNavTab.INFO -> {
-                Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                DesktopPlayerItemInfoContent(
+                    currentItem = currentItem,
+                    fallbackTitle = state.currentRequest?.title.orEmpty(),
+                    fallbackSubtitle = state.currentRequest?.subtitle,
+                    currentShow = currentShow,
+                    repository = repository,
+                    onPlayItem = onPlayItem,
+                    onOpenUrl = onOpenUrl,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopPlayerChapterCard(
+    chapter: PlayerChapterInfo,
+    index: Int,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val thumbShape = RoundedCornerShape(16.dp)
+    var isImageError by remember(chapter.imageUrl) { mutableStateOf(false) }
+    val thumbUrl = chapter.imageUrl.toOptimizedImageUri(widthDp = 114.dp, heightDp = 64.dp)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CentralShapes.GroupSingle,
+        color =
+            if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            else MaterialTheme.colorScheme.surfaceContainerLowest,
+        border =
+            if (isCurrent) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+            else BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        onClick = onClick,
+    ) {
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val hasServerImage = !thumbUrl.isNullOrBlank() && !isImageError
+            Box(
+                modifier =
+                    Modifier.height(64.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(thumbShape)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.15f), thumbShape)
+                        .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (hasServerImage) {
+                    AsyncImage(
+                        model = thumbUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onError = { isImageError = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = "${index + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(
+                    text = chapter.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
-                        shape = CentralShapes.GroupSingle,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border =
-                            BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                            ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = currentItem?.name ?: state.currentRequest?.title.orEmpty(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                when (currentItem) {
-                                    is FindroidMovie -> {
-                                        currentItem.productionYear?.let {
-                                            PlayerMetaChip(it.toString())
-                                        }
-                                        currentItem.officialRating?.let {
-                                            PlayerMetaChip(it)
-                                        }
-                                    }
-                                    is FindroidEpisode -> {
-                                        PlayerMetaChip(
-                                            stringResource(
-                                                Res.string.player_episode_short,
-                                                currentItem.indexNumber,
-                                            ),
-                                        )
-                                    }
-                                    else -> Unit
-                                }
-                                val minutes = (state.durationMs / 60_000L).toInt()
-                                if (minutes > 0) {
-                                    PlayerMetaChip(
-                                        stringResource(Res.string.runtime_minutes, minutes),
-                                    )
-                                }
-                                state.stats.videoCodec?.let {
-                                    PlayerMetaChip(it.uppercase(Locale.ROOT))
-                                }
-                                PlayerMetaChip(
-                                    stringResource(Res.string.player_quality_direct_play),
-                                    highlighted = true,
-                                )
-                            }
-                            Text(
-                                text =
-                                    currentItem?.overview?.takeIf { it.isNotBlank() }
-                                        ?: stringResource(Res.string.player_overview_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                            )
-                        }
-                    }
-
-                    val people =
-                        when (currentItem) {
-                            is FindroidMovie -> currentItem.people
-                            is FindroidEpisode -> currentItem.people
-                            else -> emptyList()
-                        }
-                    if (people.isNotEmpty()) {
-                        Surface(
-                            shape = CentralShapes.GroupSingle,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border =
-                                BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(6.dp),
+                        color =
+                            if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                            else
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(
+                                    alpha = 0.7f,
                                 ),
-                            modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = formatDurationMs(chapter.startPositionMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color =
+                                if (isCurrent) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (isCurrent) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.player_cast_header),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                people.take(8).forEach { person ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = person.name,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = person.role,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
+                            Text(
+                                text = stringResource(Res.string.player_now_playing),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
                         }
                     }
                 }
@@ -3441,8 +3512,9 @@ private fun DesktopContentSidePanel(
 }
 
 /**
- * Unified single outer capsule track with a smoothly sliding inner `primary` capsule pill matching
- * the Findroid v4 design for `[Chapters | Episodes | Info]` and `[Chapters | Info]`.
+ * Connected pill button selector matching Android Tablet's `PlayerNavigationHeaderSelector`: outer
+ * edges stay rounded (`50.dp`), inner edges stay `6.dp`, and the selected tab morphs to a full pill
+ * (`50.dp`).
  */
 @Composable
 private fun DesktopUnifiedSlidingTabSelector(
@@ -3451,49 +3523,47 @@ private fun DesktopUnifiedSlidingTabSelector(
     onTabSelected: (DesktopPlayerNavTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
-    BoxWithConstraints(
-        modifier =
-            modifier
-                .height(44.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(4.dp),
+    val count = tabs.size
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tabWidth = maxWidth / tabs.size.coerceAtLeast(1)
-        val indicatorOffset by
-            animateDpAsState(
-                targetValue = tabWidth * selectedIndex,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                label = "unifiedTabIndicatorOffset",
-            )
+        tabs.forEachIndexed { index, tab ->
+            val isSelected = tab == selectedTab
+            val startRadius by
+                animateDpAsState(
+                    targetValue = if (isSelected || index == 0) 50.dp else 6.dp,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "desktopTabStartRadius_$index",
+                )
+            val endRadius by
+                animateDpAsState(
+                    targetValue = if (isSelected || index == count - 1) 50.dp else 6.dp,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "desktopTabEndRadius_$index",
+                )
+            val shape =
+                RoundedCornerShape(
+                    topStart = startRadius,
+                    bottomStart = startRadius,
+                    topEnd = endRadius,
+                    bottomEnd = endRadius,
+                )
 
-        Box(
-            modifier =
-                Modifier.offset(x = indicatorOffset)
-                    .width(tabWidth)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-        )
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            tabs.forEach { tab ->
-                val isSelected = tab == selectedTab
+            Surface(
+                modifier = Modifier.weight(1f).height(44.dp),
+                shape = shape,
+                color =
+                    if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor =
+                    if (isSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = { onTabSelected(tab) },
+            ) {
                 Box(
-                    modifier =
-                        Modifier.weight(1f)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .semantics {
-                                role = Role.Tab
-                                selected = isSelected
-                            }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onTabSelected(tab) },
-                            ),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -3507,9 +3577,6 @@ private fun DesktopUnifiedSlidingTabSelector(
                             ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color =
-                            if (isSelected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -3553,9 +3620,17 @@ private fun DesktopPlayerEpisodeCard(
                         .border(0.5.dp, Color.White.copy(alpha = 0.15f), CentralShapes.MediumCard)
                         .background(Color.Black),
             ) {
+                val epImage = episode.backdropImage() ?: episode.posterImage()
+                val epUrl = epImage?.uri.toOptimizedImageUri(widthDp = 114.dp, heightDp = 64.dp)
+                val epBlur =
+                    remember(epImage?.blurHash) {
+                        epImage?.blurHash.toBlurHashPainter(width = 64, height = 36)
+                    }
                 AsyncImage(
-                    model = episode.posterUrl(),
+                    model = epUrl,
                     contentDescription = episode.name,
+                    placeholder = epBlur,
+                    error = epBlur,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -3929,7 +4004,7 @@ private fun formatSubtitleDelayText(delayMs: Long): String =
     if (delayMs == 0L) {
         stringResource(Res.string.player_subtitle_delay_zero)
     } else {
-        stringResource(Res.string.player_subtitle_delay_format, delayMs / 1000f)
+        String.format(Locale.ROOT, "%+.2fs", delayMs / 1000f)
     }
 
 @Composable
@@ -3984,6 +4059,16 @@ fun DesktopPictureInPictureWindow(
         title = state.currentRequest?.title ?: stringResource(Res.string.player_pip),
         icon = painterResource(Res.drawable.ic_launcher),
     ) {
+        LaunchedEffect(window) {
+            applyWindowsWindowAttributes(
+                window = window,
+                rounded = true,
+                isDarkTheme = true,
+                smallCorners = true,
+            )
+            runCatching { Res.readBytes("drawable/ic_launcher.png") }
+                .onSuccess { applyDesktopWindowIcon(window, it) }
+        }
         WindowDraggableArea(modifier = Modifier.fillMaxSize()) {
             DesktopPictureInPictureContent(
                 state = state,
@@ -3997,6 +4082,7 @@ fun DesktopPictureInPictureWindow(
                 DesktopMpvVideoSurface(
                     controller = controller,
                     aspectRatioMode = AspectRatioMode.FIT,
+                    backgroundColor = Color.Black,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -4375,15 +4461,14 @@ private fun DesktopPlayerAudioPopupPreview() {
 }
 
 @Composable
-private fun qualityOptionLabel(key: String): String =
-    when (key.lowercase(Locale.ROOT)) {
-        "auto" -> stringResource(Res.string.player_quality_auto)
-        "1080p" -> stringResource(Res.string.player_quality_1080p)
-        "720p" -> stringResource(Res.string.player_quality_720p)
-        "480p" -> stringResource(Res.string.player_quality_480p)
-        "360p" -> stringResource(Res.string.player_quality_360p)
-        else -> stringResource(Res.string.player_quality_original)
+private fun desktopQualitySummaryLabel(key: String): String {
+    val opt = DesktopVideoQualityOption.fromKey(key)
+    return when {
+        opt.isOriginal -> stringResource(Res.string.player_quality_original)
+        opt.isAuto -> stringResource(Res.string.player_quality_auto)
+        else -> opt.displayLabel
     }
+}
 
 @Composable
 private fun DesktopUpNextCard(
@@ -4458,6 +4543,78 @@ private fun DesktopUpNextCard(
     }
 }
 
+@Composable
+private fun DesktopPlaybackInfoSidePanel(
+    state: PlayerState,
+    activeMediaSource: FindroidSource?,
+    isSyncPlayActive: Boolean,
+    syncPlayTimeOffsetMs: Double?,
+    syncPlayDriftMs: Double?,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.player_info),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier =
+                    Modifier.size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_x),
+                    contentDescription = stringResource(Res.string.close),
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        DesktopPlaybackInfoView(
+            state = state,
+            source = activeMediaSource,
+            isSyncPlayActive = isSyncPlayActive,
+            syncPlayTimeOffsetMs = syncPlayTimeOffsetMs,
+            syncPlayDriftMs = syncPlayDriftMs,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopPlaybackInfoSidePanelPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.width(SidePanelWidth).height(640.dp).background(Color.Black)) {
+            DesktopPlaybackInfoSidePanel(
+                state = samplePreviewPlayerState(),
+                activeMediaSource = null,
+                isSyncPlayActive = false,
+                syncPlayTimeOffsetMs = null,
+                syncPlayDriftMs = null,
+                onClose = {},
+            )
+        }
+    }
+}
+
 @Preview
 @Composable
 private fun DesktopContentSidePanelPreview() {
@@ -4477,6 +4634,32 @@ private fun DesktopContentSidePanelPreview() {
                 onSeekChapter = {},
                 onClose = {},
             )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopPlayerWindowControlsOverlayPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(
+            modifier = Modifier.width(360.dp).height(76.dp).background(Color(0xFF141820)),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = GlassBackgroundColor,
+                border = GlassBorderStroke,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp),
+            ) {
+                DesktopWindowControlButtons(
+                    isMaximized = false,
+                    onMinimize = {},
+                    onToggleMaximize = {},
+                    onCloseWindow = {},
+                    lightContent = true,
+                    modifier = Modifier.padding(2.dp),
+                )
+            }
         }
     }
 }
