@@ -51,7 +51,6 @@ import dev.jdtech.jellyfin.desktop.resources.ic_plus
 import dev.jdtech.jellyfin.desktop.resources.ic_server
 import dev.jdtech.jellyfin.desktop.resources.ic_user_settings
 import dev.jdtech.jellyfin.desktop.resources.profile_picker_add_account
-import dev.jdtech.jellyfin.desktop.resources.profile_picker_current
 import dev.jdtech.jellyfin.desktop.resources.profile_picker_manage
 import dev.jdtech.jellyfin.desktop.resources.profile_picker_title
 import dev.jdtech.jellyfin.desktop.resources.profile_picker_users_count
@@ -246,27 +245,11 @@ private fun DesktopProfilePickerContent(
                         Text(
                             text = profile.user.name,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight =
-                                if (profile.isCurrentUser) FontWeight.SemiBold
-                                else FontWeight.Medium,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
-                        if (profile.isCurrentUser) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.profile_picker_current),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier =
-                                        Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
                     }
                 }
             }

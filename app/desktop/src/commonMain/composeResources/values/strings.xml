@@ -444,7 +444,7 @@
     <string name="settings_unit_mbps">%1$d Mbps</string>
 
     <!-- Who's Watching / Profile Picker -->
-    <string name="profile_picker_title">Who\'s watching?</string>
+    <string name="profile_picker_title">Who's watching?</string>
     <string name="profile_picker_manage">Manage profiles</string>
     <string name="profile_picker_add_account">Add account</string>
     <string name="profile_picker_switch_server">Switch server</string>
