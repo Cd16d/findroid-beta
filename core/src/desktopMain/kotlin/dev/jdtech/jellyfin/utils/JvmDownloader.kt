@@ -8,6 +8,7 @@ import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.models.UiTextKey
@@ -151,6 +152,21 @@ class JvmDownloader(
         audioStreamIndex: Int?,
     ): Pair<Long, UiText?> {
         return try {
+            // Deduplicate active tasks for the same item so repeated clicks never spawn duplicates.
+            tasks.values
+                .firstOrNull {
+                    it.item.id == item.id &&
+                        (it.status == DownloadStatus.PENDING ||
+                            it.status == DownloadStatus.RUNNING ||
+                            it.status == DownloadStatus.PAUSED)
+                }
+                ?.let { existing ->
+                    if (existing.status == DownloadStatus.PAUSED) {
+                        resumeDownload(existing.downloadId)
+                    }
+                    return existing.downloadId to null
+                }
+
             val sources = jellyfinRepository.getMediaSources(item.id, includePath = true)
             val source =
                 if (sourceId != null) {
@@ -236,13 +252,18 @@ class JvmDownloader(
         task?.partFile?.delete()
         val source = database.getSourceByDownloadId(downloadId)
         if (source != null) {
-            runCatching { File(source.path).delete() }
+            if (source.path.isNotBlank()) {
+                runCatching { File(source.path).delete() }
+            }
             database.deleteMediaStreamsBySourceId(source.id)
             database.deleteSource(source.id)
         }
         val userId = runCatching { jellyfinRepository.getUserId() }.getOrNull()
         if (userId != null) {
             database.deleteUserDownload(userId, item.id)
+        }
+        if (database.countUserDownloads(item.id) == 0 && database.getSources(item.id).isEmpty()) {
+            deleteItemRecordAndEmptyParents(item)
         }
     }
 
@@ -264,6 +285,11 @@ class JvmDownloader(
 
     override suspend fun deleteItem(item: FindroidItem, source: FindroidSource, userId: Uuid?) {
         val targetUserId = userId ?: runCatching { jellyfinRepository.getUserId() }.getOrNull()
+        if (item is FindroidShow) {
+            deleteShowDownloads(item.id, targetUserId)
+            return
+        }
+        cancelActiveTasksForItem(item.id)
         if (targetUserId != null) {
             database.deleteUserDownload(targetUserId, item.id)
         }
@@ -273,7 +299,10 @@ class JvmDownloader(
         val dbSources = database.getSources(item.id)
         for (dto in dbSources) {
             dto.downloadId?.let { id ->
-                tasks.remove(id)?.job?.cancel()
+                tasks.remove(id)?.let { t ->
+                    t.job?.cancel()
+                    runCatching { t.partFile.delete() }
+                }
             }
             if (dto.path.isNotBlank()) {
                 runCatching { File(dto.path).delete() }
@@ -281,9 +310,76 @@ class JvmDownloader(
             database.deleteMediaStreamsBySourceId(dto.id)
             database.deleteSource(dto.id)
         }
+        if (source.path.isNotBlank()) {
+            runCatching { File(source.path).delete() }
+        }
+        deleteItemRecordAndEmptyParents(item)
+    }
+
+    private suspend fun deleteShowDownloads(showId: Uuid, userId: Uuid?) {
+        val activeForShow =
+            tasks.values
+                .filter { (it.item as? FindroidEpisode)?.seriesId == showId }
+                .map { it.downloadId }
+        activeForShow.forEach { id ->
+            tasks.remove(id)?.let { t ->
+                t.job?.cancel()
+                runCatching { t.partFile.delete() }
+            }
+        }
+        val episodes =
+            if (userId != null) {
+                database.getDownloadedEpisodesByShowAndUser(showId, userId)
+            } else {
+                database.getEpisodesByShowId(showId)
+            }
+        for (epDto in episodes) {
+            cancelActiveTasksForItem(epDto.id)
+            if (userId != null) {
+                database.deleteUserDownload(userId, epDto.id)
+            }
+            if (database.countUserDownloads(epDto.id) > 0) continue
+            val dbSources = database.getSources(epDto.id)
+            for (src in dbSources) {
+                if (src.path.isNotBlank()) {
+                    runCatching { File(src.path).delete() }
+                }
+                database.deleteMediaStreamsBySourceId(src.id)
+                database.deleteSource(src.id)
+            }
+            database.deleteEpisode(epDto.id)
+            if (database.getEpisodesBySeasonId(epDto.seasonId).isEmpty()) {
+                database.deleteSeason(epDto.seasonId)
+            }
+        }
+        if (database.getEpisodesByShowId(showId).isEmpty()) {
+            database.getSeasonsByShowId(showId).forEach { s -> database.deleteSeason(s.id) }
+            database.deleteShow(showId)
+        }
+    }
+
+    private fun cancelActiveTasksForItem(itemId: Uuid) {
+        val matchingIds = tasks.values.filter { it.item.id == itemId }.map { it.downloadId }
+        matchingIds.forEach { id ->
+            tasks.remove(id)?.let { t ->
+                t.job?.cancel()
+                runCatching { t.partFile.delete() }
+            }
+        }
+    }
+
+    private suspend fun deleteItemRecordAndEmptyParents(item: FindroidItem) {
         when (item) {
             is FindroidMovie -> database.deleteMovie(item.id)
-            is FindroidEpisode -> database.deleteEpisode(item.id)
+            is FindroidEpisode -> {
+                database.deleteEpisode(item.id)
+                if (database.getEpisodesBySeasonId(item.seasonId).isEmpty()) {
+                    database.deleteSeason(item.seasonId)
+                }
+                if (database.getEpisodesByShowId(item.seriesId).isEmpty()) {
+                    database.deleteShow(item.seriesId)
+                }
+            }
             else -> Unit
         }
     }
@@ -333,8 +429,12 @@ class JvmDownloader(
         if (task.finalFile.exists()) task.finalFile.delete()
         val renamed = task.partFile.renameTo(task.finalFile)
         if (!renamed) return false
+        val finalSize = task.finalFile.length()
+        task.bytesDownloaded = finalSize
+        task.totalBytes = finalSize
         database.setSourcePath(task.sourceId, task.finalFile.absolutePath)
         task.status = DownloadStatus.SUCCESSFUL
+        tasks.remove(downloadId)
         return true
     }
 
@@ -399,6 +499,9 @@ class JvmDownloader(
                                     task.bytesDownloaded = 0L
                                 }
                                 RandomAccessFile(task.partFile, "rw").use { raf ->
+                                    if (!isPartial && resumeFrom > 0L) {
+                                        raf.setLength(0L)
+                                    }
                                     raf.seek(startOffset)
                                     val buffer = ByteArray(DEFAULT_BUFFER_BYTES)
                                     while (true) {
@@ -476,6 +579,7 @@ class JvmDownloader(
             when {
                 status == DownloadStatus.SUCCESSFUL -> 100
                 total > 0L -> ((done * 100L) / total).toInt().coerceIn(0, 100)
+                status == DownloadStatus.RUNNING -> -1
                 else -> 0
             }
         return Downloader.Progress(

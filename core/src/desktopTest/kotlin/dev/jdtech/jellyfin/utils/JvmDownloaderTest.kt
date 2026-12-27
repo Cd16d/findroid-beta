@@ -3,10 +3,14 @@ package dev.jdtech.jellyfin.utils
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.FindroidEpisode
+import dev.jdtech.jellyfin.models.FindroidEpisodeDto
 import dev.jdtech.jellyfin.models.FindroidImages
 import dev.jdtech.jellyfin.models.FindroidMediaStream
 import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidSeasonDto
+import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.platform.PlatformPaths
@@ -284,6 +288,202 @@ class JvmDownloaderTest {
                 highSource.size,
                 downloader.estimateDownloadBytes(movie, highSource, "original", false),
             )
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun deleteLastEpisodeCleansUpEmptySeasonAndShow() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val tmp = Files.createTempDirectory("findroid-dl-ep-del").toFile()
+        try {
+            val mediaFile = File(tmp, "ep1.mkv").apply { writeText("ep-bytes") }
+            val showId = Uuid.random()
+            val seasonId = Uuid.random()
+            val epId = Uuid.random()
+            val userId = Uuid.random()
+            val source =
+                FindroidSource(
+                    id = "src-ep",
+                    name = "ep1.mkv",
+                    type = FindroidSourceType.LOCAL,
+                    path = mediaFile.absolutePath,
+                    size = 8L,
+                    mediaStreams = emptyList(),
+                )
+            val episode =
+                mockk<FindroidEpisode>(relaxed = true) {
+                    every { id } returns epId
+                    every { this@mockk.seriesId } returns showId
+                    every { this@mockk.seasonId } returns seasonId
+                }
+            val database = mockk<ServerDatabaseDao>(relaxed = true)
+            coEvery { database.countUserDownloads(epId) } returns 0
+            coEvery { database.getSources(epId) } returns
+                listOf(
+                    dev.jdtech.jellyfin.models.FindroidSourceDto(
+                        id = source.id,
+                        itemId = epId,
+                        name = source.name,
+                        type = FindroidSourceType.LOCAL,
+                        path = mediaFile.absolutePath,
+                    ),
+                )
+            coEvery { database.getEpisodesBySeasonId(seasonId) } returns emptyList()
+            coEvery { database.getEpisodesByShowId(showId) } returns emptyList()
+            val okioTmp = tmp.toOkioPath()
+            val paths =
+                object : PlatformPaths {
+                    override val filesDir: Path = okioTmp
+                    override val cacheDir: Path = okioTmp
+                    override val noBackupFilesDir: Path = okioTmp
+                    override val downloadsDir: Path = okioTmp
+                    override val configDir: Path = okioTmp
+                }
+            val downloader =
+                JvmDownloader(
+                    database = database,
+                    jellyfinRepository = mockk(relaxed = true),
+                    jellyfinApi = mockk(relaxed = true),
+                    appPreferences = mockk(relaxed = true),
+                    paths = paths,
+                    userAvatarStore = mockk(relaxed = true),
+                    scope = TestScope(dispatcher),
+                    ioDispatcher = dispatcher,
+                )
+
+            downloader.deleteItem(episode, source, userId)
+            assertTrue(!mediaFile.exists())
+            coVerify { database.deleteEpisode(epId) }
+            coVerify { database.deleteSeason(seasonId) }
+            coVerify { database.deleteShow(showId) }
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun deleteShowRemovesAllDownloadedEpisodesSeasonsAndShow() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val tmp = Files.createTempDirectory("findroid-dl-show-del").toFile()
+        try {
+            val mediaFile = File(tmp, "s1e1.mkv").apply { writeText("bytes") }
+            val showId = Uuid.random()
+            val seasonId = Uuid.random()
+            val epId = Uuid.random()
+            val userId = Uuid.random()
+            val epDto =
+                mockk<FindroidEpisodeDto>(relaxed = true) {
+                    every { id } returns epId
+                    every { this@mockk.seasonId } returns seasonId
+                    every { this@mockk.seriesId } returns showId
+                }
+            val seasonDto =
+                mockk<FindroidSeasonDto>(relaxed = true) { every { id } returns seasonId }
+            val show = mockk<FindroidShow>(relaxed = true) { every { id } returns showId }
+            val database = mockk<ServerDatabaseDao>(relaxed = true)
+            coEvery { database.getDownloadedEpisodesByShowAndUser(showId, userId) } returns
+                listOf(epDto)
+            coEvery { database.countUserDownloads(epId) } returns 0
+            coEvery { database.getSources(epId) } returns
+                listOf(
+                    dev.jdtech.jellyfin.models.FindroidSourceDto(
+                        id = "src-s1e1",
+                        itemId = epId,
+                        name = "s1e1.mkv",
+                        type = FindroidSourceType.LOCAL,
+                        path = mediaFile.absolutePath,
+                    ),
+                )
+            coEvery { database.getEpisodesBySeasonId(seasonId) } returns emptyList()
+            coEvery { database.getEpisodesByShowId(showId) } returns emptyList()
+            coEvery { database.getSeasonsByShowId(showId) } returns listOf(seasonDto)
+            val okioTmp = tmp.toOkioPath()
+            val paths =
+                object : PlatformPaths {
+                    override val filesDir: Path = okioTmp
+                    override val cacheDir: Path = okioTmp
+                    override val noBackupFilesDir: Path = okioTmp
+                    override val downloadsDir: Path = okioTmp
+                    override val configDir: Path = okioTmp
+                }
+            val downloader =
+                JvmDownloader(
+                    database = database,
+                    jellyfinRepository = mockk(relaxed = true),
+                    jellyfinApi = mockk(relaxed = true),
+                    appPreferences = mockk(relaxed = true),
+                    paths = paths,
+                    userAvatarStore = mockk(relaxed = true),
+                    scope = TestScope(dispatcher),
+                    ioDispatcher = dispatcher,
+                )
+
+            downloader.deleteItem(
+                show,
+                FindroidSource("unused", "", FindroidSourceType.LOCAL, "", 0L, emptyList()),
+                userId,
+            )
+            assertTrue(!mediaFile.exists())
+            coVerify { database.deleteUserDownload(userId, epId) }
+            coVerify { database.deleteEpisode(epId) }
+            coVerify { database.deleteSeason(seasonId) }
+            coVerify { database.deleteShow(showId) }
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancelDownloadRemovesOrphanedMovieRecord() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val tmp = Files.createTempDirectory("findroid-dl-cancel").toFile()
+        try {
+            val partFile = File(tmp, "m.mkv.download").apply { writeText("partial") }
+            val movieId = Uuid.random()
+            val userId = Uuid.random()
+            val movie = mockk<FindroidMovie>(relaxed = true) { every { id } returns movieId }
+            val database = mockk<ServerDatabaseDao>(relaxed = true)
+            coEvery { database.getSourceByDownloadId(99L) } returns
+                dev.jdtech.jellyfin.models.FindroidSourceDto(
+                    id = "src-99",
+                    itemId = movieId,
+                    name = "m.mkv",
+                    type = FindroidSourceType.LOCAL,
+                    path = partFile.absolutePath,
+                    downloadId = 99L,
+                )
+            coEvery { database.countUserDownloads(movieId) } returns 0
+            coEvery { database.getSources(movieId) } returns emptyList()
+            val repo =
+                mockk<JellyfinRepository>(relaxed = true) { every { getUserId() } returns userId }
+            val okioTmp = tmp.toOkioPath()
+            val paths =
+                object : PlatformPaths {
+                    override val filesDir: Path = okioTmp
+                    override val cacheDir: Path = okioTmp
+                    override val noBackupFilesDir: Path = okioTmp
+                    override val downloadsDir: Path = okioTmp
+                    override val configDir: Path = okioTmp
+                }
+            val downloader =
+                JvmDownloader(
+                    database = database,
+                    jellyfinRepository = repo,
+                    jellyfinApi = mockk(relaxed = true),
+                    appPreferences = mockk(relaxed = true),
+                    paths = paths,
+                    userAvatarStore = mockk(relaxed = true),
+                    scope = TestScope(dispatcher),
+                    ioDispatcher = dispatcher,
+                )
+
+            downloader.cancelDownload(movie, 99L)
+            assertTrue(!partFile.exists())
+            coVerify { database.deleteUserDownload(userId, movieId) }
+            coVerify { database.deleteSource("src-99") }
+            coVerify { database.deleteMovie(movieId) }
         } finally {
             tmp.deleteRecursively()
         }
