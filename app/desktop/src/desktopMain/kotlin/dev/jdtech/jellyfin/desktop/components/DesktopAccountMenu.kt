@@ -90,7 +90,6 @@ import dev.jdtech.jellyfin.desktop.resources.quick_connect_authorize
 import dev.jdtech.jellyfin.desktop.resources.quick_connect_error
 import dev.jdtech.jellyfin.desktop.resources.quick_connect_prompt
 import dev.jdtech.jellyfin.desktop.resources.quick_connect_success
-import dev.jdtech.jellyfin.desktop.resources.settings
 import dev.jdtech.jellyfin.desktop.resources.sponsor_project
 import dev.jdtech.jellyfin.desktop.resources.support_kofi
 import dev.jdtech.jellyfin.desktop.resources.switch_account
@@ -369,7 +368,6 @@ fun DesktopAccountMenuContent(
                 syncPlaySummary = syncPlaySummary,
                 onOpenQuickConnect = onOpenQuickConnect,
                 onOpenSyncPlay = onOpenSyncPlay,
-                onOpenSettings = onOpenSettings,
                 onOpenAbout = onOpenAbout,
                 onOpenGithub = onOpenGithub,
                 onOpenKofi = onOpenKofi,
@@ -697,7 +695,6 @@ private fun DesktopAccountMenuItemsList(
     syncPlaySummary: String?,
     onOpenQuickConnect: () -> Unit,
     onOpenSyncPlay: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenGithub: () -> Unit,
     onOpenKofi: () -> Unit,
