@@ -990,9 +990,12 @@ private fun ApplicationScope.DesktopRoot() {
             val currentIsDarkTheme by rememberUpdatedState(isDarkTheme)
 
             LaunchedEffect(window, windowMode, isDarkTheme) {
+                val useNativeCorners = WindowsNativeWindowChrome.isInstalled(window)
                 applyWindowsWindowAttributes(
                     window = window,
-                    rounded = windowMode == DesktopWindowMode.FLOATING,
+                    rounded =
+                        if (useNativeCorners) windowMode != DesktopWindowMode.FULLSCREEN
+                        else windowMode == DesktopWindowMode.FLOATING,
                     isDarkTheme = isDarkTheme,
                 )
             }

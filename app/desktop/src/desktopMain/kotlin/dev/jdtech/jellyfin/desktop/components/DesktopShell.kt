@@ -308,7 +308,7 @@ private fun WindowControlButton(
         }
 
     if (edgeFlushHitTarget) {
-        val outerWidth = if (isCloseButton) 48.dp else 38.dp
+        val outerWidth = if (isCloseButton) 45.dp else 38.dp
         val hitAlignment = if (isCloseButton) Alignment.CenterStart else Alignment.Center
         Box(
             modifier =

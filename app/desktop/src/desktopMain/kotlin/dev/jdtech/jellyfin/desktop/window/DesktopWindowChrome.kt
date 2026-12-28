@@ -402,6 +402,10 @@ class DesktopWindowController(
     }
 
     private fun syncMaximizedBounds(workArea: Rectangle) {
+        if (WindowsNativeWindowChrome.isInstalled(window)) {
+            (window as? JFrame)?.maximizedBounds = null
+            return
+        }
         (window as? JFrame)?.maximizedBounds = workArea
     }
 

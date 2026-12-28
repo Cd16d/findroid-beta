@@ -45,6 +45,7 @@ private const val HTBOTTOMLEFT = 16
 private const val HTBOTTOMRIGHT = 17
 
 // System commands (public so DesktopWindowController uses the exact constants)
+internal const val SC_MOVE = 0xF010
 internal const val SC_MINIMIZE = 0xF020
 internal const val SC_MAXIMIZE = 0xF030
 internal const val SC_RESTORE = 0xF120
@@ -81,6 +82,8 @@ private interface User32Ext : StdCallLibrary {
         wParam: Long,
         lParam: Long,
     ): Long
+
+    fun DefWindowProcW(hWnd: Pointer, msg: Int, wParam: Long, lParam: Long): Long
 
     fun SetWindowPos(
         hWnd: Pointer,
@@ -378,6 +381,20 @@ object WindowsNativeWindowChrome {
                     if (infoPtr.getInt(28) < minH) infoPtr.setInt(28, minH)
                 }
                 res
+            }
+            WM_NCLBUTTONDOWN -> {
+                if (wParam == HTCAPTION.toLong()) {
+                    u32.DefWindowProcW(hwnd, uMsg, wParam, lParam)
+                } else {
+                    u32.CallWindowProcW(origProc, hwnd, uMsg, wParam, lParam)
+                }
+            }
+            WM_SYSCOMMAND -> {
+                if ((wParam.toInt() and 0xFFF0) == SC_MOVE) {
+                    u32.DefWindowProcW(hwnd, uMsg, wParam, lParam)
+                } else {
+                    u32.CallWindowProcW(origProc, hwnd, uMsg, wParam, lParam)
+                }
             }
             WM_NCHITTEST -> {
                 if (!isFullscreen && !u32.IsZoomed(hwnd)) {
