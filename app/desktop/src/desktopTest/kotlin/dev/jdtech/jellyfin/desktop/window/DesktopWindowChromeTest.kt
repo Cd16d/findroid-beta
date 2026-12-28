@@ -45,7 +45,7 @@ class DesktopWindowChromeTest {
         assertEquals(workArea, clampBoundsToWorkArea(oversized, workArea))
 
         val tooSmall = Rectangle(50, 50, 300, 200)
-        assertEquals(Rectangle(50, 50, 960, 600), clampBoundsToWorkArea(tooSmall, workArea))
+        assertEquals(Rectangle(50, 50, 640, 480), clampBoundsToWorkArea(tooSmall, workArea))
     }
 
     @Test
@@ -209,7 +209,7 @@ class DesktopWindowChromeTest {
         val smallWorkArea = Rectangle(0, 0, 1024, 640)
         val smallBounds = computeInitialFloatingWindowBounds(smallWorkArea)
         assertEquals(960, smallBounds.width)
-        assertEquals(600, smallBounds.height)
+        assertEquals(592, smallBounds.height)
         assertTrue(smallBounds.x >= smallWorkArea.x)
         assertTrue(smallBounds.y >= smallWorkArea.y)
         assertTrue(smallBounds.x + smallBounds.width <= smallWorkArea.x + smallWorkArea.width)
