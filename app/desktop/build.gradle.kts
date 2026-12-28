@@ -250,8 +250,6 @@ compose.desktop {
                 TargetFormat.Msi,
                 TargetFormat.Exe,
                 TargetFormat.Deb,
-                TargetFormat.Rpm,
-                TargetFormat.AppImage,
             )
             packageName = "Findroid Beta"
             packageVersion = Versions.APP_NAME

@@ -218,8 +218,8 @@ When creating, filing, or updating GitHub Issues:
 
 # Desktop app ("Findroid Beta") distributable & installers:
 ./gradlew :app:desktop:createDistributable --console=plain --warning-mode=none -q
-./gradlew :app:desktop:packageMsi :app:desktop:packageExe --console=plain --warning-mode=none -q        # Windows (x64 or arm64 host)
-./gradlew :app:desktop:packageDeb :app:desktop:packageRpm :app:desktop:packageAppImage --console=plain --warning-mode=none -q  # Linux (x64 or arm64 host)
+./gradlew :app:desktop:packageMsi :app:desktop:packageExe --console=plain --warning-mode=none -q  # Windows (x64 or arm64 host)
+bash .github/scripts/package-desktop-linux.sh dev x64                                             # Linux (x64 or arm64: .deb via jpackage, .rpm via nFPM, .AppImage via appimagetool)
 
 # Desktop unit tests:
 ./gradlew :player:desktop:test :app:desktop:desktopTest --console=plain --warning-mode=none -q
@@ -232,6 +232,6 @@ When creating, filing, or updating GitHub Issues:
    - TV (Libre Debug): `app/tv/build/outputs/apk/libre/debug/tv-libre-arm64-v8a-debug.apk` (and architecture variants)
    - Desktop Distributable (Windows): `app/desktop/build/compose/binaries/main/app/Findroid Beta/Findroid Beta.exe`
    - Desktop Installers (Windows `x64`/`arm64`): `app/desktop/build/compose/binaries/main/msi/` and `exe/`
-   - Desktop Installers (Linux `x64`/`arm64`): `app/desktop/build/compose/binaries/main/deb/`, `rpm/`, and `appimage/`
+   - Desktop Installers (Linux `x64`/`arm64`): `desktop-artifacts/` (`.deb`, `.rpm` via nFPM, `.AppImage` via `appimagetool`)
 
 Install the appropriate APK and ask a human for help testing the specific features you worked on.

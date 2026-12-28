@@ -105,7 +105,7 @@ jobs:
       - name: Install libmpv and packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libmpv2 dpkg-dev fakeroot rpm patchelf binutils
+          sudo apt-get install -y libmpv2 dpkg-dev fakeroot patchelf binutils curl
       - name: Set up JDK 17
         uses: actions/setup-java@v6
         with:
@@ -114,25 +114,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
       - name: Package Linux desktop installers
-        run: ./gradlew :app:desktop:packageDeb :app:desktop:packageRpm :app:desktop:packageAppImage --console=plain --warning-mode=none -q
+        run: bash .github/scripts/package-desktop-linux.sh "${GITHUB_REF_NAME}" "${{ matrix.arch }}"
       - name: Attach Linux installers to Release
-        run: |
-          mkdir -p desktop-artifacts
-          TAG_NAME="${GITHUB_REF_NAME}"
-          ARCH="${{ matrix.arch }}"
-          for f in app/desktop/build/compose/binaries/main/deb/*.deb; do
-            [ -f "$f" ] || continue
-            cp "$f" "desktop-artifacts/findroid-beta-desktop-${TAG_NAME}-linux-${ARCH}.deb"
-          done
-          for f in app/desktop/build/compose/binaries/main/rpm/*.rpm; do
-            [ -f "$f" ] || continue
-            cp "$f" "desktop-artifacts/findroid-beta-desktop-${TAG_NAME}-linux-${ARCH}.rpm"
-          done
-          for f in app/desktop/build/compose/binaries/main/appimage/*.AppImage; do
-            [ -f "$f" ] || continue
-            cp "$f" "desktop-artifacts/findroid-beta-desktop-${TAG_NAME}-linux-${ARCH}.AppImage"
-          done
-          gh release upload "${TAG_NAME}" desktop-artifacts/* --clobber
+        run: gh release upload "${GITHUB_REF_NAME}" desktop-artifacts/* --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

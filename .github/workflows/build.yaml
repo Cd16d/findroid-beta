@@ -53,15 +53,23 @@ jobs:
           if-no-files-found: ignore
 
   desktop-linux:
-    name: Desktop (Linux)
-    runs-on: ubuntu-26.04
+    name: Desktop (Linux) (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
       - name: Install libmpv and packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libmpv2 dpkg-dev fakeroot rpm patchelf binutils
+          sudo apt-get install -y libmpv2 dpkg-dev fakeroot patchelf binutils curl
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -69,13 +77,13 @@ jobs:
           distribution: temurin
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
-      - name: Build Linux desktop package
-        run: ./gradlew :app:desktop:compileKotlinDesktop :app:desktop:packageDeb --console=plain --warning-mode=none -q
-      - name: Upload Linux desktop deb
+      - name: Build Linux desktop packages
+        run: bash .github/scripts/package-desktop-linux.sh "dev" "${{ matrix.arch }}"
+      - name: Upload Linux desktop packages
         uses: actions/upload-artifact@v7
         with:
-          name: desktop-linux-deb
-          path: app/desktop/build/compose/binaries/main/deb/*.deb
+          name: desktop-linux-${{ matrix.arch }}
+          path: desktop-artifacts/*
           if-no-files-found: ignore
 
   desktop-windows:
