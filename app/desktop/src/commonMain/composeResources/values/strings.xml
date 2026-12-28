@@ -813,6 +813,14 @@
     <string name="playback_info_syncplay_time_diff">Time diff</string>
     <string name="playback_info_syncplay_sync_method">Sync method</string>
     <string name="playback_info_syncplay_server">Server</string>
+    <string name="playback_info_syncplay_device">Device</string>
+    <string name="playback_info_syncplay_method_none">None</string>
+    <string name="syncplay_extra_offset_step_minus">-5 ms</string>
+    <string name="syncplay_extra_offset_step_plus">+5 ms</string>
+    <string name="syncplay_extra_offset_decrease">Decrease offset</string>
+    <string name="syncplay_extra_offset_increase">Increase offset</string>
+    <string name="syncplay_open_player">Open player</string>
+    <string name="syncplay_now_playing">Now playing</string>
     <string name="playback_info_transcode_section">Transcode</string>
     <string name="playback_info_transcode_video_codec">Video codec</string>
     <string name="playback_info_transcode_audio_codec">Audio codec</string>

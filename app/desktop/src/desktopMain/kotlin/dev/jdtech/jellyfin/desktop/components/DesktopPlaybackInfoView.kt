@@ -70,8 +70,11 @@ import dev.jdtech.jellyfin.desktop.resources.playback_info_status_idle
 import dev.jdtech.jellyfin.desktop.resources.playback_info_status_paused
 import dev.jdtech.jellyfin.desktop.resources.playback_info_status_playing
 import dev.jdtech.jellyfin.desktop.resources.playback_info_stream_type
+import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_device
+import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_method_none
 import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_section
 import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_server
+import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_sync_method
 import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_synced_with
 import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_time_diff
 import dev.jdtech.jellyfin.desktop.resources.playback_info_syncplay_time_offset
@@ -152,6 +155,8 @@ fun DesktopPlaybackInfoView(
     isSyncPlayActive: Boolean = false,
     syncPlayTimeOffsetMs: Double? = null,
     syncPlayDriftMs: Double? = null,
+    syncPlayIsCalibrated: Boolean = true,
+    syncPlaySyncMethod: String? = null,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
@@ -179,6 +184,8 @@ fun DesktopPlaybackInfoView(
         isSyncPlayActive = isSyncPlayActive,
         syncPlayTimeOffsetMs = syncPlayTimeOffsetMs,
         syncPlayDriftMs = syncPlayDriftMs,
+        syncPlayIsCalibrated = syncPlayIsCalibrated,
+        syncPlaySyncMethod = syncPlaySyncMethod,
         bufferHistory = bufferHistory,
         modifier = modifier,
         contentPadding = contentPadding,
@@ -192,6 +199,8 @@ private fun DesktopPlaybackInfoContent(
     isSyncPlayActive: Boolean,
     syncPlayTimeOffsetMs: Double?,
     syncPlayDriftMs: Double?,
+    syncPlayIsCalibrated: Boolean = true,
+    syncPlaySyncMethod: String? = null,
     bufferHistory: List<Float>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(bottom = 24.dp),
@@ -220,6 +229,8 @@ private fun DesktopPlaybackInfoContent(
                 SyncPlaySectionCard(
                     timeOffsetMs = syncPlayTimeOffsetMs,
                     driftMs = syncPlayDriftMs,
+                    isCalibrated = syncPlayIsCalibrated,
+                    syncMethod = syncPlaySyncMethod,
                 )
             }
         }
@@ -290,13 +301,19 @@ private fun PlaybackSessionSectionCard(state: PlayerState) {
 private fun SyncPlaySectionCard(
     timeOffsetMs: Double?,
     driftMs: Double?,
+    isCalibrated: Boolean,
+    syncMethod: String?,
 ) {
     DesktopPlaybackInfoSectionCard(
         title = stringResource(Res.string.playback_info_syncplay_section),
     ) {
         DesktopPlaybackInfoRow(
             label = stringResource(Res.string.playback_info_syncplay_synced_with),
-            value = stringResource(Res.string.playback_info_syncplay_server),
+            value =
+                stringResource(
+                    if (isCalibrated) Res.string.playback_info_syncplay_server
+                    else Res.string.playback_info_syncplay_device,
+                ),
         )
         timeOffsetMs?.let {
             DesktopPlaybackInfoRow(
@@ -310,6 +327,10 @@ private fun SyncPlaySectionCard(
                 value = String.format(Locale.US, "%.2f ms", it),
             )
         }
+        DesktopPlaybackInfoRow(
+            label = stringResource(Res.string.playback_info_syncplay_sync_method),
+            value = syncMethod ?: stringResource(Res.string.playback_info_syncplay_method_none),
+        )
     }
 }
 
@@ -1027,6 +1048,8 @@ private fun DesktopPlaybackInfoViewTranscodeSyncPlayPreview() {
                     isSyncPlayActive = true,
                     syncPlayTimeOffsetMs = 791.5,
                     syncPlayDriftMs = 24.36,
+                    syncPlayIsCalibrated = true,
+                    syncPlaySyncMethod = "SpeedToSync (×1.02)",
                     bufferHistory = listOf(8.5f, 10.2f, 11.4f, 12.8f, 13.5f, 14.1f, 14.6f),
                 )
             }

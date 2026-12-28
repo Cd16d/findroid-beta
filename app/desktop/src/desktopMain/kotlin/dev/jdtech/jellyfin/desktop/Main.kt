@@ -1590,10 +1590,33 @@ private fun ApplicationScope.DesktopRoot() {
                                 ?: (resolvedItem as? FindroidSources)?.sources?.firstOrNull(),
                         isSyncPlayActive = syncPlayState.isActive,
                         syncPlayTimeOffsetMs =
-                            if (syncPlayTelemetry.isCalibrated) syncPlayTelemetry.rttMs.toDouble()
-                            else null,
+                            if (syncPlayState.isActive) syncPlayTelemetry.offsetMs else null,
                         syncPlayDriftMs =
-                            if (syncPlayTelemetry.isCalibrated) syncPlayTelemetry.driftMs else null,
+                            if (syncPlayState.isActive) syncPlayTelemetry.driftMs else null,
+                        syncPlayIsCalibrated = syncPlayTelemetry.isCalibrated,
+                        syncPlaySyncMethod =
+                            if (syncPlayState.isActive) {
+                                when (syncPlayTelemetry.correctionMode) {
+                                    dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
+                                        .SPEED_TO_SYNC -> {
+                                        val fixed =
+                                            String.format(
+                                                Locale.US,
+                                                "%.3f",
+                                                syncPlayTelemetry.playbackSpeed,
+                                            )
+                                        val trimmed =
+                                            if (fixed.endsWith("0")) fixed.dropLast(1) else fixed
+                                        "SpeedToSync (×$trimmed)"
+                                    }
+                                    dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
+                                        .SKIP_TO_SYNC -> "SkipToSync"
+                                    dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
+                                        .NONE -> null
+                                }
+                            } else {
+                                null
+                            },
                         repository = repository,
                         sourceWidth = playerResolution.first,
                         sourceHeight = playerResolution.second,
@@ -2133,6 +2156,7 @@ private fun ApplicationScope.DesktopRoot() {
                                 defaultGroupName = accountState.user?.name.orEmpty(),
                                 isOffline = mainState.isOfflineMode,
                                 isCastConnected = remoteState.isConnected,
+                                isInPlayer = isPlayerRoute,
                                 onRefresh = { syncPlayViewModel.refreshGroups() },
                                 onReconnect = { syncPlayViewModel.reconnectNow() },
                                 onRejoinStream = {

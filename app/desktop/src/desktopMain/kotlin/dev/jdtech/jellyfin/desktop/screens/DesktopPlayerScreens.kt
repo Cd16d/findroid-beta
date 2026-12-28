@@ -598,6 +598,8 @@ fun DesktopInWindowPlayerScreen(
     isSyncPlayActive: Boolean = false,
     syncPlayTimeOffsetMs: Double? = null,
     syncPlayDriftMs: Double? = null,
+    syncPlayIsCalibrated: Boolean = true,
+    syncPlaySyncMethod: String? = null,
     repository: JellyfinRepository? = null,
     sourceWidth: Int? = null,
     sourceHeight: Int? = null,
@@ -2308,6 +2310,8 @@ fun DesktopInWindowPlayerScreen(
                         isSyncPlayActive = isSyncPlayActive || !syncPlaySummary.isNullOrBlank(),
                         syncPlayTimeOffsetMs = syncPlayTimeOffsetMs,
                         syncPlayDriftMs = syncPlayDriftMs,
+                        syncPlayIsCalibrated = syncPlayIsCalibrated,
+                        syncPlaySyncMethod = syncPlaySyncMethod,
                         onClose = { isSidePanelOpen = false },
                     )
             }
@@ -2865,49 +2869,29 @@ private fun DesktopPlayerTopBar(
             }
 
             if (!syncPlaySummary.isNullOrBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    onClick = onOpenSyncPlay,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) {
-                    if (!syncPlayTelemetrySummary.isNullOrBlank()) {
-                        Surface(
-                            shape = CircleShape,
-                            color = GlassBackgroundColor,
-                            border = GlassBorderStroke,
-                            contentColor = Color.White.copy(alpha = 0.85f),
-                        ) {
-                            Text(
-                                text = syncPlayTelemetrySummary,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    Surface(
-                        onClick = onOpenSyncPlay,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_syncplay),
-                                contentDescription = stringResource(Res.string.syncplay_title),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = syncPlaySummary,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_syncplay),
+                            contentDescription = stringResource(Res.string.syncplay_title),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = syncPlaySummary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -5246,6 +5230,8 @@ private fun DesktopPlaybackInfoSidePanel(
     isSyncPlayActive: Boolean,
     syncPlayTimeOffsetMs: Double?,
     syncPlayDriftMs: Double?,
+    syncPlayIsCalibrated: Boolean = true,
+    syncPlaySyncMethod: String? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -5289,6 +5275,8 @@ private fun DesktopPlaybackInfoSidePanel(
             isSyncPlayActive = isSyncPlayActive,
             syncPlayTimeOffsetMs = syncPlayTimeOffsetMs,
             syncPlayDriftMs = syncPlayDriftMs,
+            syncPlayIsCalibrated = syncPlayIsCalibrated,
+            syncPlaySyncMethod = syncPlaySyncMethod,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
     }
