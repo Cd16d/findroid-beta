@@ -1464,6 +1464,8 @@ fun DesktopInWindowPlayerScreen(
         val density = LocalDensity.current
         val screenWidthPx = with(density) { screenWidth.roundToPx() }.coerceAtLeast(1)
         val screenHeightPx = with(density) { screenHeight.roundToPx() }.coerceAtLeast(1)
+        val effectiveSidePanelWidth = minOf(SidePanelWidth, (screenWidth * 0.48f).coerceAtLeast(300.dp))
+        val isCompactWidth = screenWidth < 760.dp
 
         // Drive libmpv software buffer strictly from stable outer viewport dimensions so opening,
         // closing, or switching tabs inside the side panel never reallocates video buffers.
@@ -1498,7 +1500,7 @@ fun DesktopInWindowPlayerScreen(
                 reservedTopHeight,
                 reservedBottomHeight,
             ) {
-                val maxW = (screenWidth - SidePanelWidth - 32.dp).coerceAtLeast(0.dp)
+                val maxW = (screenWidth - effectiveSidePanelWidth - 32.dp).coerceAtLeast(0.dp)
                 val maxH =
                     (screenHeight - reservedTopHeight - reservedBottomHeight).coerceAtLeast(0.dp)
                 if (videoAspectRatio > 0f && maxW.value > 0f && maxH.value > 0f) {
@@ -1541,7 +1543,7 @@ fun DesktopInWindowPlayerScreen(
         val targetWidth = if (isShrunkOrAnimating) shrunkVideoWidth else screenWidth
         val targetHeight = if (isShrunkOrAnimating) shrunkVideoHeight else screenHeight
 
-        val shrunkCenterX = (screenWidth - SidePanelWidth) / 2
+        val shrunkCenterX = (screenWidth - effectiveSidePanelWidth) / 2
         val shrunkCenterY =
             reservedTopHeight +
                 ((screenHeight - reservedTopHeight - reservedBottomHeight).coerceAtLeast(0.dp) / 2)
@@ -1803,7 +1805,7 @@ fun DesktopInWindowPlayerScreen(
             visible = isSidePanelOpen,
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(150)),
-            modifier = Modifier.fillMaxSize().padding(end = SidePanelWidth),
+            modifier = Modifier.fillMaxSize().padding(end = effectiveSidePanelWidth),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(
@@ -2098,6 +2100,7 @@ fun DesktopInWindowPlayerScreen(
                     onPreviousItem = onPreviousItem,
                     onNextItem = onNextItem,
                     reserveWindowControlsSpace = hasWindowControls && !effectiveFullscreen,
+                    isCompactWidth = isCompactWidth,
                 )
 
                 // SyncPlay status / notification glass banner pill
@@ -2267,7 +2270,7 @@ fun DesktopInWindowPlayerScreen(
                     fadeOut(tween(200)),
             modifier =
                 Modifier.align(Alignment.CenterEnd)
-                    .width(SidePanelWidth)
+                    .width(effectiveSidePanelWidth)
                     .fillMaxHeight()
                     .padding(
                         top = if (hasWindowControls && !effectiveFullscreen) 38.dp else 0.dp,
@@ -2519,6 +2522,7 @@ private fun DesktopPlayerHudContent(
     onPreviousItem: (() -> Unit)?,
     onNextItem: (() -> Unit)?,
     reserveWindowControlsSpace: Boolean = false,
+    isCompactWidth: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val isBuffering = state.isBuffering || state.status == PlaybackStatus.LOADING
@@ -2637,13 +2641,16 @@ private fun DesktopPlayerHudContent(
                         onSeekRelative = onSeekBy,
                         onPreviousItem = onPreviousItem,
                         onNextItem = onNextItem,
+                        playButtonSize = if (isCompactWidth) 42.dp else 48.dp,
+                        secondaryButtonSize = if (isCompactWidth) 34.dp else 40.dp,
                     )
 
                     // Bottom-Right: Borderless M3 Expressive Volume Slider + 5-button pill
                     // (Settings LAST, no SidePanel button)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(if (isCompactWidth) 6.dp else 12.dp),
                     ) {
                         DesktopVolumeSlider(
                             volume = if (state.isMuted) 0f else state.volume / 100f,
@@ -2655,7 +2662,7 @@ private fun DesktopPlayerHudContent(
                             inactiveIconColor = Color.White.copy(alpha = 0.9f),
                             showExternalMuteButton = false,
                             onToggleMute = onToggleMute,
-                            modifier = Modifier.width(200.dp),
+                            modifier = Modifier.width(if (isCompactWidth) 112.dp else 200.dp),
                         )
 
                         Row(

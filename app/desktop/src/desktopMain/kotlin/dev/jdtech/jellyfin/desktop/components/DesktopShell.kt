@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -410,21 +411,24 @@ fun DesktopShell(
     sidePanel: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val railWidth by
-        animateDpAsState(
-            targetValue =
-                if (isSidebarExpanded) DesktopSidebarExpandedWidth
-                else DesktopSidebarCollapsedWidth,
-        )
     val isRootTab =
         currentRoute is DesktopRoute.Home ||
             currentRoute is DesktopRoute.Libraries ||
             currentRoute is DesktopRoute.Favorites ||
             currentRoute is DesktopRoute.Downloads
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
+        val effectiveSidebarExpanded = isSidebarExpanded && maxWidth >= 900.dp
+        val searchMaxWidth = (maxWidth - 380.dp).coerceIn(180.dp, 420.dp)
+        val showSearchShortcutHint = maxWidth >= 740.dp
+        val railWidth by
+            animateDpAsState(
+                targetValue =
+                    if (effectiveSidebarExpanded) DesktopSidebarExpandedWidth
+                    else DesktopSidebarCollapsedWidth,
+            )
         Column(modifier = Modifier.fillMaxSize()) {
             DesktopWindowTitleBar(
                 windowScope = windowScope,
@@ -512,12 +516,12 @@ fun DesktopShell(
                             Icon(
                                 painter =
                                     painterResource(
-                                        if (isSidebarExpanded) Res.drawable.ic_chevron_left
+                                        if (effectiveSidebarExpanded) Res.drawable.ic_chevron_left
                                         else Res.drawable.ic_chevron_right,
                                     ),
                                 contentDescription =
                                     stringResource(
-                                        if (isSidebarExpanded) Res.string.sidebar_collapse
+                                        if (effectiveSidebarExpanded) Res.string.sidebar_collapse
                                         else Res.string.sidebar_expand,
                                     ),
                                 modifier = Modifier.size(20.dp),
@@ -551,11 +555,12 @@ fun DesktopShell(
                                     modifier =
                                         Modifier.fillMaxSize()
                                             .padding(
-                                                horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
+                                                horizontal =
+                                                    if (effectiveSidebarExpanded) 14.dp else 0.dp,
                                             ),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement =
-                                        if (isSidebarExpanded) Arrangement.Start
+                                        if (effectiveSidebarExpanded) Arrangement.Start
                                         else Arrangement.Center,
                                 ) {
                                     Icon(
@@ -567,7 +572,7 @@ fun DesktopShell(
                                             else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
                                     )
-                                    if (isSidebarExpanded) {
+                                    if (effectiveSidebarExpanded) {
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
                                             text = stringResource(item.labelRes),
@@ -597,7 +602,8 @@ fun DesktopShell(
                                     .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement =
-                                if (isSidebarExpanded) Arrangement.Start else Arrangement.Center,
+                                if (effectiveSidebarExpanded) Arrangement.Start
+                                else Arrangement.Center,
                         ) {
                             UserAvatar(
                                 name = userName,
@@ -606,7 +612,7 @@ fun DesktopShell(
                                 contentDescription = stringResource(Res.string.account_menu_open),
                                 onClick = onAvatarClick,
                             )
-                            if (isSidebarExpanded && userName.isNotBlank()) {
+                            if (effectiveSidebarExpanded && userName.isNotBlank()) {
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = userName,
@@ -628,11 +634,12 @@ fun DesktopShell(
                                 modifier =
                                     Modifier.fillMaxSize()
                                         .padding(
-                                            horizontal = if (isSidebarExpanded) 14.dp else 0.dp,
+                                            horizontal =
+                                                if (effectiveSidebarExpanded) 14.dp else 0.dp,
                                         ),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement =
-                                    if (isSidebarExpanded) Arrangement.Start
+                                    if (effectiveSidebarExpanded) Arrangement.Start
                                     else Arrangement.Center,
                             ) {
                                 Icon(
@@ -641,7 +648,7 @@ fun DesktopShell(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),
                                 )
-                                if (isSidebarExpanded) {
+                                if (effectiveSidebarExpanded) {
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
                                         text = stringResource(Res.string.settings),
@@ -715,6 +722,8 @@ fun DesktopShell(
             onPopoverOpenChange = onSearchPopoverOpenChange,
             onSubmit = onSubmitSearch,
             onRemoveHistory = onRemoveSearchHistory,
+            maxWidth = searchMaxWidth,
+            showShortcutHint = showSearchShortcutHint,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 7.dp).zIndex(50f),
         )
     }
@@ -807,6 +816,8 @@ private fun CenteredSearchPill(
     onPopoverOpenChange: (Boolean) -> Unit,
     onSubmit: (String) -> Unit,
     onRemoveHistory: (String) -> Unit,
+    maxWidth: androidx.compose.ui.unit.Dp = 420.dp,
+    showShortcutHint: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var selectedHistoryIndex by remember(history.size, isPopoverOpen) { mutableIntStateOf(-1) }
@@ -816,7 +827,7 @@ private fun CenteredSearchPill(
             else history.filter { it.contains(query, ignoreCase = true) }
         }
 
-    Column(modifier = modifier.widthIn(min = 280.dp, max = 420.dp)) {
+    Column(modifier = modifier.widthIn(min = 160.dp, max = maxWidth)) {
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -920,7 +931,7 @@ private fun CenteredSearchPill(
                             modifier = Modifier.size(14.dp),
                         )
                     }
-                } else {
+                } else if (showShortcutHint) {
                     Text(
                         text = stringResource(Res.string.search_shortcut_hint),
                         style = MaterialTheme.typography.labelSmall,
