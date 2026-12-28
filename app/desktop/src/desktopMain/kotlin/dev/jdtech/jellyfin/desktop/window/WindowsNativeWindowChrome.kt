@@ -23,6 +23,7 @@ private const val WS_THICKFRAME = 0x00040000
 private const val WS_MINIMIZEBOX = 0x00020000
 private const val WS_MAXIMIZEBOX = 0x00010000
 private const val WS_SYSMENU = 0x00080000
+private const val WS_VISIBLE = 0x10000000
 private const val WS_POPUP = 0x80000000.toInt()
 
 // Window messages
@@ -275,11 +276,8 @@ object WindowsNativeWindowChrome {
         val hwnd = resolveHwnd(window) ?: return false
         if (!hooks.containsKey(Pointer.nativeValue(hwnd))) return false
         return runCatching {
-                val pt = IntArray(2)
-                if (!u32.GetCursorPos(pt)) return@runCatching false
                 u32.ReleaseCapture()
-                val lParam = ((pt[1] and 0xFFFF) shl 16) or (pt[0] and 0xFFFF)
-                u32.PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION.toLong(), lParam.toLong())
+                u32.PostMessageW(hwnd, WM_SYSCOMMAND, (SC_MOVE or HTCAPTION).toLong(), 0L)
             }
             .getOrDefault(false)
     }
@@ -322,7 +320,10 @@ object WindowsNativeWindowChrome {
                         SWP_FRAMECHANGED or SWP_NOZORDER or SWP_NOACTIVATE,
                     )
                 } else {
-                    val restoredStyle = borderlessSnapStyle(hook.originalStyle)
+                    val currentStyle = u32.GetWindowLongPtrW(hwnd, GWL_STYLE)
+                    val restoredStyle =
+                        borderlessSnapStyle(hook.originalStyle) or
+                            (currentStyle and WS_VISIBLE.toLong())
                     u32.SetWindowLongPtrW(hwnd, GWL_STYLE, restoredStyle)
                     dwmapiExt?.DwmExtendFrameIntoClientArea(hwnd, WinMargins(0, 0, 0, 1))
                     u32.SetWindowPos(
