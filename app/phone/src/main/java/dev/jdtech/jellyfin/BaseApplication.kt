@@ -118,11 +118,13 @@ class BaseApplication :
             DynamicColors.applyToActivitiesIfAvailable(this)
         }
 
-        serverConnectionManager.startMonitoring()
-        jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = false)
-
-        // Pre-warm cache, avatars, DNS/TLS sockets, and background WorkManager outside main thread
+        // Pre-warm connection monitor, remote receiver, cache, avatars, DNS/TLS sockets, and
+        // background WorkManager outside the main thread.
         applicationScope.launch {
+            launch { serverConnectionManager.startMonitoring() }
+            launch {
+                jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = false)
+            }
             launch { homeCacheStore.preloadActiveUserCache() }
             launch { userAvatarStore.preloadActiveServerAvatars() }
             launch { networkPrewarmer.prewarm() }
@@ -167,7 +169,7 @@ class BaseApplication :
     override fun onActivityStarted(activity: Activity) {
         if (startedActivities == 0) {
             accountSecurityManager.onAppForegrounded()
-            jellyfinRemoteReceiver.onAppForegrounded()
+            applicationScope.launch { jellyfinRemoteReceiver.onAppForegrounded() }
         }
         startedActivities++
     }

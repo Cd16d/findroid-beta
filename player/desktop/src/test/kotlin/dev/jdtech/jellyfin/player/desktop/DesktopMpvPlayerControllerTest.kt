@@ -9,7 +9,10 @@ import dev.jdtech.jellyfin.player.core.controller.DialogueBoostFilter
 import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
 import dev.jdtech.jellyfin.player.core.controller.PlaybackStatus
 import dev.jdtech.jellyfin.repository.JellyfinRepository
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.mockk.verifyOrder
 import java.io.File
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
@@ -289,6 +292,7 @@ class DesktopMpvPlayerControllerTest {
         try {
             assertTrue(controller.isSystemVolumeSynced)
             assertEquals(100, controller.maxVolumePercent)
+            controller.refreshSystemVolume()
             runBlocking {
                 val hydrated =
                     withTimeout(2_000L) {
@@ -312,6 +316,7 @@ class DesktopMpvPlayerControllerTest {
                 systemVolumeController = fake,
             )
         try {
+            controller.refreshSystemVolume()
             runBlocking {
                 withTimeout(2_000L) {
                     controller.state.first { it.volume == 30 && it.isMuted }
@@ -358,6 +363,7 @@ class DesktopMpvPlayerControllerTest {
                 systemVolumeController = fake,
             )
         try {
+            controller.refreshSystemVolume()
             fake.volumePercent = 77
             fake.isMuted = true
             runBlocking {
@@ -403,6 +409,80 @@ class DesktopMpvPlayerControllerTest {
         assertFalse(fake.closed)
         controller.release()
         assertTrue(fake.closed)
+    }
+
+    @Test
+    fun `release immediately mutes pauses stops quits wakes and destroys libmpv`() {
+        val fakeHandle = Pointer.createConstant(0x1234L)
+        val mockLib = mockk<MpvNativeLibrary>(relaxed = true)
+        every { mockLib.mpv_create() } returns fakeHandle
+        every { mockLib.mpv_initialize(fakeHandle) } returns 0
+        every { mockLib.mpv_set_option_string(any(), any(), any()) } returns 0
+        every { mockLib.mpv_set_property(any(), any(), any(), any()) } returns 0
+        every { mockLib.mpv_set_property_string(any(), any(), any()) } returns 0
+        every { mockLib.mpv_command_async(any(), any(), any()) } returns 0
+        every { mockLib.mpv_wait_event(fakeHandle, any()) } returns
+            MpvNativeLibrary.MpvEvent().apply { event_id = MpvNativeLibrary.MPV_EVENT_SHUTDOWN }
+        every { mockLib.mpv_render_context_create(any(), any(), any()) } answers
+            {
+                secondArg<Pointer>()
+                firstArg<PointerByReference>().value = Pointer.createConstant(0x5678L)
+                0
+            }
+
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.success(mockLib) },
+                systemVolumeController = NoOpSystemVolumeController,
+            )
+        controller.load(
+            MediaPlaybackRequest(
+                itemId = Uuid.random(),
+                streamUrl = "https://example.invalid/video.mkv",
+                title = "Release Test",
+            ),
+        )
+        runBlocking {
+            withTimeout(2_000L) {
+                controller.state.first { it.hasActiveMedia }
+            }
+        }
+        // Wait briefly until ensureInitialized finishes creating handle
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < deadline) {
+            val created =
+                runCatching { verify(atLeast = 1) { mockLib.mpv_create() } }.isSuccess &&
+                    runCatching {
+                        verify(atLeast = 1) {
+                            mockLib.mpv_render_context_create(any(), any(), any())
+                        }
+                    }
+                        .isSuccess
+            if (created) break
+            Thread.sleep(10L)
+        }
+
+        controller.release()
+
+        verifyOrder {
+            mockLib.mpv_set_property(
+                fakeHandle,
+                "mute",
+                MpvNativeLibrary.MPV_FORMAT_FLAG,
+                match { it.getInt(0) == 1 },
+            )
+            mockLib.mpv_set_property(
+                fakeHandle,
+                "pause",
+                MpvNativeLibrary.MPV_FORMAT_FLAG,
+                match { it.getInt(0) == 1 },
+            )
+            mockLib.mpv_command_async(fakeHandle, 0L, arrayOf("stop", null))
+            mockLib.mpv_command_async(fakeHandle, 0L, arrayOf("quit", null))
+            mockLib.mpv_wakeup(fakeHandle)
+        }
+        verify(exactly = 1) { mockLib.mpv_terminate_destroy(fakeHandle) }
     }
 
     private class FakeSystemVolumeController(

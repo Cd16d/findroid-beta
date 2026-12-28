@@ -157,8 +157,6 @@ import dev.jdtech.jellyfin.desktop.resources.settings_group_network
 import dev.jdtech.jellyfin.desktop.resources.settings_group_playback
 import dev.jdtech.jellyfin.desktop.resources.settings_group_profiles
 import dev.jdtech.jellyfin.desktop.resources.settings_group_seeking
-import dev.jdtech.jellyfin.desktop.resources.settings_group_segment_actions
-import dev.jdtech.jellyfin.desktop.resources.settings_group_segment_colors
 import dev.jdtech.jellyfin.desktop.resources.settings_group_segments
 import dev.jdtech.jellyfin.desktop.resources.settings_group_shortcuts
 import dev.jdtech.jellyfin.desktop.resources.settings_group_syncplay_correction
@@ -223,20 +221,17 @@ import dev.jdtech.jellyfin.desktop.resources.settings_search_hint
 import dev.jdtech.jellyfin.desktop.resources.settings_search_results
 import dev.jdtech.jellyfin.desktop.resources.settings_seek_back
 import dev.jdtech.jellyfin.desktop.resources.settings_seek_forward
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_action_auto
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_action_button
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_action_none
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_auto_mode
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_button_duration
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_color_label
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_commercial
+import dev.jdtech.jellyfin.desktop.resources.settings_seg_display_duration
+import dev.jdtech.jellyfin.desktop.resources.settings_seg_duration_always
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_intro
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_mode_always
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_mode_once
-import dev.jdtech.jellyfin.desktop.resources.settings_seg_next_threshold
+import dev.jdtech.jellyfin.desktop.resources.settings_seg_mode_pip
+import dev.jdtech.jellyfin.desktop.resources.settings_seg_next_threshold_label
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_outro
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_preview
 import dev.jdtech.jellyfin.desktop.resources.settings_seg_recap
+import dev.jdtech.jellyfin.desktop.resources.settings_seg_when_auto_skip
 import dev.jdtech.jellyfin.desktop.resources.settings_shortcuts_sub
 import dev.jdtech.jellyfin.desktop.resources.settings_shortcuts_title
 import dev.jdtech.jellyfin.desktop.resources.settings_socket_timeout
@@ -568,6 +563,10 @@ private fun DesktopSettingsContent(
             .observe(appPreferences.prefSegmentColorCommercial)
             .collectAsState(0xFF795548L)
 
+    val autoSkipEnabled by
+        appPreferences.observe(appPreferences.playerMediaSegmentsAutoSkip).collectAsState(false)
+    val skipButtonEnabled by
+        appPreferences.observe(appPreferences.playerMediaSegmentsSkipButton).collectAsState(true)
     val autoSkipTypes by
         appPreferences
             .observe(appPreferences.playerMediaSegmentsAutoSkipType)
@@ -674,8 +673,6 @@ private fun DesktopSettingsContent(
     val groupShortcuts = stringResource(Res.string.settings_group_shortcuts)
     val shortcutsTitle = stringResource(Res.string.settings_shortcuts_title)
     val shortcutsSub = stringResource(Res.string.settings_shortcuts_sub)
-    val groupSegmentActions = stringResource(Res.string.settings_group_segment_actions)
-    val groupSegmentColors = stringResource(Res.string.settings_group_segment_colors)
     val groupSegments = stringResource(Res.string.settings_group_segments)
     val groupTranscoding = stringResource(Res.string.settings_group_transcoding)
     val groupSyncPlayCorrection = stringResource(Res.string.settings_group_syncplay_correction)
@@ -714,17 +711,10 @@ private fun DesktopSettingsContent(
             "zho" to stringResource(Res.string.settings_lang_zh),
         )
 
-    val segActionOptions: List<Pair<SegmentAction, String>> =
-        listOf(
-            SegmentAction.NONE to stringResource(Res.string.settings_seg_action_none),
-            SegmentAction.SHOW_BUTTON to stringResource(Res.string.settings_seg_action_button),
-            SegmentAction.AUTO_SKIP to stringResource(Res.string.settings_seg_action_auto),
-        )
-
     fun currentSegmentAction(type: MediaSegmentType): SegmentAction =
         when {
-            autoSkipTypes.contains(type.name) -> SegmentAction.AUTO_SKIP
-            skipButtonTypes.contains(type.name) -> SegmentAction.SHOW_BUTTON
+            autoSkipEnabled && autoSkipTypes.contains(type.name) -> SegmentAction.AUTO_SKIP
+            skipButtonEnabled && skipButtonTypes.contains(type.name) -> SegmentAction.SHOW_BUTTON
             else -> SegmentAction.NONE
         }
 
@@ -803,11 +793,12 @@ private fun DesktopSettingsContent(
     val segRecapTitle = stringResource(Res.string.settings_seg_recap)
     val segPreviewTitle = stringResource(Res.string.settings_seg_preview)
     val segCommercialTitle = stringResource(Res.string.settings_seg_commercial)
-    val segAutoModeTitle = stringResource(Res.string.settings_seg_auto_mode)
+    val segAutoModeTitle = stringResource(Res.string.settings_seg_when_auto_skip)
     val segModeAlways = stringResource(Res.string.settings_seg_mode_always)
-    val segModeOnce = stringResource(Res.string.settings_seg_mode_once)
-    val segBtnDurTitle = stringResource(Res.string.settings_seg_button_duration)
-    val segNextThresholdTitle = stringResource(Res.string.settings_seg_next_threshold)
+    val segModePip = stringResource(Res.string.settings_seg_mode_pip)
+    val segBtnDurTitle = stringResource(Res.string.settings_seg_display_duration)
+    val segDurationAlways = stringResource(Res.string.settings_seg_duration_always)
+    val segNextThresholdTitle = stringResource(Res.string.settings_seg_next_threshold_label)
 
     val castEnabledTitle = stringResource(Res.string.settings_cast_enabled)
     val castEnabledSub = stringResource(Res.string.settings_cast_enabled_sub)
@@ -1534,90 +1525,100 @@ private fun DesktopSettingsContent(
             SettingEntry(
                 id = "seg_intro",
                 category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentActions,
+                groupTitle = groupSegments,
                 title = segIntroTitle,
                 subtitle = null,
-                keywords = "segment intro skip button auto opening",
+                keywords = "segment intro skip button auto opening color marker",
             ) {
-                val act = currentSegmentAction(MediaSegmentType.INTRO)
-                SettingsDropdownRow(
-                    label = segIntroTitle,
-                    selectedValue = segActionOptions.first { it.first == act }.second,
-                    options = segActionOptions,
-                    onSelect = {
+                DesktopSegmentConfigRow(
+                    title = segIntroTitle,
+                    action = currentSegmentAction(MediaSegmentType.INTRO),
+                    colorArgb = segColorIntro,
+                    onActionSelected = {
                         appPreferences.setSegmentAction(MediaSegmentType.INTRO.name, it)
+                    },
+                    onColorSelected = {
+                        appPreferences.setSegmentColor(MediaSegmentType.INTRO.name, it)
                     },
                 )
             },
             SettingEntry(
                 id = "seg_outro",
                 category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentActions,
+                groupTitle = groupSegments,
                 title = segOutroTitle,
                 subtitle = null,
-                keywords = "segment outro credits skip button auto ending",
+                keywords = "segment outro credits skip button auto ending color marker",
             ) {
-                val act = currentSegmentAction(MediaSegmentType.OUTRO)
-                SettingsDropdownRow(
-                    label = segOutroTitle,
-                    selectedValue = segActionOptions.first { it.first == act }.second,
-                    options = segActionOptions,
-                    onSelect = {
+                DesktopSegmentConfigRow(
+                    title = segOutroTitle,
+                    action = currentSegmentAction(MediaSegmentType.OUTRO),
+                    colorArgb = segColorOutro,
+                    onActionSelected = {
                         appPreferences.setSegmentAction(MediaSegmentType.OUTRO.name, it)
+                    },
+                    onColorSelected = {
+                        appPreferences.setSegmentColor(MediaSegmentType.OUTRO.name, it)
                     },
                 )
             },
             SettingEntry(
                 id = "seg_recap",
                 category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentActions,
+                groupTitle = groupSegments,
                 title = segRecapTitle,
                 subtitle = null,
-                keywords = "segment recap skip previously",
+                keywords = "segment recap skip previously color marker",
             ) {
-                val act = currentSegmentAction(MediaSegmentType.RECAP)
-                SettingsDropdownRow(
-                    label = segRecapTitle,
-                    selectedValue = segActionOptions.first { it.first == act }.second,
-                    options = segActionOptions,
-                    onSelect = {
+                DesktopSegmentConfigRow(
+                    title = segRecapTitle,
+                    action = currentSegmentAction(MediaSegmentType.RECAP),
+                    colorArgb = segColorRecap,
+                    onActionSelected = {
                         appPreferences.setSegmentAction(MediaSegmentType.RECAP.name, it)
+                    },
+                    onColorSelected = {
+                        appPreferences.setSegmentColor(MediaSegmentType.RECAP.name, it)
                     },
                 )
             },
             SettingEntry(
                 id = "seg_preview",
                 category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentActions,
+                groupTitle = groupSegments,
                 title = segPreviewTitle,
                 subtitle = null,
-                keywords = "segment preview trailer skip",
+                keywords = "segment preview trailer skip color marker",
             ) {
-                val act = currentSegmentAction(MediaSegmentType.PREVIEW)
-                SettingsDropdownRow(
-                    label = segPreviewTitle,
-                    selectedValue = segActionOptions.first { it.first == act }.second,
-                    options = segActionOptions,
-                    onSelect = {
+                DesktopSegmentConfigRow(
+                    title = segPreviewTitle,
+                    action = currentSegmentAction(MediaSegmentType.PREVIEW),
+                    colorArgb = segColorPreview,
+                    onActionSelected = {
                         appPreferences.setSegmentAction(MediaSegmentType.PREVIEW.name, it)
+                    },
+                    onColorSelected = {
+                        appPreferences.setSegmentColor(MediaSegmentType.PREVIEW.name, it)
                     },
                 )
             },
             SettingEntry(
                 id = "seg_commercial",
                 category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentActions,
+                groupTitle = groupSegments,
                 title = segCommercialTitle,
                 subtitle = null,
-                keywords = "segment commercial ad skip",
+                keywords = "segment commercial ad skip color marker",
             ) {
-                val act = currentSegmentAction(MediaSegmentType.COMMERCIAL)
-                SettingsDropdownRow(
-                    label = segCommercialTitle,
-                    selectedValue = segActionOptions.first { it.first == act }.second,
-                    options = segActionOptions,
-                    onSelect = {
+                DesktopSegmentConfigRow(
+                    title = segCommercialTitle,
+                    action = currentSegmentAction(MediaSegmentType.COMMERCIAL),
+                    colorArgb = segColorCommercial,
+                    onActionSelected = {
                         appPreferences.setSegmentAction(MediaSegmentType.COMMERCIAL.name, it)
+                    },
+                    onColorSelected = {
+                        appPreferences.setSegmentColor(MediaSegmentType.COMMERCIAL.name, it)
                     },
                 )
             },
@@ -1627,18 +1628,18 @@ private fun DesktopSettingsContent(
                 groupTitle = groupSegments,
                 title = segAutoModeTitle,
                 subtitle = null,
-                keywords = "segment auto skip mode always first time once",
+                keywords = "segment auto skip mode always picture in picture pip",
             ) {
                 SettingsDropdownRow(
                     label = segAutoModeTitle,
                     selectedValue =
                         if (autoSkipMode == PlayerMediaSegmentsAutoSkip.PIP.name.lowercase())
-                            segModeOnce
+                            segModePip
                         else segModeAlways,
                     options =
                         listOf(
                             PlayerMediaSegmentsAutoSkip.ALWAYS.name.lowercase() to segModeAlways,
-                            PlayerMediaSegmentsAutoSkip.PIP.name.lowercase() to segModeOnce,
+                            PlayerMediaSegmentsAutoSkip.PIP.name.lowercase() to segModePip,
                         ),
                     onSelect = {
                         appPreferences.setValue(
@@ -1654,24 +1655,25 @@ private fun DesktopSettingsContent(
                 groupTitle = groupSegments,
                 title = segBtnDurTitle,
                 subtitle = null,
-                keywords = "segment skip button timeout duration seconds",
+                keywords = "segment skip button timeout duration seconds always",
             ) {
                 SettingsStepperRow(
                     label = segBtnDurTitle,
                     valueText =
-                        stringResource(Res.string.settings_unit_seconds, skipButtonDuration),
-                    canDecrement = skipButtonDuration > 3L,
-                    canIncrement = skipButtonDuration < 15L,
+                        if (skipButtonDuration <= 0L) segDurationAlways
+                        else stringResource(Res.string.settings_unit_seconds, skipButtonDuration),
+                    canDecrement = skipButtonDuration > 0L,
+                    canIncrement = skipButtonDuration < 30L,
                     onDecrement = {
                         appPreferences.setValue(
                             appPreferences.playerMediaSegmentsSkipButtonDuration,
-                            (skipButtonDuration - 1L).coerceAtLeast(3L),
+                            (skipButtonDuration - 1L).coerceAtLeast(0L),
                         )
                     },
                     onIncrement = {
                         appPreferences.setValue(
                             appPreferences.playerMediaSegmentsSkipButtonDuration,
-                            (skipButtonDuration + 1L).coerceAtMost(15L),
+                            (skipButtonDuration + 1L).coerceAtMost(30L),
                         )
                     },
                 )
@@ -1688,99 +1690,19 @@ private fun DesktopSettingsContent(
                 SettingsStepperRow(
                     label = segNextThresholdTitle,
                     valueText = stringResource(Res.string.settings_unit_seconds, secs),
-                    canDecrement = secs > 1L,
-                    canIncrement = secs < 15L,
+                    canDecrement = secs > 0L,
+                    canIncrement = secs < 30L,
                     onDecrement = {
                         appPreferences.setValue(
                             appPreferences.playerMediaSegmentsNextEpisodeThreshold,
-                            ((secs - 1L).coerceAtLeast(1L)) * 1000L,
+                            ((secs - 1L).coerceAtLeast(0L)) * 1000L,
                         )
                     },
                     onIncrement = {
                         appPreferences.setValue(
                             appPreferences.playerMediaSegmentsNextEpisodeThreshold,
-                            ((secs + 1L).coerceAtMost(15L)) * 1000L,
+                            ((secs + 1L).coerceAtMost(30L)) * 1000L,
                         )
-                    },
-                )
-            },
-            SettingEntry(
-                id = "seg_color_intro",
-                category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentColors,
-                title = stringResource(Res.string.settings_seg_color_label, segIntroTitle),
-                subtitle = null,
-                keywords = "segment intro color marker timeline seekbar",
-            ) {
-                DesktopSegmentColorRow(
-                    label = stringResource(Res.string.settings_seg_color_label, segIntroTitle),
-                    selectedColorArgb = segColorIntro,
-                    onSelectColor = {
-                        appPreferences.setSegmentColor(MediaSegmentType.INTRO.name, it)
-                    },
-                )
-            },
-            SettingEntry(
-                id = "seg_color_outro",
-                category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentColors,
-                title = stringResource(Res.string.settings_seg_color_label, segOutroTitle),
-                subtitle = null,
-                keywords = "segment outro credits color marker timeline seekbar",
-            ) {
-                DesktopSegmentColorRow(
-                    label = stringResource(Res.string.settings_seg_color_label, segOutroTitle),
-                    selectedColorArgb = segColorOutro,
-                    onSelectColor = {
-                        appPreferences.setSegmentColor(MediaSegmentType.OUTRO.name, it)
-                    },
-                )
-            },
-            SettingEntry(
-                id = "seg_color_recap",
-                category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentColors,
-                title = stringResource(Res.string.settings_seg_color_label, segRecapTitle),
-                subtitle = null,
-                keywords = "segment recap color marker timeline seekbar",
-            ) {
-                DesktopSegmentColorRow(
-                    label = stringResource(Res.string.settings_seg_color_label, segRecapTitle),
-                    selectedColorArgb = segColorRecap,
-                    onSelectColor = {
-                        appPreferences.setSegmentColor(MediaSegmentType.RECAP.name, it)
-                    },
-                )
-            },
-            SettingEntry(
-                id = "seg_color_preview",
-                category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentColors,
-                title = stringResource(Res.string.settings_seg_color_label, segPreviewTitle),
-                subtitle = null,
-                keywords = "segment preview color marker timeline seekbar",
-            ) {
-                DesktopSegmentColorRow(
-                    label = stringResource(Res.string.settings_seg_color_label, segPreviewTitle),
-                    selectedColorArgb = segColorPreview,
-                    onSelectColor = {
-                        appPreferences.setSegmentColor(MediaSegmentType.PREVIEW.name, it)
-                    },
-                )
-            },
-            SettingEntry(
-                id = "seg_color_commercial",
-                category = DesktopSettingsCategory.SEGMENTS,
-                groupTitle = groupSegmentColors,
-                title = stringResource(Res.string.settings_seg_color_label, segCommercialTitle),
-                subtitle = null,
-                keywords = "segment commercial color marker timeline seekbar",
-            ) {
-                DesktopSegmentColorRow(
-                    label = stringResource(Res.string.settings_seg_color_label, segCommercialTitle),
-                    selectedColorArgb = segColorCommercial,
-                    onSelectColor = {
-                        appPreferences.setSegmentColor(MediaSegmentType.COMMERCIAL.name, it)
                     },
                 )
             },

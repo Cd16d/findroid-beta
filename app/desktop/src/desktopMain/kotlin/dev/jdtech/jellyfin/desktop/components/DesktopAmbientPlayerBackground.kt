@@ -24,12 +24,16 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_DEFAULT_ALPHA
 import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_GRID_HEIGHT
 import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_GRID_WIDTH
+import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_MORPH_EPSILON
 import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_MORPH_TIME_CONSTANT_SECONDS
 import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_PIXEL_COUNT
 import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_SAMPLE_INTERVAL_MS
 import dev.jdtech.jellyfin.core.presentation.components.SharedAmbientCanvasBox
 import dev.jdtech.jellyfin.core.presentation.components.applyAmbientSeparableBlur
 import dev.jdtech.jellyfin.core.presentation.components.computeAmbientBorderAlpha
+import dev.jdtech.jellyfin.core.presentation.components.computeAmbientFrameIntervalNanos
+import dev.jdtech.jellyfin.core.presentation.components.computeAmbientInterFrameDelayMs
+import dev.jdtech.jellyfin.core.presentation.components.computeAmbientMinIntervalWithToleranceNanos
 import dev.jdtech.jellyfin.core.presentation.components.hasAmbientBlackBars
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
@@ -46,8 +50,6 @@ import org.jetbrains.skia.Bitmap as SkiaBitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
-
-private const val AMBIENT_MIN_FRAME_INTERVAL_NANOS = 33_000_000L
 
 /**
  * Maps a linear side-panel transition progress (`0f` fullscreen .. `1f` shrunk) to a smooth
@@ -155,6 +157,7 @@ fun DesktopAmbientPlayerBackground(
     videoMargin: Dp,
     modifier: Modifier = Modifier,
     ambientAlpha: Float = AMBIENT_DEFAULT_ALPHA,
+    videoFrameRate: Float? = null,
 ) {
     val enabledAlpha by
         animateFloatAsState(
@@ -166,6 +169,7 @@ fun DesktopAmbientPlayerBackground(
 
     val currentIsPlaying by rememberUpdatedState(isPlaying)
     val currentBlackBorderAlpha by rememberUpdatedState(blackBorderAlpha.coerceIn(0f, 1f))
+    val currentVideoFrameRate by rememberUpdatedState(videoFrameRate)
 
     val rawGrid = remember { IntArray(AMBIENT_PIXEL_COUNT) }
     val blurredGrid = remember { IntArray(AMBIENT_PIXEL_COUNT) }
@@ -268,12 +272,16 @@ fun DesktopAmbientPlayerBackground(
         }
     }
 
-    // Smooth exponential color morphing synchronized to display frames; parks when converged
+    // Video-framerate-matched exponential color morphing; parks when converged
     LaunchedEffect(enabled, hasFirstFrame) {
         if (!enabled || !hasFirstFrame) return@LaunchedEffect
         var lastFrameNanos = 0L
         while (isActive) {
+            val frameIntervalNanos = computeAmbientFrameIntervalNanos(currentVideoFrameRate)
+            val minIntervalNanos = computeAmbientMinIntervalWithToleranceNanos(frameIntervalNanos)
+            val interFrameDelayMs = computeAmbientInterFrameDelayMs(frameIntervalNanos)
             var stillMorphing = false
+            var drewFrame = false
             withFrameNanos { nowNanos ->
                 if (lastFrameNanos == 0L) {
                     lastFrameNanos = nowNanos
@@ -281,12 +289,12 @@ fun DesktopAmbientPlayerBackground(
                     return@withFrameNanos
                 }
                 val dtNanos = nowNanos - lastFrameNanos
-                if (dtNanos < AMBIENT_MIN_FRAME_INTERVAL_NANOS) {
+                if (dtNanos < minIntervalNanos) {
                     stillMorphing = true
                     return@withFrameNanos
                 }
                 lastFrameNanos = nowNanos
-                val dtSec = (dtNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
+                val dtSec = (dtNanos / 1_000_000_000f).coerceIn(0.001f, 0.1f)
                 val alphaFactor = 1f - exp(-dtSec / AMBIENT_MORPH_TIME_CONSTANT_SECONDS)
 
                 var changed = false
@@ -295,9 +303,9 @@ fun DesktopAmbientPlayerBackground(
                     val dg = targetG[i] - currentG[i]
                     val db = targetB[i] - currentB[i]
                     if (
-                        kotlin.math.abs(dr) > 0.5f ||
-                            kotlin.math.abs(dg) > 0.5f ||
-                            kotlin.math.abs(db) > 0.5f
+                        kotlin.math.abs(dr) > AMBIENT_MORPH_EPSILON ||
+                            kotlin.math.abs(dg) > AMBIENT_MORPH_EPSILON ||
+                            kotlin.math.abs(db) > AMBIENT_MORPH_EPSILON
                     ) {
                         currentR[i] += dr * alphaFactor
                         currentG[i] += dg * alphaFactor
@@ -311,6 +319,7 @@ fun DesktopAmbientPlayerBackground(
                 }
                 if (changed) {
                     stillMorphing = true
+                    drewFrame = true
                     skiaBitmap.installPixels(
                         ambientImageInfo,
                         rgbaBytes,
@@ -323,6 +332,8 @@ fun DesktopAmbientPlayerBackground(
             if (!stillMorphing) {
                 morphWake.receive()
                 lastFrameNanos = 0L
+            } else if (drewFrame && interFrameDelayMs > 0L) {
+                delay(interFrameDelayMs.milliseconds)
             }
         }
     }

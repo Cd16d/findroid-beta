@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -167,6 +167,148 @@ private const val OUTER_CORNER_RATIO = 0.095f
 private const val INNER_CORNER_RATIO = 0.075f
 private val HEADER_MENU_WIDTH = 260.dp
 private val END_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/**
+ * Floating right-hand side panel for discovering and connecting to controllable Jellyfin remote
+ * sessions, matching the detached rounded surface style of the expanded Cast and SyncPlay panels.
+ */
+@Composable
+fun DesktopRemoteDeviceSidePanel(
+    state: RemotePlaybackState,
+    onConnect: (RemoteDevice) -> Unit,
+    onDisconnect: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier.size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_devices),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text = stringResource(Res.string.remote_devices),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onClose) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_x),
+                        contentDescription = stringResource(Res.string.close),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.availableDevices.isEmpty()) {
+                    Surface(
+                        shape = CentralShapes.GroupSingle,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.cast_no_devices),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp),
+                        )
+                    }
+                } else {
+                    state.availableDevices.forEachIndexed { index, device ->
+                        Surface(
+                            onClick = { onConnect(device) },
+                            shape = CentralShapes.getGroupShape(index, state.availableDevices.size),
+                            color =
+                                if (device.isConnected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_devices),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = device.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    device.subtitle?.let { sub ->
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (device.isConnected) {
+                                    Text(
+                                        text = stringResource(Res.string.cast_connected),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.isConnected) {
+                OutlinedButton(
+                    onClick = onDisconnect,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(Res.string.cast_disconnect))
+                }
+            }
+        }
+    }
+}
 
 /** Device picker modal for connecting to controllable Jellyfin remote sessions. */
 @Composable
@@ -459,9 +601,10 @@ fun DesktopCastExpandedSidePanel(
 
     MaterialTheme(colorScheme = themeColors.colorScheme) {
         Surface(
+            shape = RoundedCornerShape(20.dp),
             color = themeColors.containerColor,
-            shadowElevation = 8.dp,
-            modifier = modifier.width(400.dp).fillMaxHeight(),
+            shadowElevation = 6.dp,
+            modifier = modifier.fillMaxSize(),
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -2112,6 +2255,60 @@ private fun DesktopRemoteMessageBannerPreview() {
                 header = "Jellyfin Server",
                 text = "Scheduled maintenance in 10 minutes.",
                 onDismiss = {},
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopRemoteDeviceSidePanelEmptyPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.size(380.dp, 560.dp).padding(12.dp)) {
+            DesktopRemoteDeviceSidePanel(
+                state = RemotePlaybackState(),
+                onConnect = {},
+                onDisconnect = {},
+                onClose = {},
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopRemoteDeviceSidePanelConnectedPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.size(380.dp, 560.dp).padding(12.dp)) {
+            val device =
+                RemoteDevice(
+                    id = "tv-1",
+                    name = "Living Room TV",
+                    clientName = "Findroid Android TV",
+                    subtitle = "Findroid Android TV",
+                    kind = RemoteDeviceKind.JELLYFIN_SESSION,
+                    isConnected = true,
+                )
+            DesktopRemoteDeviceSidePanel(
+                state =
+                    RemotePlaybackState(
+                        connectedDevice = device,
+                        availableDevices =
+                            listOf(
+                                device,
+                                RemoteDevice(
+                                    id = "web-1",
+                                    name = "Bedroom Chrome",
+                                    clientName = "Jellyfin Web",
+                                    subtitle = "Jellyfin Web",
+                                    kind = RemoteDeviceKind.JELLYFIN_SESSION,
+                                    isConnected = false,
+                                ),
+                            ),
+                    ),
+                onConnect = {},
+                onDisconnect = {},
+                onClose = {},
             )
         }
     }

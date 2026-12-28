@@ -117,6 +117,7 @@ import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSurface
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSurfaceFocused
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.models.toDomain
@@ -690,6 +691,14 @@ fun PlayerScreen(
             val ambientWidth = targetWidth + 600.dp
             val ambientHeight = targetHeight + 600.dp
 
+            val videoFrameRate =
+                remember(uiState.mediaStreams) {
+                    uiState.mediaStreams
+                        .firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
+                        ?.frameRate
+                        ?.takeIf { it > 0f }
+                }
+
             AmbientPlayerBackground(
                 playerView = capturedPlayerView,
                 isPlaying = isPlaying,
@@ -703,6 +712,7 @@ fun PlayerScreen(
                 isHdrContent = uiState.isHdrContent,
                 isHdrPq = uiState.isHdrPq,
                 isExternalCodecSurface = !viewModel.isMpv,
+                videoFrameRate = videoFrameRate,
                 modifier = Modifier.requiredSize(ambientWidth, ambientHeight),
             )
 

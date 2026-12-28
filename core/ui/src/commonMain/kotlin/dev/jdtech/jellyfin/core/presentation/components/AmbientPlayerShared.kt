@@ -33,8 +33,39 @@ const val AMBIENT_GRID_HEIGHT = 9
 const val AMBIENT_PIXEL_COUNT = AMBIENT_GRID_WIDTH * AMBIENT_GRID_HEIGHT
 const val AMBIENT_SAMPLE_INTERVAL_MS = 250L
 const val AMBIENT_MORPH_TIME_CONSTANT_SECONDS = 1f
+const val AMBIENT_MORPH_EPSILON = 0.25f
 const val AMBIENT_DEFAULT_ALPHA = 0.65f
+const val AMBIENT_DEFAULT_FRAME_RATE = 60f
+const val AMBIENT_MIN_FRAME_RATE = 15f
+const val AMBIENT_MAX_FRAME_RATE = 60f
 val AMBIENT_BLUR_RADIUS: Dp = 64.dp
+
+/**
+ * Computes the target morph frame interval in nanoseconds matching [videoFrameRate] (clamped to
+ * `15..60 fps`, defaulting to `60 fps` when unknown) so LTPO displays lock to the video cadence.
+ */
+fun computeAmbientFrameIntervalNanos(videoFrameRate: Float?): Long {
+    val resolvedFps =
+        videoFrameRate
+            ?.takeIf { it.isFinite() && it > 0f }
+            ?.coerceIn(AMBIENT_MIN_FRAME_RATE, AMBIENT_MAX_FRAME_RATE) ?: AMBIENT_DEFAULT_FRAME_RATE
+    return (1_000_000_000.0 / resolvedFps.toDouble()).toLong().coerceAtLeast(16_000_000L)
+}
+
+/** Applies a 10% tolerance so minor VSync jitter never halves the effective morph framerate. */
+fun computeAmbientMinIntervalWithToleranceNanos(frameIntervalNanos: Long): Long =
+    (frameIntervalNanos * 0.90).toLong().coerceAtLeast(1L)
+
+/**
+ * Returns the sleep duration before waking the frame scheduler for low-framerate videos so 60/120
+ * Hz LTPO displays avoid unnecessary intermediate VSync wakeups.
+ */
+fun computeAmbientInterFrameDelayMs(frameIntervalNanos: Long): Long =
+    if (frameIntervalNanos > 18_000_000L) {
+        ((frameIntervalNanos / 1_000_000L) - 5L).coerceAtLeast(0L)
+    } else {
+        0L
+    }
 
 /**
  * Maps a linear side-panel transition progress (`0f` fullscreen .. `1f` shrunk) to a smooth

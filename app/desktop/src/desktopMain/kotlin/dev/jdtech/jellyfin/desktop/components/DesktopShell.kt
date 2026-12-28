@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +75,9 @@ import dev.jdtech.jellyfin.desktop.resources.ic_home
 import dev.jdtech.jellyfin.desktop.resources.ic_library
 import dev.jdtech.jellyfin.desktop.resources.ic_logo
 import dev.jdtech.jellyfin.desktop.resources.ic_minus
+import dev.jdtech.jellyfin.desktop.resources.ic_rotate_ccw
 import dev.jdtech.jellyfin.desktop.resources.ic_search
+import dev.jdtech.jellyfin.desktop.resources.ic_server
 import dev.jdtech.jellyfin.desktop.resources.ic_settings
 import dev.jdtech.jellyfin.desktop.resources.ic_syncplay
 import dev.jdtech.jellyfin.desktop.resources.ic_window_maximize
@@ -85,6 +88,7 @@ import dev.jdtech.jellyfin.desktop.resources.nav_downloads
 import dev.jdtech.jellyfin.desktop.resources.nav_favorites
 import dev.jdtech.jellyfin.desktop.resources.nav_home
 import dev.jdtech.jellyfin.desktop.resources.nav_library
+import dev.jdtech.jellyfin.desktop.resources.nav_refresh
 import dev.jdtech.jellyfin.desktop.resources.nav_syncplay
 import dev.jdtech.jellyfin.desktop.resources.remote_devices
 import dev.jdtech.jellyfin.desktop.resources.search_history_hint
@@ -92,8 +96,10 @@ import dev.jdtech.jellyfin.desktop.resources.search_placeholder
 import dev.jdtech.jellyfin.desktop.resources.search_remove_history
 import dev.jdtech.jellyfin.desktop.resources.search_shortcut_hint
 import dev.jdtech.jellyfin.desktop.resources.settings
+import dev.jdtech.jellyfin.desktop.resources.setup_servers_title
 import dev.jdtech.jellyfin.desktop.resources.sidebar_collapse
 import dev.jdtech.jellyfin.desktop.resources.sidebar_expand
+import dev.jdtech.jellyfin.desktop.resources.titlebar_refresh_tooltip
 import dev.jdtech.jellyfin.desktop.resources.titlebar_remote_devices_connected_tooltip
 import dev.jdtech.jellyfin.desktop.resources.titlebar_remote_devices_tooltip
 import dev.jdtech.jellyfin.desktop.resources.titlebar_syncplay_active_tooltip
@@ -382,6 +388,8 @@ fun DesktopShell(
     isRemoteConnected: Boolean,
     userName: String,
     userImageUrl: Any?,
+    serverName: String = "",
+    onServerClick: () -> Unit = {},
     searchQuery: String,
     searchHistory: List<String>,
     isSearchPopoverOpen: Boolean,
@@ -405,6 +413,7 @@ fun DesktopShell(
     onOpenSyncPlay: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     showRemoteButton: Boolean = true,
+    isRefreshing: Boolean = false,
     isDraggable: Boolean = true,
     onBeginDragFromMaximized: ((Int, Int) -> Point?)? = null,
     onSnapMaximize: (() -> Unit)? = null,
@@ -421,10 +430,18 @@ fun DesktopShell(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         val effectiveSidebarExpanded = isSidebarExpanded && maxWidth >= 900.dp
-        val searchMaxWidth = 420.dp
-        val searchStartPad = if (maxWidth >= 880.dp) 220.dp else 112.dp
-        val searchEndPad = 220.dp
-        val showSearchShortcutHint = maxWidth >= 820.dp
+        val leftSafe = 160.dp
+        val rightSafe = if (showRemoteButton) 264.dp else 224.dp
+        val isWideEnoughToCenter = maxWidth >= (rightSafe * 2 + 260.dp)
+        val searchStartPad = if (isWideEnoughToCenter) rightSafe else leftSafe
+        val searchEndPad = rightSafe
+        val availableSearchWidth = (maxWidth - searchStartPad - searchEndPad).coerceAtLeast(120.dp)
+        val searchMaxWidth = availableSearchWidth.coerceAtMost(420.dp)
+        val showSearchShortcutHint = searchMaxWidth >= 280.dp
+        val sidePanelWidth = (maxWidth * 0.38f).coerceIn(320.dp, 400.dp)
+        val mainTopEndRadius by
+            animateDpAsState(targetValue = if (sidePanel != null) 20.dp else 0.dp)
+        val mainEndPad by animateDpAsState(targetValue = if (sidePanel != null) 10.dp else 0.dp)
         val railWidth by
             animateDpAsState(
                 targetValue =
@@ -462,6 +479,53 @@ fun DesktopShell(
                     }
                 },
                 trailingActions = {
+                    if (isRefreshing) {
+                        @OptIn(ExperimentalFoundationApi::class)
+                        TooltipArea(
+                            tooltip = {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.inverseSurface,
+                                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                                    shadowElevation = 6.dp,
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.nav_refresh),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        modifier =
+                                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            },
+                            delayMillis = 300,
+                            tooltipPlacement =
+                                TooltipPlacement.ComponentRect(
+                                    anchor = Alignment.BottomCenter,
+                                    alignment = Alignment.BottomCenter,
+                                    offset = DpOffset(0.dp, 6.dp),
+                                ),
+                        ) {
+                            Box(
+                                modifier = Modifier.size(34.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    } else {
+                        DesktopTitleBarActionButton(
+                            iconRes = Res.drawable.ic_rotate_ccw,
+                            contentDescription = stringResource(Res.string.nav_refresh),
+                            tooltipText = stringResource(Res.string.titlebar_refresh_tooltip),
+                            isActive = false,
+                            onClick = onRefresh,
+                        )
+                    }
                     val syncPlayTooltip =
                         if (syncPlayLabel != null) {
                             stringResource(
@@ -591,37 +655,135 @@ fun DesktopShell(
                         }
                     }
 
-                    // Bottom-left stack (top-to-bottom): User Avatar -> Settings
+                    // Bottom-left stack (top-to-bottom): Server chip -> User Avatar -> Settings
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onAvatarClick)
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement =
-                                if (effectiveSidebarExpanded) Arrangement.Start
-                                else Arrangement.Center,
+                        val serverTooltip = serverName.ifBlank {
+                            stringResource(Res.string.setup_servers_title)
+                        }
+                        @OptIn(ExperimentalFoundationApi::class)
+                        TooltipArea(
+                            tooltip = {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.inverseSurface,
+                                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                                    shadowElevation = 6.dp,
+                                ) {
+                                    Text(
+                                        text = serverTooltip,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        modifier =
+                                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            },
+                            delayMillis = 300,
+                            tooltipPlacement =
+                                TooltipPlacement.ComponentRect(
+                                    anchor = Alignment.CenterEnd,
+                                    alignment = Alignment.CenterEnd,
+                                    offset = DpOffset(8.dp, 0.dp),
+                                ),
                         ) {
-                            UserAvatar(
-                                name = userName,
-                                imageUrl = userImageUrl,
-                                size = 36.dp,
-                                contentDescription = stringResource(Res.string.account_menu_open),
+                            if (effectiveSidebarExpanded) {
+                                Surface(
+                                    onClick = onServerClick,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                                ) {
+                                    Row(
+                                        modifier =
+                                            Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_server),
+                                            contentDescription = serverTooltip,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = serverTooltip,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Surface(
+                                        onClick = onServerClick,
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(Res.drawable.ic_server),
+                                                contentDescription = serverTooltip,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (effectiveSidebarExpanded) {
+                            Surface(
                                 onClick = onAvatarClick,
-                            )
-                            if (effectiveSidebarExpanded && userName.isNotBlank()) {
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = userName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    UserAvatar(
+                                        name = userName,
+                                        imageUrl = userImageUrl,
+                                        size = 34.dp,
+                                        contentDescription =
+                                            stringResource(Res.string.account_menu_open),
+                                        onClick = null,
+                                    )
+                                    if (userName.isNotBlank()) {
+                                        Text(
+                                            text = userName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                UserAvatar(
+                                    name = userName,
+                                    imageUrl = userImageUrl,
+                                    size = 36.dp,
+                                    contentDescription =
+                                        stringResource(Res.string.account_menu_open),
+                                    onClick = onAvatarClick,
                                 )
                             }
                         }
@@ -666,19 +828,12 @@ fun DesktopShell(
                     }
                 }
 
-                // Rounded top-start inset content card flush with right and bottom window edges
+                // Rounded inset content card (detaches from end edge with rounded topEnd when a
+                // floating side panel is open)
                 Surface(
-                    shape =
-                        if (sidePanel != null) {
-                            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-                        } else {
-                            RoundedCornerShape(topStart = 20.dp)
-                        },
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = mainTopEndRadius),
                     color = MaterialTheme.colorScheme.surface,
-                    modifier =
-                        Modifier.weight(1f)
-                            .fillMaxHeight()
-                            .padding(end = if (sidePanel != null) 8.dp else 0.dp),
+                    modifier = Modifier.weight(1f).fillMaxHeight().padding(end = mainEndPad),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         content()
@@ -707,9 +862,16 @@ fun DesktopShell(
                     }
                 }
 
-                // Optional expandable remote-only sidepanel (400.dp)
+                // Floating spaced right-hand side panel (Connect / SyncPlay / Cast expanded)
                 if (sidePanel != null) {
-                    sidePanel()
+                    Box(
+                        modifier =
+                            Modifier.width(sidePanelWidth)
+                                .fillMaxHeight()
+                                .padding(end = 10.dp, bottom = 10.dp),
+                    ) {
+                        sidePanel()
+                    }
                 }
             }
         }
@@ -837,7 +999,7 @@ private fun CenteredSearchPill(
             else history.filter { it.contains(query, ignoreCase = true) }
         }
 
-    Column(modifier = modifier.widthIn(min = 160.dp, max = maxWidth)) {
+    Column(modifier = modifier.fillMaxWidth().widthIn(min = 120.dp, max = maxWidth)) {
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1026,6 +1188,7 @@ private fun DesktopShellPreview() {
             isRemoteConnected = false,
             userName = "David",
             userImageUrl = null,
+            serverName = "Home Jellyfin",
             searchQuery = "",
             searchHistory = listOf("Inception", "Severance"),
             isSearchPopoverOpen = false,
@@ -1071,6 +1234,7 @@ private fun DesktopShellActiveSyncPlayAndCastPreview() {
             syncPlayLabel = "Movie Night (3)",
             userName = "David",
             userImageUrl = null,
+            serverName = "Home Jellyfin",
             searchQuery = "",
             searchHistory = listOf("Inception", "Severance"),
             isSearchPopoverOpen = false,
@@ -1089,6 +1253,62 @@ private fun DesktopShellActiveSyncPlayAndCastPreview() {
             onToggleSidebar = {},
             onNavigate = {},
             onAvatarClick = {},
+        ) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+                Text(
+                    stringResource(Res.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+        }
+    }
+}
+
+@Preview(widthDp = 760, heightDp = 520)
+@Composable
+private fun DesktopShellNarrowRefreshingWithSidePanelPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        DesktopShell(
+            windowScope = null,
+            currentRoute = DesktopRoute.Home,
+            canGoBack = false,
+            canGoForward = false,
+            isMaximized = false,
+            isSidebarExpanded = false,
+            isRemoteConnected = false,
+            isRefreshing = true,
+            userName = "David",
+            userImageUrl = null,
+            serverName = "Home Jellyfin",
+            searchQuery = "",
+            searchHistory = emptyList(),
+            isSearchPopoverOpen = false,
+            searchFocusRequester = remember { FocusRequester() },
+            onBack = {},
+            onForward = {},
+            onRefresh = {},
+            onSearchQueryChange = {},
+            onSearchPopoverOpenChange = {},
+            onSubmitSearch = {},
+            onRemoveSearchHistory = {},
+            onOpenRemoteDevices = {},
+            onMinimize = {},
+            onToggleMaximize = {},
+            onCloseWindow = {},
+            onToggleSidebar = {},
+            onNavigate = {},
+            onAvatarClick = {},
+            sidePanel = {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Side Panel", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            },
         ) {
             Box(modifier = Modifier.fillMaxSize().padding(24.dp)) {
                 Text(

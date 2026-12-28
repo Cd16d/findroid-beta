@@ -2,8 +2,10 @@ package dev.jdtech.jellyfin.desktop.player
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMediaStream
@@ -24,10 +26,19 @@ import dev.jdtech.jellyfin.player.core.controller.PlayerSegmentInfo
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.DeviceProfile
 import org.jellyfin.sdk.model.api.DlnaProfileType
@@ -685,34 +696,135 @@ data class DesktopTrickplayFrame(
 )
 
 /**
- * Lightweight LRU cache decoding Jellyfin trickplay tile sheets into Compose [ImageBitmap] tiles.
+ * Calculates the dynamic width of the trickplay preview card based on media/trickplay aspect ratio,
+ * matching Android's `calculateTrickplayCardWidth`.
+ */
+fun calculateDesktopTrickplayCardWidth(
+    info: FindroidTrickplayInfo?,
+    videoAspectRatio: Float?,
+    baseHeight: Dp = 110.dp,
+): Dp {
+    val aspect =
+        if (info != null && info.height > 0) {
+            info.width.toFloat() / info.height.toFloat()
+        } else if (videoAspectRatio != null && videoAspectRatio > 0f) {
+            videoAspectRatio
+        } else {
+            16f / 9f
+        }
+    return (baseHeight.value * aspect.coerceIn(0.75f, 2.75f)).dp
+}
+
+/**
+ * Manages trickplay seek preview sprite sheets on Desktop mirroring Android's `Trickplay`:
+ * - Persistent atomic disk cache populated asynchronously by background prefetch workers ordered
+ *   outward from the active playback/scrubbing position.
+ * - Byte-budgeted sliding in-memory LRU cache (`160 MB` PC budget, `±2` sheet window).
+ * - In-flight [Deferred] deduplication, retry on transient failure, and synchronous
+ *   [getCachedThumbnail] lookup for zero-latency scrubbing previews.
  */
 class DesktopTrickplayCache(
     private val repository: JellyfinRepository,
     private val itemId: Uuid,
-    private val info: FindroidTrickplayInfo,
-    private val maxCachedSheets: Int = 8,
+    val info: FindroidTrickplayInfo,
+    private val mediaSourceId: String? = null,
+    private val cacheDir: File? = null,
+    private val coroutineScope: CoroutineScope? = null,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val maxMemoryBytes: Long = IN_MEMORY_CACHE_BYTES,
+    private val preloadRadiusSheets: Int = PRELOAD_RADIUS_SHEETS,
 ) {
-    private val mutex = Mutex()
-    private val sheetCache =
-        object : LinkedHashMap<Int, ImageBitmap>(maxCachedSheets, 0.75f, true) {
-            override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<Int, ImageBitmap>?,
-            ): Boolean = size > maxCachedSheets
+    private data class CachedSheet(val bitmap: ImageBitmap, val byteSize: Long)
+
+    val tileColumns: Int = info.tileWidth.coerceAtLeast(1)
+    val tileRows: Int = info.tileHeight.coerceAtLeast(1)
+    val tilesPerSheet: Int =
+        (tileColumns.toLong() * tileRows.toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+    val sheetCount: Int =
+        if (info.thumbnailCount > 0) {
+            (info.thumbnailCount / tilesPerSheet) +
+                if (info.thumbnailCount % tilesPerSheet == 0) 0 else 1
+        } else {
+            0
         }
-    private val failedSheets = mutableSetOf<Int>()
+    val hasThumbnails: Boolean =
+        sheetCount > 0 && info.width > 0 && info.height > 0 && info.interval > 0
 
-    suspend fun getThumbnail(positionMs: Long): DesktopTrickplayFrame? {
+    private val trickplayDir: File? = cacheDir?.let {
+        val dirName = if (mediaSourceId.isNullOrBlank()) "$itemId" else "${itemId}_$mediaSourceId"
+        File(it, "trickplay/$dirName")
+    }
+
+    private val cacheLock = Any()
+    private val sheetCache = LinkedHashMap<Int, CachedSheet>(16, 0.75f, true)
+    private var currentMemoryBytes: Long = 0L
+
+    private val activeLoads = ConcurrentHashMap<Int, Deferred<ImageBitmap?>>()
+    private val prefetchCenter = AtomicInteger(0)
+    private val lastWindowCenter = AtomicInteger(-1)
+    private val prefetchLock = Any()
+    private val prefetchedSheets = mutableSetOf<Int>()
+    private val prefetchingSheets = mutableSetOf<Int>()
+    private var diskPrefetchJobs: List<Job> = emptyList()
+
+    init {
+        if (coroutineScope != null && hasThumbnails) {
+            trickplayDir?.mkdirs()
+            preloadWindow(0)
+        }
+    }
+
+    /**
+     * Prefetches the window `[centerSheet - preloadRadiusSheets .. centerSheet +
+     * preloadRadiusSheets]` into memory and ensures background disk prefetch workers are running.
+     */
+    fun preloadWindow(centerSheet: Int) {
+        if (coroutineScope == null || !hasThumbnails) return
+        val normalizedCenter = centerSheet.coerceIn(0, sheetCount - 1)
+        prefetchCenter.set(normalizedCenter)
+        lastWindowCenter.set(normalizedCenter)
+        startDiskPrefetch()
+
+        val minSheet = (normalizedCenter - preloadRadiusSheets).coerceAtLeast(0)
+        val maxSheet = (normalizedCenter + preloadRadiusSheets).coerceAtMost(sheetCount - 1)
+        activeLoads.forEach { (index, deferred) ->
+            if (index !in minSheet..maxSheet) deferred.cancel()
+        }
+        for (sheet in minSheet..maxSheet) {
+            if (getCachedSheet(sheet) == null) {
+                coroutineScope.launch(dispatcher) { getSheet(sheet) }
+            }
+        }
+    }
+
+    /** Slides the memory prefetch window as playback or scrubbing position changes. */
+    fun updatePosition(positionMs: Long) {
+        if (!hasThumbnails) return
+        val centerSheet = computeTrickplayCoord(info, positionMs)?.sheetIndex ?: return
+        if (centerSheet != lastWindowCenter.get()) {
+            preloadWindow(centerSheet)
+        }
+    }
+
+    /** Synchronously returns a frame if its sprite sheet is already decoded in memory. */
+    fun getCachedThumbnail(positionMs: Long): DesktopTrickplayFrame? {
         val coord = computeTrickplayCoord(info, positionMs) ?: return null
-        val sheet =
-            mutex.withLock {
-                sheetCache[coord.sheetIndex]?.let {
-                    return@withLock it
-                }
-                if (coord.sheetIndex in failedSheets) return@withLock null
-                null
-            } ?: fetchSheet(coord.sheetIndex) ?: return null
+        val sheet = getCachedSheet(coord.sheetIndex) ?: return null
+        return buildFrame(sheet, coord)
+    }
 
+    /**
+     * Retrieves the frame at [positionMs], returning synchronously from memory when cached or
+     * loading from disk/network otherwise.
+     */
+    suspend fun getThumbnail(positionMs: Long): DesktopTrickplayFrame? {
+        updatePosition(positionMs)
+        val coord = computeTrickplayCoord(info, positionMs) ?: return null
+        val sheet = getCachedSheet(coord.sheetIndex) ?: getSheet(coord.sheetIndex) ?: return null
+        return buildFrame(sheet, coord)
+    }
+
+    private fun buildFrame(sheet: ImageBitmap, coord: TrickplayFrameCoord): DesktopTrickplayFrame? {
         val cropW = coord.width.coerceAtMost(sheet.width - coord.srcX)
         val cropH = coord.height.coerceAtMost(sheet.height - coord.srcY)
         if (cropW <= 0 || cropH <= 0) return null
@@ -723,40 +835,232 @@ class DesktopTrickplayCache(
         )
     }
 
-    private suspend fun fetchSheet(sheetIndex: Int): ImageBitmap? =
-        withContext(Dispatchers.IO) {
-            val bytes = runCatching {
-                repository.getTrickplayData(itemId, info.width, sheetIndex)
+    private fun getCachedSheet(sheetIndex: Int): ImageBitmap? =
+        synchronized(cacheLock) { sheetCache[sheetIndex]?.bitmap }
+
+    private fun putCachedSheet(sheetIndex: Int, bitmap: ImageBitmap) {
+        val byteSize = (bitmap.width.toLong() * bitmap.height.toLong() * 4L).coerceAtLeast(1L)
+        synchronized(cacheLock) {
+            sheetCache.remove(sheetIndex)?.let { currentMemoryBytes -= it.byteSize }
+            sheetCache[sheetIndex] = CachedSheet(bitmap, byteSize)
+            currentMemoryBytes += byteSize
+            val iter = sheetCache.entries.iterator()
+            while (currentMemoryBytes > maxMemoryBytes && sheetCache.size > 1 && iter.hasNext()) {
+                val eldest = iter.next()
+                currentMemoryBytes -= eldest.value.byteSize
+                iter.remove()
             }
+        }
+    }
+
+    private suspend fun getSheet(sheetIndex: Int): ImageBitmap? =
+        withContext(dispatcher) {
+            if (sheetIndex !in 0 until sheetCount) return@withContext null
+            getCachedSheet(sheetIndex)?.let {
+                return@withContext it
+            }
+
+            val scope = coroutineScope ?: this
+            val deferred =
+                activeLoads.computeIfAbsent(sheetIndex) {
+                    scope.async(dispatcher) { loadSheetInternal(sheetIndex) }
+                }
+            try {
+                deferred.await()
+            } finally {
+                activeLoads.remove(sheetIndex, deferred)
+            }
+        }
+
+    private suspend fun loadSheetInternal(sheetIndex: Int): ImageBitmap? {
+        getCachedSheet(sheetIndex)?.let {
+            return it
+        }
+
+        val file = trickplayDir?.let { File(it, "$sheetIndex") }
+        if (file != null && file.exists()) {
+            if (isValidImageFile(file)) {
+                val bitmap = decodeSheet(runCatching { file.readBytes() }.getOrNull(), sheetIndex)
+                if (bitmap != null) {
+                    putCachedSheet(sheetIndex, bitmap)
+                    return bitmap
+                }
+            }
+            file.delete()
+        }
+
+        var attempts = 0
+        while (attempts < 2) {
+            attempts++
+            try {
+                val data = repository.getTrickplayData(itemId, info.width, sheetIndex)
+                if (data != null && isValidImageData(data)) {
+                    if (file != null) writeAtomically(file, data)
+                    val bitmap = decodeSheet(data, sheetIndex)
+                    if (bitmap != null) {
+                        putCachedSheet(sheetIndex, bitmap)
+                        return bitmap
+                    }
+                }
+            } catch (e: Exception) {
+                Logger.d(
+                    PLAYBACK_HELPER_TAG,
+                    "Error loading trickplay sheet $sheetIndex for item $itemId (attempt $attempts): ${e.message}",
+                )
+            }
+        }
+        return null
+    }
+
+    private fun startDiskPrefetch() {
+        val scope = coroutineScope ?: return
+        if (trickplayDir == null) return
+        synchronized(prefetchLock) {
+            if (diskPrefetchJobs.any { it.isActive }) return
+            diskPrefetchJobs =
+                List(DISK_PREFETCH_WORKERS) { scope.launch(dispatcher) { diskPrefetchWorker() } }
+        }
+    }
+
+    private suspend fun diskPrefetchWorker() {
+        while (currentCoroutineContext().isActive) {
+            val sheetIndex =
+                synchronized(prefetchLock) {
+                    orderedSheetIndices(prefetchCenter.get())
+                        .firstOrNull { it !in prefetchedSheets && it !in prefetchingSheets }
+                        ?.also { prefetchingSheets += it }
+                }
+
+            if (sheetIndex == null) {
+                val complete = synchronized(prefetchLock) { prefetchedSheets.size >= sheetCount }
+                if (complete) return
+                delay(PREFETCH_RETRY_DELAY_MS)
+                continue
+            }
+
+            try {
+                prefetchDiskSheet(sheetIndex)
+            } finally {
+                synchronized(prefetchLock) {
+                    prefetchingSheets.remove(sheetIndex)
+                    prefetchedSheets.add(sheetIndex)
+                }
+            }
+        }
+    }
+
+    private fun orderedSheetIndices(centerSheet: Int): List<Int> =
+        buildList(sheetCount) {
+            add(centerSheet)
+            for (offset in 1 until sheetCount) {
+                (centerSheet - offset).takeIf { it >= 0 }?.let(::add)
+                (centerSheet + offset).takeIf { it < sheetCount }?.let(::add)
+            }
+        }
+
+    private suspend fun prefetchDiskSheet(sheetIndex: Int) {
+        val dir = trickplayDir ?: return
+        val file = File(dir, "$sheetIndex")
+        if (isValidImageFile(file)) return
+        if (file.exists()) file.delete()
+
+        val data =
+            runCatching { repository.getTrickplayData(itemId, info.width, sheetIndex) }
                 .onFailure {
                     Logger.d(
                         PLAYBACK_HELPER_TAG,
-                        "Trickplay fetch failed item=$itemId sheet=$sheetIndex: ${it.message}",
+                        "Trickplay prefetch failed item=$itemId sheet=$sheetIndex: ${it.message}",
                     )
                 }
-                .getOrNull()
-            val decoded =
-                bytes
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let { raw ->
-                        runCatching {
-                            SkiaImage.makeFromEncoded(raw).use { it.toComposeImageBitmap() }
-                        }
-                            .onFailure {
-                                Logger.d(
-                                    PLAYBACK_HELPER_TAG,
-                                    "Failed to decode trickplay sheet item=$itemId sheet=$sheetIndex: ${it.message}",
-                                )
-                            }
-                            .getOrNull()
-                    }
-            mutex.withLock {
-                if (decoded != null) {
-                    sheetCache[sheetIndex] = decoded
-                } else {
-                    failedSheets.add(sheetIndex)
+                .getOrNull() ?: return
+        if (isValidImageData(data)) writeAtomically(file, data)
+    }
+
+    private fun writeAtomically(targetFile: File, data: ByteArray) {
+        val parent = targetFile.parentFile ?: return
+        if (!parent.exists()) parent.mkdirs()
+        val tmpFile = File(parent, "${targetFile.name}.${Uuid.random()}.tmp")
+        try {
+            tmpFile.writeBytes(data)
+            if (targetFile.exists()) targetFile.delete()
+            if (!tmpFile.renameTo(targetFile)) {
+                tmpFile.copyTo(targetFile, overwrite = true)
+                tmpFile.delete()
+            }
+        } catch (e: Exception) {
+            Logger.d(
+                PLAYBACK_HELPER_TAG,
+                "Failed to write trickplay file atomically: ${targetFile.name}: ${e.message}",
+            )
+        } finally {
+            if (tmpFile.exists()) tmpFile.delete()
+        }
+    }
+
+    private fun hasValidImageMagic(header: ByteArray, length: Int): Boolean {
+        if (length < 12) return false
+        val isJpeg = header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()
+        val isWebp =
+            header[0] == 'R'.code.toByte() &&
+                header[1] == 'I'.code.toByte() &&
+                header[2] == 'F'.code.toByte() &&
+                header[3] == 'F'.code.toByte()
+        val isPng =
+            header[0] == 0x89.toByte() &&
+                header[1] == 'P'.code.toByte() &&
+                header[2] == 'N'.code.toByte() &&
+                header[3] == 'G'.code.toByte()
+        return isJpeg || isWebp || isPng
+    }
+
+    private fun isValidImageData(data: ByteArray): Boolean =
+        data.size >= 128 && hasValidImageMagic(data, data.size)
+
+    private fun isValidImageFile(file: File): Boolean {
+        if (!file.isFile || file.length() < 128L) return false
+        return runCatching {
+                val header = ByteArray(12)
+                file.inputStream().use { input ->
+                    val read = input.read(header)
+                    hasValidImageMagic(header, read)
                 }
             }
-            decoded
+            .getOrDefault(false)
+    }
+
+    private fun decodeSheet(raw: ByteArray?, sheetIndex: Int): ImageBitmap? {
+        if (raw == null || raw.isEmpty()) return null
+        return runCatching { SkiaImage.makeFromEncoded(raw).use { it.toComposeImageBitmap() } }
+            .onFailure {
+                Logger.d(
+                    PLAYBACK_HELPER_TAG,
+                    "Failed to decode trickplay sheet item=$itemId sheet=$sheetIndex: ${it.message}",
+                )
+            }
+            .getOrNull()
+    }
+
+    /** Releases in-memory bitmaps and cancels background disk prefetch and active loads. */
+    fun release() {
+        diskPrefetchJobs.forEach { it.cancel() }
+        diskPrefetchJobs = emptyList()
+        activeLoads.values.forEach { it.cancel() }
+        activeLoads.clear()
+        synchronized(cacheLock) {
+            sheetCache.clear()
+            currentMemoryBytes = 0L
         }
+        synchronized(prefetchLock) {
+            prefetchedSheets.clear()
+            prefetchingSheets.clear()
+        }
+        lastWindowCenter.set(-1)
+    }
+
+    companion object {
+        const val IN_MEMORY_CACHE_BYTES: Long = 160L * 1024L * 1024L
+        const val PRELOAD_RADIUS_SHEETS: Int = 2
+        const val DISK_PREFETCH_WORKERS: Int = 3
+        const val PREFETCH_RETRY_DELAY_MS: Long = 250L
+    }
 }

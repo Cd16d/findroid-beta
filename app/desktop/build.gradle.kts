@@ -74,9 +74,12 @@ kotlin {
     }
 }
 
-val libmpvWindowsUrl =
+val libmpvWindowsX64Url =
     "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z"
-val libmpvWindowsSha256 = "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+val libmpvWindowsX64Sha256 = "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+val libmpvWindowsArm64Url =
+    "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-aarch64-20261210-git-afd386480c.7z"
+val libmpvWindowsArm64Sha256 = "2d6c2be4386b90a7f93340df0382272b16769849e1002a055a85dbc7a31786d9"
 val libmpvCacheDir = rootProject.layout.buildDirectory.dir("libmpv-cache")
 val libmpvResourcesDir = layout.buildDirectory.dir("libmpv-resources")
 
@@ -88,6 +91,11 @@ val prepareLibmpv by tasks.registering {
     val outDirProvider = libmpvResourcesDir
     val cacheDirProvider = libmpvCacheDir
     val linuxOverride = providers.gradleProperty("findroid.libmpv.linuxPath").orNull
+    val rawArch =
+        (providers.gradleProperty("findroid.targetArch").orNull ?: System.getProperty("os.arch"))
+            .lowercase()
+    val isArm64 = rawArch.contains("aarch64") || rawArch.contains("arm64")
+    val archLabel = if (isArm64) "arm64" else "x64"
     val osName = System.getProperty("os.name").lowercase()
 
     outputs.dir(outDirProvider)
@@ -99,13 +107,28 @@ val prepareLibmpv by tasks.registering {
         if (osName.contains("win")) {
             val winOutDir = File(outRoot, "windows").apply { mkdirs() }
             val targetDll = File(winOutDir, "libmpv-2.dll")
-            if (targetDll.isFile && targetDll.length() > 1_000_000L) {
-                logger.lifecycle("libmpv-2.dll already staged at ${targetDll.absolutePath}")
+            val archMarker = File(winOutDir, ".arch")
+            if (
+                targetDll.isFile &&
+                    targetDll.length() > 1_000_000L &&
+                    archMarker.isFile &&
+                    archMarker.readText().trim() == archLabel
+            ) {
+                logger.lifecycle(
+                    "libmpv-2.dll ($archLabel) already staged at ${targetDll.absolutePath}",
+                )
                 return@doLast
             }
 
+            val archiveUrl = if (isArm64) libmpvWindowsArm64Url else libmpvWindowsX64Url
+            val archiveSha = if (isArm64) libmpvWindowsArm64Sha256 else libmpvWindowsX64Sha256
+            val archiveName =
+                if (isArm64) "mpv-dev-aarch64-20261210-git-afd386480c.7z"
+                else "mpv-dev-x86_64-20261210-git-afd386480c.7z"
+            val extractDirName = "extracted-win-$archLabel-20261210"
+
             val cacheDir = cacheDirProvider.get().asFile.apply { mkdirs() }
-            val archiveFile = File(cacheDir, "mpv-dev-x86_64-20261210-git-afd386480c.7z")
+            val archiveFile = File(cacheDir, archiveName)
 
             fun sha256Of(file: File): String {
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -121,24 +144,23 @@ val prepareLibmpv by tasks.registering {
             }
 
             if (
-                !archiveFile.isFile ||
-                    !sha256Of(archiveFile).equals(libmpvWindowsSha256, ignoreCase = true)
+                !archiveFile.isFile || !sha256Of(archiveFile).equals(archiveSha, ignoreCase = true)
             ) {
-                logger.lifecycle("Downloading pinned libmpv archive from $libmpvWindowsUrl")
-                URI(libmpvWindowsUrl).toURL().openStream().buffered().use { input ->
+                logger.lifecycle("Downloading pinned libmpv ($archLabel) archive from $archiveUrl")
+                URI(archiveUrl).toURL().openStream().buffered().use { input ->
                     archiveFile.outputStream().buffered().use { output -> input.copyTo(output) }
                 }
             }
 
             val actualSha = sha256Of(archiveFile)
-            if (!actualSha.equals(libmpvWindowsSha256, ignoreCase = true)) {
+            if (!actualSha.equals(archiveSha, ignoreCase = true)) {
                 archiveFile.delete()
                 throw GradleException(
-                    "SHA-256 mismatch for ${archiveFile.name}: expected $libmpvWindowsSha256, got $actualSha",
+                    "SHA-256 mismatch for ${archiveFile.name}: expected $archiveSha, got $actualSha",
                 )
             }
 
-            val extractDir = File(cacheDir, "extracted-win-20261210")
+            val extractDir = File(cacheDir, extractDirName)
             extractDir.deleteRecursively()
             extractDir.mkdirs()
 
@@ -180,24 +202,35 @@ val prepareLibmpv by tasks.registering {
                         "libmpv-2.dll not found inside extracted archive ${archiveFile.name}",
                     )
             extractedDll.copyTo(targetDll, overwrite = true)
+            archMarker.writeText(archLabel)
             logger.lifecycle(
-                "Staged libmpv-2.dll (${targetDll.length()} bytes) to ${targetDll.absolutePath}",
+                "Staged libmpv-2.dll ($archLabel, ${targetDll.length()} bytes) to ${targetDll.absolutePath}",
             )
         } else if (osName.contains("linux")) {
             val linuxOutDir = File(outRoot, "linux").apply { mkdirs() }
             val targetSo = File(linuxOutDir, "libmpv.so.2")
+            val archCandidates =
+                if (isArm64) {
+                    listOf(
+                        "/usr/lib/aarch64-linux-gnu/libmpv.so.2",
+                        "/usr/lib/x86_64-linux-gnu/libmpv.so.2",
+                    )
+                } else {
+                    listOf(
+                        "/usr/lib/x86_64-linux-gnu/libmpv.so.2",
+                        "/usr/lib/aarch64-linux-gnu/libmpv.so.2",
+                    )
+                }
             val candidates =
-                listOfNotNull(
-                    linuxOverride,
-                    "/usr/lib/x86_64-linux-gnu/libmpv.so.2",
-                    "/usr/lib/aarch64-linux-gnu/libmpv.so.2",
-                    "/usr/lib/libmpv.so.2",
-                    "/usr/lib64/libmpv.so.2",
-                )
+                listOfNotNull(linuxOverride) +
+                    archCandidates +
+                    listOf("/usr/lib/libmpv.so.2", "/usr/lib64/libmpv.so.2")
             val found = candidates.map(::File).firstOrNull { it.isFile }
             if (found != null) {
                 found.copyTo(targetSo, overwrite = true)
-                logger.lifecycle("Staged ${found.absolutePath} to ${targetSo.absolutePath}")
+                logger.lifecycle(
+                    "Staged ${found.absolutePath} ($archLabel) to ${targetSo.absolutePath}",
+                )
             } else {
                 logger.warn(
                     "libmpv.so.2 not found on host; set -Pfindroid.libmpv.linuxPath or install libmpv2 for self-contained AppImage bundling.",
@@ -210,22 +243,24 @@ val prepareLibmpv by tasks.registering {
 compose.desktop {
     application {
         mainClass = "dev.jdtech.jellyfin.desktop.MainKt"
+        jvmArgs("-XX:+UseG1GC", "-XX:+UseStringDeduplication", "-Xms64m")
 
         nativeDistributions {
             targetFormats(
                 TargetFormat.Msi,
                 TargetFormat.Exe,
                 TargetFormat.Deb,
+                TargetFormat.Rpm,
                 TargetFormat.AppImage,
             )
-            packageName = "Findroid"
+            packageName = "Findroid Beta"
             packageVersion = Versions.APP_NAME
-            description = "Findroid KMP client for Jellyfin"
+            description = "Findroid Beta KMP client for Jellyfin"
             vendor = "Findroid"
             appResourcesRootDir.set(libmpvResourcesDir)
 
             windows {
-                menuGroup = "Findroid"
+                menuGroup = "Findroid Beta"
                 menu = true
                 shortcut = true
                 dirChooser = true
@@ -235,7 +270,7 @@ compose.desktop {
             }
 
             linux {
-                packageName = "findroid"
+                packageName = "findroid-beta"
                 shortcut = true
                 iconFile.set(project.file("packaging/findroid.png"))
                 debMaintainer = "findroid@users.noreply.github.com"

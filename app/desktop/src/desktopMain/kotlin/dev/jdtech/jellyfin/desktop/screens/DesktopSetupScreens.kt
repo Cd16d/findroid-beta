@@ -4,8 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -42,15 +46,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,41 +69,58 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.EmeraldGreen
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.components.DesktopAccountUnlockOverlay
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.account_manage_tooltip
 import dev.jdtech.jellyfin.desktop.resources.account_public_users_title
+import dev.jdtech.jellyfin.desktop.resources.cancel
+import dev.jdtech.jellyfin.desktop.resources.ic_alert_circle
 import dev.jdtech.jellyfin.desktop.resources.ic_arrow_down
 import dev.jdtech.jellyfin.desktop.resources.ic_arrow_left
 import dev.jdtech.jellyfin.desktop.resources.ic_arrow_up
+import dev.jdtech.jellyfin.desktop.resources.ic_check
+import dev.jdtech.jellyfin.desktop.resources.ic_edit
 import dev.jdtech.jellyfin.desktop.resources.ic_eye
 import dev.jdtech.jellyfin.desktop.resources.ic_eye_off
+import dev.jdtech.jellyfin.desktop.resources.ic_globe
+import dev.jdtech.jellyfin.desktop.resources.ic_home
 import dev.jdtech.jellyfin.desktop.resources.ic_lock
 import dev.jdtech.jellyfin.desktop.resources.ic_logo
 import dev.jdtech.jellyfin.desktop.resources.ic_plus
 import dev.jdtech.jellyfin.desktop.resources.ic_rotate_ccw
 import dev.jdtech.jellyfin.desktop.resources.ic_server
+import dev.jdtech.jellyfin.desktop.resources.ic_server_off
 import dev.jdtech.jellyfin.desktop.resources.ic_trash
 import dev.jdtech.jellyfin.desktop.resources.ic_user
 import dev.jdtech.jellyfin.desktop.resources.ic_user_settings
-import dev.jdtech.jellyfin.desktop.resources.server_network_active_badge
-import dev.jdtech.jellyfin.desktop.resources.server_network_add_external
-import dev.jdtech.jellyfin.desktop.resources.server_network_auto_switch
-import dev.jdtech.jellyfin.desktop.resources.server_network_auto_switch_sub
-import dev.jdtech.jellyfin.desktop.resources.server_network_clear
-import dev.jdtech.jellyfin.desktop.resources.server_network_external_section
+import dev.jdtech.jellyfin.desktop.resources.server_network_add
+import dev.jdtech.jellyfin.desktop.resources.server_network_add_endpoint
+import dev.jdtech.jellyfin.desktop.resources.server_network_auto_switch_summary
+import dev.jdtech.jellyfin.desktop.resources.server_network_auto_switch_title
+import dev.jdtech.jellyfin.desktop.resources.server_network_current_address
+import dev.jdtech.jellyfin.desktop.resources.server_network_delete
+import dev.jdtech.jellyfin.desktop.resources.server_network_edit
+import dev.jdtech.jellyfin.desktop.resources.server_network_edit_endpoint
+import dev.jdtech.jellyfin.desktop.resources.server_network_external_hint
+import dev.jdtech.jellyfin.desktop.resources.server_network_external_info
+import dev.jdtech.jellyfin.desktop.resources.server_network_external_title
+import dev.jdtech.jellyfin.desktop.resources.server_network_invalid_url
+import dev.jdtech.jellyfin.desktop.resources.server_network_local_endpoint_title
 import dev.jdtech.jellyfin.desktop.resources.server_network_local_hint
-import dev.jdtech.jellyfin.desktop.resources.server_network_local_section
+import dev.jdtech.jellyfin.desktop.resources.server_network_local_info
+import dev.jdtech.jellyfin.desktop.resources.server_network_local_not_configured
+import dev.jdtech.jellyfin.desktop.resources.server_network_local_title
 import dev.jdtech.jellyfin.desktop.resources.server_network_move_down
 import dev.jdtech.jellyfin.desktop.resources.server_network_move_up
+import dev.jdtech.jellyfin.desktop.resources.server_network_no_external
 import dev.jdtech.jellyfin.desktop.resources.server_network_refresh_all
 import dev.jdtech.jellyfin.desktop.resources.server_network_save
-import dev.jdtech.jellyfin.desktop.resources.server_network_status_checking
-import dev.jdtech.jellyfin.desktop.resources.server_network_status_reachable
-import dev.jdtech.jellyfin.desktop.resources.server_network_status_unreachable
-import dev.jdtech.jellyfin.desktop.resources.server_network_test
+import dev.jdtech.jellyfin.desktop.resources.server_network_save_anyway
 import dev.jdtech.jellyfin.desktop.resources.server_network_title
+import dev.jdtech.jellyfin.desktop.resources.server_network_unreachable
+import dev.jdtech.jellyfin.desktop.resources.server_network_unreachable_warning
 import dev.jdtech.jellyfin.desktop.resources.setup_add_server
 import dev.jdtech.jellyfin.desktop.resources.setup_add_user
 import dev.jdtech.jellyfin.desktop.resources.setup_addresses_title
@@ -147,6 +171,7 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -893,6 +918,22 @@ private fun DesktopServersContent(
     }
 }
 
+private sealed interface DesktopNetworkEndpointDialogMode {
+    data object EditLocal : DesktopNetworkEndpointDialogMode
+
+    data object AddExternal : DesktopNetworkEndpointDialogMode
+
+    data class EditExternal(val address: ServerAddress, val index: Int) :
+        DesktopNetworkEndpointDialogMode
+}
+
+private fun isValidHttpEndpointUrl(raw: String): Boolean = runCatching {
+    val uri = java.net.URI(raw)
+    val scheme = uri.scheme?.lowercase()
+    (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
+}
+    .getOrDefault(false)
+
 @Composable
 fun DesktopServerAddressesScreen(
     serverId: String,
@@ -903,6 +944,7 @@ fun DesktopServerAddressesScreen(
     LaunchedEffect(serverId) { viewModel.load(serverId) }
     DesktopServerAddressesContent(
         state = state,
+        onTestUrl = viewModel::testEndpointUrl,
         onAction = viewModel::onAction,
         onBack = onBack,
     )
@@ -913,40 +955,116 @@ private fun DesktopServerAddressesContent(
     state: SettingsServerNetworkState,
     onAction: (SettingsServerNetworkAction) -> Unit,
     onBack: () -> Unit,
+    onTestUrl: suspend (String) -> Boolean = { true },
 ) {
-    var localDraft by
-        remember(state.localAddress?.address) {
-            mutableStateOf(state.localAddress?.address.orEmpty())
-        }
-    var newExternal by remember { mutableStateOf("") }
+    var dialogMode by remember { mutableStateOf<DesktopNetworkEndpointDialogMode?>(null) }
 
     SetupCardContainer(
         title = state.serverName.ifBlank { stringResource(Res.string.server_network_title) },
         onBack = onBack,
     ) {
-        // Auto-switch toggle
+        // 1. Current server address
+        val activeUrl = state.activeAddressUrl
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DesktopNetworkSectionLabel(
+                title = stringResource(Res.string.server_network_current_address),
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_globe),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = CentralShapes.GroupSingle,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when {
+                        state.isCheckingConnection -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                        state.isOffline || activeUrl == null -> {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_server_off),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        else -> {
+                            Box(
+                                modifier =
+                                    Modifier.size(20.dp).clip(CircleShape).background(EmeraldGreen),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_check),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = activeUrl ?: stringResource(Res.string.server_network_unreachable),
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        color =
+                            if (state.isOffline || activeUrl == null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        // 2. Automatic URL switching toggle
         Surface(
+            onClick = {
+                onAction(SettingsServerNetworkAction.ToggleAutoSwitch(!state.autoSwitchEnabled))
+            },
             shape = CentralShapes.GroupSingle,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(Res.string.server_network_auto_switch),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        text = stringResource(Res.string.server_network_auto_switch_title),
+                        style = MaterialTheme.typography.titleMedium,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(Res.string.server_network_auto_switch_sub),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = stringResource(Res.string.server_network_auto_switch_summary),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Spacer(modifier = Modifier.width(16.dp))
                 Switch(
                     checked = state.autoSwitchEnabled,
                     onCheckedChange = {
@@ -956,79 +1074,175 @@ private fun DesktopServerAddressesContent(
             }
         }
 
-        // Local LAN endpoint section
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
+        // 3. Local network card
+        val localAddr = state.localAddress
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DesktopNetworkSectionLabel(
+                title = stringResource(Res.string.server_network_local_title),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Surface(
+                shape = CentralShapes.GroupTop,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(Res.string.server_network_local_section),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = stringResource(Res.string.server_network_local_info),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
                 )
-                state.localAddress?.let { local ->
-                    EndpointStatusChip(
-                        status = state.statuses[local.id] ?: EndpointCheckStatus.UNKNOWN,
-                        isActive = local.id == state.currentAddressId,
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Surface(
+                shape = CentralShapes.GroupMiddle,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .then(
+                                if (!state.autoSwitchEnabled && localAddr != null) {
+                                    Modifier.clickable {
+                                        onAction(
+                                            SettingsServerNetworkAction.SelectManualEndpoint(
+                                                localAddr.id,
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_home),
+                            contentDescription = null,
+                            tint =
+                                if (localAddr != null) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                },
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text =
+                            localAddr?.address
+                                ?: stringResource(Res.string.server_network_local_not_configured),
+                        style =
+                            if (localAddr != null) {
+                                MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            } else {
+                                MaterialTheme.typography.bodyMedium
+                            },
+                        color =
+                            if (localAddr != null) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
-            OutlinedTextField(
-                value = localDraft,
-                onValueChange = { localDraft = it },
-                placeholder = { Text(stringResource(Res.string.server_network_local_hint)) },
-                singleLine = true,
-                keyboardOptions =
-                    KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Surface(
+                shape = CentralShapes.GroupBottom,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        onAction(SettingsServerNetworkAction.SaveLocalEndpoint(localDraft.trim()))
-                    },
-                    enabled = localDraft.isNotBlank(),
-                    shape = CircleShape,
-                ) {
-                    Text(stringResource(Res.string.server_network_save))
-                }
-                state.localAddress?.let { local ->
-                    TextButton(
-                        onClick = { onAction(SettingsServerNetworkAction.ProbeSingle(local.id)) },
-                    ) {
-                        Text(stringResource(Res.string.server_network_test))
-                    }
-                    TextButton(
-                        onClick = {
-                            localDraft = ""
-                            onAction(SettingsServerNetworkAction.ClearLocalEndpoint)
-                        },
-                    ) {
-                        Text(stringResource(Res.string.server_network_clear))
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    if (localAddr == null) {
+                        OutlinedButton(
+                            onClick = { dialogMode = DesktopNetworkEndpointDialogMode.EditLocal },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_plus),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(Res.string.server_network_add))
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    dialogMode = DesktopNetworkEndpointDialogMode.EditLocal
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).height(44.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_edit),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(Res.string.server_network_edit))
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onAction(SettingsServerNetworkAction.ClearLocalEndpoint)
+                                },
+                                shape = CircleShape,
+                                colors =
+                                    ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error,
+                                    ),
+                                border =
+                                    BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
+                                    ),
+                                modifier = Modifier.weight(1f).height(44.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_trash),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(Res.string.server_network_delete))
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // External endpoints section
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        // 4. External network card
+        val externalList = state.externalAddresses
+        val totalCount = (if (localAddr != null) 1 else 0) + externalList.size
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(Res.string.server_network_external_section),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                DesktopNetworkSectionLabel(
+                    title = stringResource(Res.string.server_network_external_title),
                 )
                 TextButton(
                     onClick = { onAction(SettingsServerNetworkAction.RefreshAll) },
@@ -1036,201 +1250,461 @@ private fun DesktopServerAddressesContent(
                     Text(stringResource(Res.string.server_network_refresh_all))
                 }
             }
-            if (state.externalAddresses.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    state.externalAddresses.forEachIndexed { index, addr ->
-                        Surface(
-                            onClick = {
-                                onAction(SettingsServerNetworkAction.SelectManualEndpoint(addr.id))
-                            },
-                            shape =
-                                CentralShapes.getGroupShape(index, state.externalAddresses.size),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = addr.address,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Surface(
+                shape = CentralShapes.GroupTop,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(Res.string.server_network_external_info),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            if (externalList.isEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Surface(
+                    shape = CentralShapes.GroupMiddle,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.server_network_no_external),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            } else {
+                externalList.forEachIndexed { index, address ->
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val status = state.statuses[address.id] ?: EndpointCheckStatus.UNKNOWN
+                    Surface(
+                        shape = CentralShapes.GroupMiddle,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .then(
+                                        if (!state.autoSwitchEnabled) {
+                                            Modifier.clickable {
+                                                onAction(
+                                                    SettingsServerNetworkAction
+                                                        .SelectManualEndpoint(address.id),
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
                                     )
-                                    EndpointStatusChip(
-                                        status =
-                                            state.statuses[addr.id] ?: EndpointCheckStatus.UNKNOWN,
-                                        isActive = addr.id == state.currentAddressId,
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier.size(32.dp).clip(CircleShape).clickable {
+                                        onAction(
+                                            SettingsServerNetworkAction.ProbeSingle(address.id),
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                DesktopEndpointStatusIcon(status = status)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = address.address,
+                                style =
+                                    MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            dialogMode =
+                                                DesktopNetworkEndpointDialogMode.EditExternal(
+                                                    address = address,
+                                                    index = index,
+                                                )
+                                        },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.ic_edit),
+                                            contentDescription =
+                                                stringResource(
+                                                    Res.string.server_network_edit_endpoint,
+                                                ),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                    if (totalCount > 1) {
+                                        IconButton(
+                                            onClick = {
+                                                onAction(
+                                                    SettingsServerNetworkAction
+                                                        .DeleteExternalEndpoint(address.id),
+                                                )
+                                            },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(Res.drawable.ic_trash),
+                                                contentDescription =
+                                                    stringResource(
+                                                        Res.string.server_network_delete,
+                                                    ),
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (externalList.size > 1) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IconButton(
+                                    onClick = {
+                                        onAction(
+                                            SettingsServerNetworkAction.ReorderExternalEndpoints(
+                                                index,
+                                                index - 1,
+                                            ),
+                                        )
+                                    },
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_arrow_up),
+                                        contentDescription =
+                                            stringResource(Res.string.server_network_move_up),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                IconButton(
+                                    onClick = {
+                                        onAction(
+                                            SettingsServerNetworkAction.ReorderExternalEndpoints(
+                                                index,
+                                                index + 1,
+                                            ),
+                                        )
+                                    },
+                                    enabled = index < externalList.lastIndex,
+                                    modifier = Modifier.size(30.dp),
                                 ) {
-                                    IconButton(
-                                        onClick = {
-                                            onAction(
-                                                SettingsServerNetworkAction
-                                                    .ReorderExternalEndpoints(index, index - 1),
-                                            )
-                                        },
-                                        enabled = index > 0,
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_arrow_up),
-                                            contentDescription =
-                                                stringResource(Res.string.server_network_move_up),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            onAction(
-                                                SettingsServerNetworkAction
-                                                    .ReorderExternalEndpoints(index, index + 1),
-                                            )
-                                        },
-                                        enabled = index < state.externalAddresses.lastIndex,
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_arrow_down),
-                                            contentDescription =
-                                                stringResource(Res.string.server_network_move_down),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            onAction(
-                                                SettingsServerNetworkAction.ProbeSingle(addr.id),
-                                            )
-                                        },
-                                    ) {
-                                        Text(stringResource(Res.string.server_network_test))
-                                    }
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    IconButton(
-                                        onClick = {
-                                            onAction(
-                                                SettingsServerNetworkAction.DeleteExternalEndpoint(
-                                                    addr.id,
-                                                ),
-                                            )
-                                        },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.ic_trash),
-                                            contentDescription =
-                                                stringResource(Res.string.setup_remove),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
+                                    Icon(
+                                        painter = painterResource(Res.drawable.ic_arrow_down),
+                                        contentDescription =
+                                            stringResource(Res.string.server_network_move_down),
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-            OutlinedTextField(
-                value = newExternal,
-                onValueChange = { newExternal = it },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_server),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = { Text(stringResource(Res.string.server_network_add_external)) },
-                placeholder = { Text(stringResource(Res.string.setup_server_address_hint)) },
-                singleLine = true,
-                keyboardOptions =
-                    KeyboardOptions(
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Done,
-                    ),
-                keyboardActions =
-                    KeyboardActions(
-                        onDone = {
-                            if (newExternal.isNotBlank()) {
-                                onAction(
-                                    SettingsServerNetworkAction.AddExternalEndpoint(
-                                        newExternal.trim(),
-                                    ),
-                                )
-                                newExternal = ""
-                            }
-                        },
-                    ),
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Surface(
+                shape = CentralShapes.GroupBottom,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = {
-                    onAction(SettingsServerNetworkAction.AddExternalEndpoint(newExternal.trim()))
-                    newExternal = ""
-                },
-                enabled = newExternal.isNotBlank(),
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().height(46.dp),
             ) {
-                Text(stringResource(Res.string.server_network_add_external))
+                Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    OutlinedButton(
+                        onClick = { dialogMode = DesktopNetworkEndpointDialogMode.AddExternal },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_plus),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(Res.string.server_network_add_endpoint))
+                    }
+                }
             }
+        }
+    }
+
+    dialogMode?.let { mode ->
+        val initialValue =
+            when (mode) {
+                DesktopNetworkEndpointDialogMode.EditLocal -> state.localAddress?.address.orEmpty()
+                DesktopNetworkEndpointDialogMode.AddExternal -> ""
+                is DesktopNetworkEndpointDialogMode.EditExternal -> mode.address.address
+            }
+        val title =
+            when (mode) {
+                DesktopNetworkEndpointDialogMode.EditLocal ->
+                    stringResource(Res.string.server_network_local_endpoint_title)
+                DesktopNetworkEndpointDialogMode.AddExternal ->
+                    stringResource(Res.string.server_network_add_endpoint)
+                is DesktopNetworkEndpointDialogMode.EditExternal ->
+                    stringResource(Res.string.server_network_edit_endpoint)
+            }
+        val hint =
+            when (mode) {
+                DesktopNetworkEndpointDialogMode.EditLocal ->
+                    stringResource(Res.string.server_network_local_hint)
+                DesktopNetworkEndpointDialogMode.AddExternal,
+                is DesktopNetworkEndpointDialogMode.EditExternal ->
+                    stringResource(Res.string.server_network_external_hint)
+            }
+
+        DesktopEndpointEditDialog(
+            title = title,
+            hint = hint,
+            initialUrl = initialValue,
+            canMoveUp = mode is DesktopNetworkEndpointDialogMode.EditExternal && mode.index > 0,
+            canMoveDown =
+                mode is DesktopNetworkEndpointDialogMode.EditExternal &&
+                    mode.index < state.externalAddresses.lastIndex,
+            testBeforeSave = mode !is DesktopNetworkEndpointDialogMode.EditLocal,
+            onTestUrl = onTestUrl,
+            onMoveUp = {
+                if (mode is DesktopNetworkEndpointDialogMode.EditExternal) {
+                    onAction(
+                        SettingsServerNetworkAction.ReorderExternalEndpoints(
+                            mode.index,
+                            mode.index - 1,
+                        ),
+                    )
+                    dialogMode = null
+                }
+            },
+            onMoveDown = {
+                if (mode is DesktopNetworkEndpointDialogMode.EditExternal) {
+                    onAction(
+                        SettingsServerNetworkAction.ReorderExternalEndpoints(
+                            mode.index,
+                            mode.index + 1,
+                        ),
+                    )
+                    dialogMode = null
+                }
+            },
+            onSave = { url ->
+                when (mode) {
+                    DesktopNetworkEndpointDialogMode.EditLocal ->
+                        onAction(SettingsServerNetworkAction.SaveLocalEndpoint(url))
+                    DesktopNetworkEndpointDialogMode.AddExternal ->
+                        onAction(SettingsServerNetworkAction.AddExternalEndpoint(url))
+                    is DesktopNetworkEndpointDialogMode.EditExternal ->
+                        onAction(
+                            SettingsServerNetworkAction.EditExternalEndpoint(mode.address.id, url),
+                        )
+                }
+                dialogMode = null
+            },
+            onDismiss = { dialogMode = null },
+        )
+    }
+}
+
+@Composable
+private fun DesktopNetworkSectionLabel(
+    title: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier.padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        leadingIcon?.invoke()
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun DesktopEndpointStatusIcon(
+    status: EndpointCheckStatus,
+    modifier: Modifier = Modifier,
+) {
+    when (status) {
+        EndpointCheckStatus.CHECKING -> {
+            CircularProgressIndicator(modifier = modifier.size(18.dp), strokeWidth = 2.dp)
+        }
+        EndpointCheckStatus.REACHABLE -> {
+            Box(
+                modifier = modifier.size(20.dp).clip(CircleShape).background(EmeraldGreen),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_check),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        EndpointCheckStatus.UNREACHABLE -> {
+            Icon(
+                painter = painterResource(Res.drawable.ic_alert_circle),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = modifier.size(20.dp),
+            )
+        }
+        EndpointCheckStatus.UNKNOWN -> {
+            Icon(
+                painter = painterResource(Res.drawable.ic_globe),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier.size(18.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun EndpointStatusChip(
-    status: EndpointCheckStatus,
-    isActive: Boolean,
+private fun DesktopEndpointEditDialog(
+    title: String,
+    hint: String,
+    initialUrl: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    testBeforeSave: Boolean,
+    onTestUrl: suspend (String) -> Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isActive) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+    var urlText by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var isTesting by remember { mutableStateOf(false) }
+    var showInvalidSyntax by remember { mutableStateOf(false) }
+    var unreachableConfirmed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = {
+                        urlText = it
+                        showInvalidSyntax = false
+                        unreachableConfirmed = false
+                    },
+                    placeholder = { Text(hint) },
+                    singleLine = true,
+                    isError = showInvalidSyntax,
+                    keyboardOptions =
+                        KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Uri,
+                        ),
+                    supportingText =
+                        when {
+                            showInvalidSyntax -> {
+                                { Text(stringResource(Res.string.server_network_invalid_url)) }
+                            }
+                            unreachableConfirmed -> {
+                                {
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.server_network_unreachable_warning,
+                                            ),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            else -> null
+                        },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (canMoveUp || canMoveDown) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (canMoveUp) {
+                            TextButton(onClick = onMoveUp) {
+                                Text(stringResource(Res.string.server_network_move_up))
+                            }
+                        }
+                        if (canMoveDown) {
+                            TextButton(onClick = onMoveDown) {
+                                Text(stringResource(Res.string.server_network_move_down))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isTesting,
+                onClick = {
+                    val trimmed = urlText.trim().trimEnd('/')
+                    if (!isValidHttpEndpointUrl(trimmed)) {
+                        showInvalidSyntax = true
+                        return@Button
+                    }
+                    if (!testBeforeSave || unreachableConfirmed) {
+                        onSave(trimmed)
+                        return@Button
+                    }
+                    isTesting = true
+                    scope.launch {
+                        val reachable = onTestUrl(trimmed)
+                        isTesting = false
+                        if (reachable) {
+                            onSave(trimmed)
+                        } else {
+                            unreachableConfirmed = true
+                        }
+                    }
+                },
+            ) {
+                if (isTesting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
-                    text = stringResource(Res.string.server_network_active_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    stringResource(
+                        if (unreachableConfirmed) Res.string.server_network_save_anyway
+                        else Res.string.server_network_save,
+                    ),
                 )
             }
-        }
-        when (status) {
-            EndpointCheckStatus.REACHABLE ->
-                Text(
-                    text = stringResource(Res.string.server_network_status_reachable),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            EndpointCheckStatus.UNREACHABLE ->
-                Text(
-                    text = stringResource(Res.string.server_network_status_unreachable),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            EndpointCheckStatus.CHECKING ->
-                Text(
-                    text = stringResource(Res.string.server_network_status_checking),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            EndpointCheckStatus.UNKNOWN -> Unit
-        }
-    }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) }
+        },
+    )
 }
 
 @Composable
@@ -1496,6 +1970,7 @@ private fun DesktopServersPreview() {
 private fun DesktopServerAddressesPreview() {
     val localId = kotlin.uuid.Uuid.random()
     val extId = kotlin.uuid.Uuid.random()
+    val ext2Id = kotlin.uuid.Uuid.random()
     SharedFindroidTheme(darkTheme = true) {
         DesktopServerAddressesContent(
             state =
@@ -1503,6 +1978,10 @@ private fun DesktopServerAddressesPreview() {
                     serverId = "s1",
                     serverName = "Home Jellyfin",
                     autoSwitchEnabled = true,
+                    isActiveServer = true,
+                    isOffline = false,
+                    activeAddressUrl = "http://192.168.1.10:8096",
+                    isActiveAddressLocal = true,
                     currentAddressId = localId,
                     localAddress =
                         ServerAddress(
@@ -1518,13 +1997,57 @@ private fun DesktopServerAddressesPreview() {
                                 serverId = "s1",
                                 address = "https://jellyfin.example.com",
                                 isLocal = false,
+                                priority = 0,
+                            ),
+                            ServerAddress(
+                                id = ext2Id,
+                                serverId = "s1",
+                                address = "http://100.64.0.10:8096",
+                                isLocal = false,
+                                priority = 1,
                             ),
                         ),
                     statuses =
                         mapOf(
                             localId to EndpointCheckStatus.REACHABLE,
-                            extId to EndpointCheckStatus.UNREACHABLE,
+                            extId to EndpointCheckStatus.REACHABLE,
+                            ext2Id to EndpointCheckStatus.UNREACHABLE,
                         ),
+                    isLoading = false,
+                ),
+            onAction = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopServerAddressesOfflinePreview() {
+    val extId = kotlin.uuid.Uuid.random()
+    SharedFindroidTheme(darkTheme = true) {
+        DesktopServerAddressesContent(
+            state =
+                SettingsServerNetworkState(
+                    serverId = "s1",
+                    serverName = "Home Jellyfin",
+                    autoSwitchEnabled = false,
+                    isActiveServer = true,
+                    isOffline = true,
+                    activeAddressUrl = null,
+                    currentAddressId = extId,
+                    localAddress = null,
+                    externalAddresses =
+                        listOf(
+                            ServerAddress(
+                                id = extId,
+                                serverId = "s1",
+                                address = "https://jellyfin.example.com",
+                                isLocal = false,
+                                priority = 0,
+                            ),
+                        ),
+                    statuses = mapOf(extId to EndpointCheckStatus.UNREACHABLE),
                     isLoading = false,
                 ),
             onAction = {},

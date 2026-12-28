@@ -47,7 +47,7 @@ constructor(
 
     private var hasEvaluatedInitialPicker = false
     private var pendingPickerServerId: String? = null
-    private val _showProfilePicker = MutableStateFlow(false)
+    private val _showProfilePicker = MutableStateFlow<Boolean?>(null)
     private val _pendingSelectedUserId = MutableStateFlow<Uuid?>(null)
 
     fun setCastPlayerOpen(isOpen: Boolean) {
@@ -123,77 +123,40 @@ constructor(
             _state.emit(MainState(isLoading = true))
 
             val setupFlags =
-                appPreferences
-                    .observe(appPreferences.currentServer)
-                    .flatMapLatest { serverId ->
-                        if (serverId == null) {
-                            database.observeServersCount().map { serverCount ->
-                                SetupFlags(
-                                    serverId = null,
-                                    hasServers = serverCount > 0,
-                                    serversCount = serverCount,
-                                    hasCurrentServer = false,
-                                    hasCurrentUser = false,
-                                    currentUserId = null,
-                                    savedUsersCount = 0,
-                                )
-                            }
-                        } else {
-                            combine(
-                                database.observeServersCount(),
-                                database.observeServer(serverId),
-                                database.observeServerCurrentUserId(serverId),
-                                database.observeUsersCount(serverId),
-                            ) { serverCount, server, currentUserId, savedUsersCount ->
-                                SetupFlags(
-                                    serverId = serverId,
-                                    hasServers = serverCount > 0,
-                                    serversCount = serverCount,
-                                    hasCurrentServer = server != null,
-                                    hasCurrentUser = currentUserId != null,
-                                    currentUserId = currentUserId,
-                                    savedUsersCount = savedUsersCount,
-                                )
-                            }
+                appPreferences.observe(appPreferences.currentServer).flatMapLatest { serverId ->
+                    if (serverId == null) {
+                        database.observeServersCount().map { serverCount ->
+                            SetupFlags(
+                                serverId = null,
+                                serverName = "",
+                                hasServers = serverCount > 0,
+                                serversCount = serverCount,
+                                hasCurrentServer = false,
+                                hasCurrentUser = false,
+                                currentUserId = null,
+                                savedUsersCount = 0,
+                            )
+                        }
+                    } else {
+                        combine(
+                            database.observeServersCount(),
+                            database.observeServer(serverId),
+                            database.observeServerCurrentUserId(serverId),
+                            database.observeUsersCount(serverId),
+                        ) { serverCount, server, currentUserId, savedUsersCount ->
+                            SetupFlags(
+                                serverId = serverId,
+                                serverName = server?.name.orEmpty(),
+                                hasServers = serverCount > 0,
+                                serversCount = serverCount,
+                                hasCurrentServer = server != null,
+                                hasCurrentUser = currentUserId != null,
+                                currentUserId = currentUserId,
+                                savedUsersCount = savedUsersCount,
+                            )
                         }
                     }
-                    .onEach { flags ->
-                        val setupComplete =
-                            flags.hasServers && flags.hasCurrentServer && flags.hasCurrentUser
-                        if (!hasEvaluatedInitialPicker) {
-                            hasEvaluatedInitialPicker = true
-                            if (
-                                setupComplete &&
-                                    appPreferences.getValue(
-                                        appPreferences.showProfilePickerOnStartup,
-                                    ) &&
-                                    flags.savedUsersCount > 1
-                            ) {
-                                _showProfilePicker.value = true
-                            }
-                        } else if (_showProfilePicker.value) {
-                            val pendingServerId = pendingPickerServerId
-                            if (pendingServerId != null) {
-                                // Ignore stale emissions from the previous server while switching.
-                                if (flags.serverId == pendingServerId) {
-                                    pendingPickerServerId = null
-                                    if (
-                                        !flags.hasServers ||
-                                            !flags.hasCurrentServer ||
-                                            flags.savedUsersCount <= 1
-                                    ) {
-                                        _showProfilePicker.value = false
-                                    }
-                                }
-                            } else if (
-                                !flags.hasServers ||
-                                    !flags.hasCurrentServer ||
-                                    flags.savedUsersCount <= 1
-                            ) {
-                                _showProfilePicker.value = false
-                            }
-                        }
-                    }
+                }
 
             val activeUserFlow =
                 setupFlags
@@ -243,7 +206,48 @@ constructor(
                         _pendingSelectedUserId.value = null
                         _showProfilePicker.value = false
                     }
-                    val effectiveShowProfilePicker = showProfilePicker && !pendingSwitchDone
+                    val rawShowPicker =
+                        if (!hasEvaluatedInitialPicker) {
+                            hasEvaluatedInitialPicker = true
+                            val initialShow =
+                                setupComplete &&
+                                    appPreferences.getValue(
+                                        appPreferences.showProfilePickerOnStartup,
+                                    ) &&
+                                    flags.savedUsersCount > 1
+                            _showProfilePicker.value = initialShow
+                            initialShow
+                        } else {
+                            val current = showProfilePicker ?: false
+                            if (current) {
+                                val pendingServerId = pendingPickerServerId
+                                if (pendingServerId != null) {
+                                    // Ignore stale emissions from the previous server while
+                                    // switching.
+                                    if (flags.serverId == pendingServerId) {
+                                        pendingPickerServerId = null
+                                        val stillValid =
+                                            flags.hasServers &&
+                                                flags.hasCurrentServer &&
+                                                flags.savedUsersCount > 1
+                                        if (!stillValid) _showProfilePicker.value = false
+                                        stillValid
+                                    } else {
+                                        true
+                                    }
+                                } else {
+                                    val stillValid =
+                                        flags.hasServers &&
+                                            flags.hasCurrentServer &&
+                                            flags.savedUsersCount > 1
+                                    if (!stillValid) _showProfilePicker.value = false
+                                    stillValid
+                                }
+                            } else {
+                                false
+                            }
+                        }
+                    val effectiveShowProfilePicker = rawShowPicker && !pendingSwitchDone
                     val isUnlocked =
                         activeUser != null &&
                             (unlockedUserId == activeUser.id ||
@@ -267,6 +271,7 @@ constructor(
                         hasCurrentServer = flags.hasCurrentServer,
                         hasCurrentUser = flags.hasCurrentUser,
                         currentUserId = flags.currentUserId,
+                        currentServerName = flags.serverName,
                         isOfflineMode = offlineMode,
                         showProfilePicker = effectiveShowProfilePicker,
                         lockedActiveUser = lockedActiveUser,
@@ -280,6 +285,7 @@ constructor(
 
     private data class SetupFlags(
         val serverId: String?,
+        val serverName: String,
         val hasServers: Boolean,
         val serversCount: Int,
         val hasCurrentServer: Boolean,
@@ -296,6 +302,7 @@ data class MainState(
     val hasCurrentServer: Boolean = false,
     val hasCurrentUser: Boolean = false,
     val currentUserId: Uuid? = null,
+    val currentServerName: String = "",
     val isOfflineMode: Boolean = false,
     val showProfilePicker: Boolean = false,
     val lockedActiveUser: User? = null,

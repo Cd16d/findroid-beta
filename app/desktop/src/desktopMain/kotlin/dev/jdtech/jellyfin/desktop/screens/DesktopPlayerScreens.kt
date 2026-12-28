@@ -15,7 +15,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +54,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -95,7 +95,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -127,6 +126,11 @@ import androidx.compose.ui.window.WindowScope
 import androidx.compose.ui.window.rememberWindowState
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteBlue
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteBrown
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteGreen
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteOrange
+import dev.jdtech.jellyfin.core.presentation.theme.PalettePurple
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerOverlayBackground
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerSheetBackground
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
@@ -144,17 +148,17 @@ import dev.jdtech.jellyfin.desktop.components.computeDesktopAmbientBorderAlpha
 import dev.jdtech.jellyfin.desktop.components.formatDurationMs
 import dev.jdtech.jellyfin.desktop.components.hasDesktopAmbientBlackBars
 import dev.jdtech.jellyfin.desktop.components.posterImage
+import dev.jdtech.jellyfin.desktop.player.DesktopTrickplayCache
 import dev.jdtech.jellyfin.desktop.player.DesktopTrickplayFrame
 import dev.jdtech.jellyfin.desktop.player.DesktopVideoQualityOption
+import dev.jdtech.jellyfin.desktop.player.calculateDesktopTrickplayCardWidth
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.cancel
 import dev.jdtech.jellyfin.desktop.resources.close
 import dev.jdtech.jellyfin.desktop.resources.ic_ambient_mode
 import dev.jdtech.jellyfin.desktop.resources.ic_arrow_left
-import dev.jdtech.jellyfin.desktop.resources.ic_arrow_right
 import dev.jdtech.jellyfin.desktop.resources.ic_aspect_ratio
 import dev.jdtech.jellyfin.desktop.resources.ic_audio
-import dev.jdtech.jellyfin.desktop.resources.ic_chapters
 import dev.jdtech.jellyfin.desktop.resources.ic_chart_line
 import dev.jdtech.jellyfin.desktop.resources.ic_check
 import dev.jdtech.jellyfin.desktop.resources.ic_chevron_down
@@ -229,6 +233,11 @@ import dev.jdtech.jellyfin.desktop.resources.player_previous
 import dev.jdtech.jellyfin.desktop.resources.player_quality_auto
 import dev.jdtech.jellyfin.desktop.resources.player_quality_original
 import dev.jdtech.jellyfin.desktop.resources.player_quick_speed_badge
+import dev.jdtech.jellyfin.desktop.resources.player_segment_commercial
+import dev.jdtech.jellyfin.desktop.resources.player_segment_intro
+import dev.jdtech.jellyfin.desktop.resources.player_segment_outro
+import dev.jdtech.jellyfin.desktop.resources.player_segment_preview
+import dev.jdtech.jellyfin.desktop.resources.player_segment_recap
 import dev.jdtech.jellyfin.desktop.resources.player_settings
 import dev.jdtech.jellyfin.desktop.resources.player_skip_commercial
 import dev.jdtech.jellyfin.desktop.resources.player_skip_intro
@@ -266,6 +275,7 @@ import dev.jdtech.jellyfin.desktop.window.applyDesktopWindowIcon
 import dev.jdtech.jellyfin.desktop.window.applyWindowsWindowAttributes
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegmentType
 import dev.jdtech.jellyfin.models.FindroidShow
@@ -293,9 +303,11 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -378,15 +390,35 @@ fun DesktopMpvVideoSurface(
     manageViewportSize: Boolean = true,
     backgroundColor: Color = Color.Transparent,
 ) {
-    var renderedFrame by remember(controller) { mutableStateOf<RenderedVideoFrame?>(null) }
     var lastFrameErrorAtMs by remember { mutableLongStateOf(0L) }
     val ringLock = remember(controller) { Any() }
     val bitmapRing = remember(controller) { arrayOfNulls<SkiaBitmap>(3) }
     val composeRing = remember(controller) { arrayOfNulls<ImageBitmap>(3) }
+    val surfaceHolder =
+        remember(controller) {
+            object {
+                var disposed = false
+                var activeFrame: RenderedVideoFrame? = null
+            }
+        }
+    var frameRevision by remember(controller) { mutableLongStateOf(0L) }
+    val uploadExecutor =
+        remember(controller) {
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "FindroidVideoUpload").apply {
+                    isDaemon = true
+                    priority = Thread.MAX_PRIORITY
+                }
+            }
+        }
+    val uploadDispatcher = remember(uploadExecutor) { uploadExecutor.asCoroutineDispatcher() }
 
-    DisposableEffect(controller) {
+    DisposableEffect(controller, uploadExecutor) {
         onDispose {
+            uploadExecutor.shutdownNow()
             synchronized(ringLock) {
+                surfaceHolder.disposed = true
+                surfaceHolder.activeFrame = null
                 for (i in bitmapRing.indices) {
                     bitmapRing[i]?.close()
                     bitmapRing[i] = null
@@ -396,63 +428,64 @@ fun DesktopMpvVideoSurface(
         }
     }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, uploadDispatcher) {
         var cachedW = 0
         var cachedH = 0
         var writeIdx = 0
-        controller.videoFrame.collectLatest { f ->
-            if (f == null) {
-                renderedFrame = null
-                return@collectLatest
-            }
-            val next =
-                withContext(Dispatchers.Default) {
-                    runCatching {
-                        synchronized(ringLock) {
-                            val info =
-                                ImageInfo(
-                                    f.width,
-                                    f.height,
-                                    ColorType.BGRA_8888,
-                                    ColorAlphaType.OPAQUE,
-                                )
-                            if (
-                                cachedW != f.width || cachedH != f.height || bitmapRing[0] == null
-                            ) {
-                                for (i in bitmapRing.indices) {
-                                    bitmapRing[i]?.close()
-                                    val bmp = SkiaBitmap()
-                                    bmp.allocPixels(info)
-                                    bitmapRing[i] = bmp
-                                    composeRing[i] = bmp.asComposeImageBitmap()
-                                }
-                                cachedW = f.width
-                                cachedH = f.height
-                                writeIdx = 0
+        withContext(uploadDispatcher) {
+            controller.videoFrame.collectLatest { f ->
+                if (f == null) {
+                    synchronized(ringLock) { surfaceHolder.activeFrame = null }
+                    withContext(Dispatchers.Main.immediate) { frameRevision++ }
+                    return@collectLatest
+                }
+                val uploaded = runCatching {
+                    synchronized(ringLock) {
+                        if (surfaceHolder.disposed) return@runCatching false
+                        val info =
+                            ImageInfo(
+                                f.width,
+                                f.height,
+                                ColorType.BGRA_8888,
+                                ColorAlphaType.OPAQUE,
+                            )
+                        if (cachedW != f.width || cachedH != f.height || bitmapRing[0] == null) {
+                            for (i in bitmapRing.indices) {
+                                bitmapRing[i]?.close()
+                                val bmp = SkiaBitmap()
+                                bmp.allocPixels(info)
+                                bitmapRing[i] = bmp
+                                composeRing[i] = bmp.asComposeImageBitmap()
                             }
-                            val targetBmp = bitmapRing[writeIdx] ?: return@runCatching null
-                            val targetCompose = composeRing[writeIdx] ?: return@runCatching null
-                            targetBmp.installPixels(info, f.bgraBytes, f.width * 4)
-                            targetBmp.notifyPixelsChanged()
-                            writeIdx = (writeIdx + 1) % bitmapRing.size
+                            cachedW = f.width
+                            cachedH = f.height
+                            writeIdx = 0
+                        }
+                        val targetBmp = bitmapRing[writeIdx] ?: return@runCatching false
+                        val targetCompose = composeRing[writeIdx] ?: return@runCatching false
+                        targetBmp.installPixels(info, f.bgraBytes, f.width * 4)
+                        targetBmp.notifyPixelsChanged()
+                        writeIdx = (writeIdx + 1) % bitmapRing.size
+                        surfaceHolder.activeFrame =
                             RenderedVideoFrame(bitmap = targetCompose, frameId = f.frameId)
+                        true
+                    }
+                }
+                    .onFailure { err ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastFrameErrorAtMs >= 5_000L) {
+                            lastFrameErrorAtMs = now
+                            Logger.w(
+                                PLAYER_UI_LOG_TAG,
+                                "Failed to upload video frame ${f.frameId} (${f.width}x${f.height}) to Skia bitmap",
+                                err,
+                            )
                         }
                     }
-                        .onFailure { err ->
-                            val now = System.currentTimeMillis()
-                            if (now - lastFrameErrorAtMs >= 5_000L) {
-                                lastFrameErrorAtMs = now
-                                Logger.w(
-                                    PLAYER_UI_LOG_TAG,
-                                    "Failed to upload video frame ${f.frameId} (${f.width}x${f.height}) to Skia bitmap",
-                                    err,
-                                )
-                            }
-                        }
-                        .getOrNull()
+                    .getOrDefault(false)
+                if (uploaded) {
+                    withContext(Dispatchers.Main.immediate) { frameRevision++ }
                 }
-            if (next != null) {
-                renderedFrame = next
             }
         }
     }
@@ -473,72 +506,78 @@ fun DesktopMpvVideoSurface(
                     },
                 ),
     ) {
-        val current = renderedFrame ?: return@Canvas
-        val bmp = current.bitmap
-        val srcW = bmp.width.toFloat()
-        val srcH = bmp.height.toFloat()
-        val dstW = size.width
-        val dstH = size.height
-        if (srcW <= 0f || srcH <= 0f || dstW <= 0f || dstH <= 0f) return@Canvas
-        val filter = if (srcW == dstW && srcH == dstH) FilterQuality.None else FilterQuality.Low
+        if (frameRevision < 0L) return@Canvas
+        // Hold ringLock across Skia drawImage so upload/resize/dispose cannot free or mutate the
+        // backing native bitmap mid-draw (_nMakeFromBitmap).
+        synchronized(ringLock) {
+            if (surfaceHolder.disposed) return@synchronized
+            val current = surfaceHolder.activeFrame ?: return@synchronized
+            val bmp = current.bitmap
+            val srcW = bmp.width.toFloat()
+            val srcH = bmp.height.toFloat()
+            val dstW = size.width
+            val dstH = size.height
+            if (srcW <= 0f || srcH <= 0f || dstW <= 0f || dstH <= 0f) return@synchronized
+            val filter = if (srcW == dstW && srcH == dstH) FilterQuality.None else FilterQuality.Low
 
-        when (aspectRatioMode) {
-            AspectRatioMode.STRETCH -> {
-                drawImage(
-                    image = bmp,
-                    dstOffset = IntOffset.Zero,
-                    dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
-                    filterQuality = filter,
-                )
-            }
-            AspectRatioMode.FIT -> {
-                val srcAspect = srcW / srcH
-                val dstAspect = dstW / dstH
-                val drawW: Float
-                val drawH: Float
-                if (dstAspect > srcAspect) {
-                    drawH = dstH
-                    drawW = dstH * srcAspect
-                } else {
-                    drawW = dstW
-                    drawH = dstW / srcAspect
+            when (aspectRatioMode) {
+                AspectRatioMode.STRETCH -> {
+                    drawImage(
+                        image = bmp,
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
+                        filterQuality = filter,
+                    )
                 }
-                val left = ((dstW - drawW) / 2f).roundToInt()
-                val top = ((dstH - drawH) / 2f).roundToInt()
-                val drawWInt = drawW.roundToInt()
-                val drawHInt = drawH.roundToInt()
-                drawImage(
-                    image = bmp,
-                    dstOffset = IntOffset(left, top),
-                    dstSize = IntSize(drawWInt, drawHInt),
-                    filterQuality =
-                        if (srcW.roundToInt() == drawWInt && srcH.roundToInt() == drawHInt)
-                            FilterQuality.None
-                        else FilterQuality.Low,
-                )
-            }
-            AspectRatioMode.CROP -> {
-                val srcAspect = srcW / srcH
-                val dstAspect = dstW / dstH
-                val cropW: Float
-                val cropH: Float
-                if (dstAspect > srcAspect) {
-                    cropW = srcW
-                    cropH = srcW / dstAspect
-                } else {
-                    cropH = srcH
-                    cropW = srcH * dstAspect
+                AspectRatioMode.FIT -> {
+                    val srcAspect = srcW / srcH
+                    val dstAspect = dstW / dstH
+                    val drawW: Float
+                    val drawH: Float
+                    if (dstAspect > srcAspect) {
+                        drawH = dstH
+                        drawW = dstH * srcAspect
+                    } else {
+                        drawW = dstW
+                        drawH = dstW / srcAspect
+                    }
+                    val left = ((dstW - drawW) / 2f).roundToInt()
+                    val top = ((dstH - drawH) / 2f).roundToInt()
+                    val drawWInt = drawW.roundToInt()
+                    val drawHInt = drawH.roundToInt()
+                    drawImage(
+                        image = bmp,
+                        dstOffset = IntOffset(left, top),
+                        dstSize = IntSize(drawWInt, drawHInt),
+                        filterQuality =
+                            if (srcW.roundToInt() == drawWInt && srcH.roundToInt() == drawHInt)
+                                FilterQuality.None
+                            else FilterQuality.Low,
+                    )
                 }
-                val srcX = ((srcW - cropW) / 2f).roundToInt()
-                val srcY = ((srcH - cropH) / 2f).roundToInt()
-                drawImage(
-                    image = bmp,
-                    srcOffset = IntOffset(srcX, srcY),
-                    srcSize = IntSize(cropW.roundToInt(), cropH.roundToInt()),
-                    dstOffset = IntOffset.Zero,
-                    dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
-                    filterQuality = filter,
-                )
+                AspectRatioMode.CROP -> {
+                    val srcAspect = srcW / srcH
+                    val dstAspect = dstW / dstH
+                    val cropW: Float
+                    val cropH: Float
+                    if (dstAspect > srcAspect) {
+                        cropW = srcW
+                        cropH = srcW / dstAspect
+                    } else {
+                        cropH = srcH
+                        cropW = srcH * dstAspect
+                    }
+                    val srcX = ((srcW - cropW) / 2f).roundToInt()
+                    val srcY = ((srcH - cropH) / 2f).roundToInt()
+                    drawImage(
+                        image = bmp,
+                        srcOffset = IntOffset(srcX, srcY),
+                        srcSize = IntSize(cropW.roundToInt(), cropH.roundToInt()),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
+                        filterQuality = filter,
+                    )
+                }
             }
         }
     }
@@ -580,6 +619,7 @@ fun DesktopInWindowPlayerScreen(
     autoSkipRecap: Boolean = false,
     autoSkipPreview: Boolean = false,
     autoSkipCommercial: Boolean = false,
+    autoSkipOnlyInPip: Boolean = false,
     showSkipButtonIntro: Boolean = true,
     showSkipButtonOutro: Boolean = true,
     showSkipButtonRecap: Boolean = true,
@@ -620,6 +660,7 @@ fun DesktopInWindowPlayerScreen(
         listOf("original", "auto", "1080p", "720p", "480p", "360p"),
     onSelectQuality: (String) -> Unit = {},
     trickplayInfo: FindroidTrickplayInfo? = null,
+    trickplayCache: DesktopTrickplayCache? = null,
     onLoadTrickplayFrame: (suspend (Long) -> DesktopTrickplayFrame?)? = null,
     trickplayEnabled: Boolean = true,
     segmentColors: Map<FindroidSegmentType, Color> = emptyMap(),
@@ -660,10 +701,28 @@ fun DesktopInWindowPlayerScreen(
     var isHoveringSeekBar by remember { mutableStateOf(false) }
     var hoverPositionMs by remember { mutableLongStateOf(0L) }
     var hoverTouchX by remember { mutableFloatStateOf(0f) }
-    var trickplayFrame by remember { mutableStateOf<DesktopTrickplayFrame?>(null) }
+    var asyncTrickplayFrame by remember { mutableStateOf<DesktopTrickplayFrame?>(null) }
     val isPreviewing = isScrubbing || isHoveringSeekBar
     val previewPositionMs = if (isScrubbing) scrubPositionMs else hoverPositionMs
     val previewTouchX = if (isScrubbing) scrubTouchX else hoverTouchX
+    var lastPreviewPosMs by remember { mutableLongStateOf(0L) }
+    var lastPreviewTouchX by remember { mutableFloatStateOf(0f) }
+    var lastTrickplayFrame by remember { mutableStateOf<DesktopTrickplayFrame?>(null) }
+    val syncTrickplayFrame =
+        if (isPreviewing && trickplayEnabled && trickplayInfo != null) {
+            trickplayCache?.getCachedThumbnail(previewPositionMs)
+        } else {
+            null
+        }
+    val activeTrickplayFrame = syncTrickplayFrame ?: asyncTrickplayFrame
+    if (isPreviewing) {
+        lastPreviewPosMs = previewPositionMs
+        lastPreviewTouchX = previewTouchX
+        lastTrickplayFrame = activeTrickplayFrame
+    }
+    val displayedPreviewPosMs = if (isPreviewing) previewPositionMs else lastPreviewPosMs
+    val displayedPreviewTouchX = if (isPreviewing) previewTouchX else lastPreviewTouchX
+    val displayedTrickplayFrame = if (isPreviewing) activeTrickplayFrame else lastTrickplayFrame
     var containerWidthPx by remember { mutableIntStateOf(1) }
     var volumeDragRemainder by remember { mutableFloatStateOf(0f) }
     var isQuickSpeedActive by remember { mutableStateOf(false) }
@@ -709,8 +768,9 @@ fun DesktopInWindowPlayerScreen(
     val currentSeekForwardMs by rememberUpdatedState(seekForwardMs)
     val currentOnToggleFullscreen by rememberUpdatedState(onToggleFullscreen)
 
-    fun shouldAutoSkipSegment(type: FindroidSegmentType): Boolean =
-        when (type) {
+    fun shouldAutoSkipSegment(type: FindroidSegmentType): Boolean {
+        if (autoSkipOnlyInPip) return false
+        return when (type) {
             FindroidSegmentType.INTRO -> autoSkipIntro
             FindroidSegmentType.OUTRO -> autoSkipOutro
             FindroidSegmentType.RECAP -> autoSkipRecap
@@ -718,16 +778,29 @@ fun DesktopInWindowPlayerScreen(
             FindroidSegmentType.COMMERCIAL -> autoSkipCommercial
             FindroidSegmentType.UNKNOWN -> false
         }
+    }
 
-    fun shouldShowSkipButton(type: FindroidSegmentType): Boolean =
-        when (type) {
-            FindroidSegmentType.INTRO -> showSkipButtonIntro
-            FindroidSegmentType.OUTRO -> showSkipButtonOutro
-            FindroidSegmentType.RECAP -> showSkipButtonRecap
-            FindroidSegmentType.PREVIEW -> showSkipButtonPreview
-            FindroidSegmentType.COMMERCIAL -> showSkipButtonCommercial
-            FindroidSegmentType.UNKNOWN -> false
-        }
+    fun shouldShowSkipButton(type: FindroidSegmentType): Boolean {
+        val rawAutoSkip =
+            when (type) {
+                FindroidSegmentType.INTRO -> autoSkipIntro
+                FindroidSegmentType.OUTRO -> autoSkipOutro
+                FindroidSegmentType.RECAP -> autoSkipRecap
+                FindroidSegmentType.PREVIEW -> autoSkipPreview
+                FindroidSegmentType.COMMERCIAL -> autoSkipCommercial
+                FindroidSegmentType.UNKNOWN -> false
+            }
+        val rawShowButton =
+            when (type) {
+                FindroidSegmentType.INTRO -> showSkipButtonIntro
+                FindroidSegmentType.OUTRO -> showSkipButtonOutro
+                FindroidSegmentType.RECAP -> showSkipButtonRecap
+                FindroidSegmentType.PREVIEW -> showSkipButtonPreview
+                FindroidSegmentType.COMMERCIAL -> showSkipButtonCommercial
+                FindroidSegmentType.UNKNOWN -> false
+            }
+        return rawShowButton || (autoSkipOnlyInPip && rawAutoSkip)
+    }
 
     fun togglePopup(type: DesktopPlayerPopupType) {
         if (activePopup == type) {
@@ -888,6 +961,7 @@ fun DesktopInWindowPlayerScreen(
         autoSkipRecap,
         autoSkipPreview,
         autoSkipCommercial,
+        autoSkipOnlyInPip,
     ) {
         val seg = state.activeSegment ?: return@LaunchedEffect
         if (
@@ -901,6 +975,13 @@ fun DesktopInWindowPlayerScreen(
         }
     }
 
+    val playbackTrickplayBucket = state.positionMs / 10_000L
+    LaunchedEffect(trickplayCache, playbackTrickplayBucket, trickplayEnabled) {
+        if (trickplayEnabled) {
+            trickplayCache?.updatePosition(state.positionMs)
+        }
+    }
+
     val trickplayBucketMs = trickplayInfo?.interval?.toLong()?.coerceAtLeast(500L) ?: 1000L
     val trickplayBucket = previewPositionMs / trickplayBucketMs
     LaunchedEffect(
@@ -908,26 +989,42 @@ fun DesktopInWindowPlayerScreen(
         trickplayBucket,
         trickplayEnabled,
         trickplayInfo,
+        trickplayCache,
         onLoadTrickplayFrame,
     ) {
         if (
             !isPreviewing ||
                 !trickplayEnabled ||
                 trickplayInfo == null ||
-                onLoadTrickplayFrame == null
+                (trickplayCache == null && onLoadTrickplayFrame == null)
         ) {
-            trickplayFrame = null
+            asyncTrickplayFrame = null
             return@LaunchedEffect
         }
-        onLoadTrickplayFrame(previewPositionMs)?.let { trickplayFrame = it }
+        trickplayCache?.updatePosition(previewPositionMs)
+        val cached = trickplayCache?.getCachedThumbnail(previewPositionMs)
+        if (cached != null) {
+            asyncTrickplayFrame = cached
+        } else {
+            val loaded =
+                trickplayCache?.getThumbnail(previewPositionMs)
+                    ?: onLoadTrickplayFrame?.invoke(previewPositionMs)
+            if (loaded != null) {
+                asyncTrickplayFrame = loaded
+            }
+        }
     }
 
-    LaunchedEffect(state.activeSegment, showHud, skipButtonDurationSeconds) {
+    LaunchedEffect(state.activeSegment, showHud, skipButtonDurationSeconds, autoSkipOnlyInPip) {
         skipButtonTimedOut = false
         val seg = state.activeSegment ?: return@LaunchedEffect
-        if (!showHud && !shouldAutoSkipSegment(seg.type) && shouldShowSkipButton(seg.type)) {
-            val durMs = skipButtonDurationSeconds.coerceAtLeast(1L) * 1000L
-            delay(durMs)
+        if (
+            skipButtonDurationSeconds > 0L &&
+                !showHud &&
+                !shouldAutoSkipSegment(seg.type) &&
+                shouldShowSkipButton(seg.type)
+        ) {
+            delay(skipButtonDurationSeconds * 1000L)
             skipButtonTimedOut = true
         }
     }
@@ -1603,12 +1700,22 @@ fun DesktopInWindowPlayerScreen(
                             },
                     contentAlignment = Alignment.Center,
                 ) {
+                    val videoFrameRate =
+                        remember(state.stats.fps, activeMediaSource) {
+                            state.stats.fps?.toFloat()?.takeIf { it > 0f }
+                                ?: activeMediaSource
+                                    ?.mediaStreams
+                                    ?.firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
+                                    ?.frameRate
+                                    ?.takeIf { it > 0f }
+                        }
                     DesktopAmbientPlayerBackground(
                         controller = controller,
                         isPlaying = state.isPlaying,
                         enabled = isAmbientActive,
                         blackBorderAlpha = computeDesktopAmbientBorderAlpha(panelProgress),
                         videoMargin = ambientVideoMargin,
+                        videoFrameRate = videoFrameRate,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1836,6 +1943,41 @@ fun DesktopInWindowPlayerScreen(
                     }
                 }
 
+                AnimatedVisibility(
+                    visible = isPreviewing,
+                    enter =
+                        fadeIn(tween(180)) +
+                            scaleIn(initialScale = 0.9f, animationSpec = tween(180)),
+                    exit =
+                        fadeOut(tween(150)) +
+                            scaleOut(targetScale = 0.9f, animationSpec = tween(150)),
+                    modifier =
+                        Modifier.align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(
+                                start = 24.dp,
+                                end = 24.dp,
+                                bottom = bottomControllerPadding + 92.dp,
+                            ),
+                ) {
+                    DesktopSeekPreviewCard(
+                        positionMs = displayedPreviewPosMs,
+                        anchorX = displayedPreviewTouchX,
+                        chapters = state.chapters,
+                        segments = state.segments,
+                        segmentColors = segmentColors,
+                        trickplayInfo = if (trickplayEnabled) trickplayInfo else null,
+                        trickplayFrame = if (trickplayEnabled) displayedTrickplayFrame else null,
+                        showThumbnail =
+                            trickplayEnabled &&
+                                trickplayCache?.hasThumbnails != false &&
+                                trickplayInfo != null &&
+                                trickplayInfo.thumbnailCount > 0,
+                        videoAspectRatio = videoAspectRatio,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
                 Column(
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
@@ -1848,21 +1990,6 @@ fun DesktopInWindowPlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (isPreviewing) {
-                        val previewChapter =
-                            remember(previewPositionMs, state.chapters) {
-                                state.chapters
-                                    .lastOrNull { it.startPositionMs <= previewPositionMs }
-                                    ?.title
-                            }
-                        DesktopSeekPreviewCard(
-                            positionMs = previewPositionMs,
-                            anchorX = previewTouchX,
-                            chapterTitle = previewChapter,
-                            trickplayFrame = if (trickplayEnabled) trickplayFrame else null,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                     DesktopVideoPlayerSeeker(
                         positionMs = state.positionMs,
                         durationMs = state.durationMs,
@@ -1873,6 +2000,7 @@ fun DesktopInWindowPlayerScreen(
                         segmentColors = segmentColors,
                         isBuffering = state.isBuffering || state.status == PlaybackStatus.LOADING,
                         isScrubbing = isScrubbing,
+                        isPreviewing = isPreviewing,
                         scrubPositionMs = scrubPositionMs,
                         isSeries = isSeries,
                         onSeek = { fraction ->
@@ -1982,7 +2110,16 @@ fun DesktopInWindowPlayerScreen(
                     isHoveringSeekBar = isHoveringSeekBar,
                     hoverPositionMs = hoverPositionMs,
                     hoverTouchX = hoverTouchX,
-                    trickplayFrame = if (trickplayEnabled) trickplayFrame else null,
+                    previewPositionMs = displayedPreviewPosMs,
+                    previewTouchX = displayedPreviewTouchX,
+                    trickplayInfo = if (trickplayEnabled) trickplayInfo else null,
+                    trickplayFrame = if (trickplayEnabled) displayedTrickplayFrame else null,
+                    showTrickplayThumbnail =
+                        trickplayEnabled &&
+                            trickplayCache?.hasThumbnails != false &&
+                            trickplayInfo != null &&
+                            trickplayInfo.thumbnailCount > 0,
+                    videoAspectRatio = videoAspectRatio,
                     showChapterMarkers = showChapterMarkers,
                     segmentColors = segmentColors,
                     seekBackMs = seekBackMs,
@@ -2179,11 +2316,15 @@ fun DesktopInWindowPlayerScreen(
                             activePopup == null &&
                             !isScrubbing &&
                             upNextCountdownSeconds == null,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(180)),
+                    enter =
+                        fadeIn(tween(200)) +
+                            scaleIn(initialScale = 0.9f, animationSpec = tween(200)),
+                    exit =
+                        fadeOut(tween(200)) +
+                            scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
                     modifier =
                         Modifier.align(Alignment.BottomEnd)
-                            .padding(end = 28.dp, bottom = skipBottomPadding),
+                            .padding(end = 24.dp, bottom = skipBottomPadding),
                 ) {
                     visibleSkipSegment?.let { seg ->
                         val label =
@@ -2198,27 +2339,29 @@ fun DesktopInWindowPlayerScreen(
                                     stringResource(Res.string.player_skip_preview)
                                 else -> stringResource(Res.string.player_skip_commercial)
                             }
-                        Surface(
+                        Button(
                             onClick = { controller.skipActiveSegment() },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shadowElevation = 6.dp,
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color.Black,
+                                ),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.ic_fast_forward),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
+                                )
+                                Icon(
+                                    painter = painterResource(Res.drawable.ic_skip_forward),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -2468,7 +2611,12 @@ private fun DesktopPlayerHudContent(
     isHoveringSeekBar: Boolean = false,
     hoverPositionMs: Long = 0L,
     hoverTouchX: Float = 0f,
+    previewPositionMs: Long = if (isScrubbing) scrubPositionMs else hoverPositionMs,
+    previewTouchX: Float = if (isScrubbing) scrubTouchX else hoverTouchX,
+    trickplayInfo: FindroidTrickplayInfo? = null,
     trickplayFrame: DesktopTrickplayFrame? = null,
+    showTrickplayThumbnail: Boolean = trickplayFrame != null,
+    videoAspectRatio: Float? = null,
     showChapterMarkers: Boolean,
     segmentColors: Map<FindroidSegmentType, Color> = emptyMap(),
     seekBackMs: Long = 10_000L,
@@ -2579,6 +2727,34 @@ private fun DesktopPlayerHudContent(
                         ),
             )
 
+            val isPreviewing = isScrubbing || isHoveringSeekBar
+
+            // Floating Trickplay Preview Card directly above the seekbar (zero layout shift)
+            AnimatedVisibility(
+                visible = isPreviewing,
+                enter =
+                    fadeIn(tween(180)) + scaleIn(initialScale = 0.9f, animationSpec = tween(180)),
+                exit =
+                    fadeOut(tween(150)) + scaleOut(targetScale = 0.9f, animationSpec = tween(150)),
+                modifier =
+                    Modifier.align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 24.dp, bottom = 112.dp),
+            ) {
+                DesktopSeekPreviewCard(
+                    positionMs = previewPositionMs,
+                    anchorX = previewTouchX,
+                    chapters = state.chapters,
+                    segments = state.segments,
+                    segmentColors = segmentColors,
+                    trickplayInfo = trickplayInfo,
+                    trickplayFrame = trickplayFrame,
+                    showThumbnail = showTrickplayThumbnail,
+                    videoAspectRatio = videoAspectRatio,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             // Bottom Control Deck: Seeker + Row(LEFT: Playback, RIGHT: Volume + Options pill)
             Column(
                 modifier =
@@ -2587,25 +2763,6 @@ private fun DesktopPlayerHudContent(
                         .padding(horizontal = 24.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val isPreviewing = isScrubbing || isHoveringSeekBar
-                val previewPositionMs = if (isScrubbing) scrubPositionMs else hoverPositionMs
-                val previewTouchX = if (isScrubbing) scrubTouchX else hoverTouchX
-                if (isPreviewing) {
-                    val previewChapter =
-                        remember(previewPositionMs, state.chapters) {
-                            state.chapters
-                                .lastOrNull { it.startPositionMs <= previewPositionMs }
-                                ?.title
-                        }
-                    DesktopSeekPreviewCard(
-                        positionMs = previewPositionMs,
-                        anchorX = previewTouchX,
-                        chapterTitle = previewChapter,
-                        trickplayFrame = trickplayFrame,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    )
-                }
-
                 DesktopVideoPlayerSeeker(
                     positionMs = state.positionMs,
                     durationMs = state.durationMs,
@@ -2616,6 +2773,7 @@ private fun DesktopPlayerHudContent(
                     segmentColors = segmentColors,
                     isBuffering = isBuffering,
                     isScrubbing = isScrubbing,
+                    isPreviewing = isPreviewing,
                     scrubPositionMs = scrubPositionMs,
                     isSeries = isSeries,
                     onSeek = onSeekProgress,
@@ -3043,102 +3201,211 @@ private fun DesktopPlaybackControlsRow(
     }
 }
 
+private fun resolveDesktopSegmentColor(
+    type: FindroidSegmentType?,
+    segmentColors: Map<FindroidSegmentType, Color>,
+): Color? {
+    if (type == null) return null
+    val custom = segmentColors[type]
+    if (custom != null) return if (custom == Color.Transparent) null else custom
+    return when (type) {
+        FindroidSegmentType.INTRO -> PaletteGreen
+        FindroidSegmentType.OUTRO -> PaletteOrange
+        FindroidSegmentType.RECAP -> PaletteBlue
+        FindroidSegmentType.PREVIEW -> PalettePurple
+        FindroidSegmentType.COMMERCIAL -> PaletteBrown
+        FindroidSegmentType.UNKNOWN -> null
+    }
+}
+
+@Composable
+private fun rememberDesktopSegmentLabels(): Map<FindroidSegmentType, String> {
+    val intro = stringResource(Res.string.player_segment_intro)
+    val outro = stringResource(Res.string.player_segment_outro)
+    val recap = stringResource(Res.string.player_segment_recap)
+    val preview = stringResource(Res.string.player_segment_preview)
+    val commercial = stringResource(Res.string.player_segment_commercial)
+    return remember(intro, outro, recap, preview, commercial) {
+        mapOf(
+            FindroidSegmentType.INTRO to intro,
+            FindroidSegmentType.OUTRO to outro,
+            FindroidSegmentType.RECAP to recap,
+            FindroidSegmentType.PREVIEW to preview,
+            FindroidSegmentType.COMMERCIAL to commercial,
+        )
+    }
+}
+
+private fun formatDesktopSectionTitle(
+    posMs: Long,
+    chapters: List<PlayerChapterInfo>,
+    segments: List<PlayerSegmentInfo>,
+    segmentLabels: Map<FindroidSegmentType, String>,
+): String? {
+    val chapter = chapters.lastOrNull { posMs >= it.startPositionMs }
+    val segment = segments.firstOrNull { posMs in it.startMs..it.endMs }
+    val segmentLabel = segment?.type?.let { segmentLabels[it] }
+    val chapterLabel = chapter?.title?.takeIf { it.isNotBlank() }
+
+    return when {
+        chapterLabel != null && segmentLabel != null -> {
+            if (chapterLabel.equals(segmentLabel, ignoreCase = true)) {
+                chapterLabel
+            } else if (chapterLabel.contains(segmentLabel, ignoreCase = true)) {
+                chapterLabel
+            } else {
+                "$chapterLabel • $segmentLabel"
+            }
+        }
+        chapterLabel != null -> chapterLabel
+        segmentLabel != null -> segmentLabel
+        else -> null
+    }
+}
+
+/**
+ * Desktop trickplay scrubber overlay matching Android's `TrickplayScrubber` (tablet/phone): top
+ * chapter/segment pill, center dynamic-aspect-ratio `110.dp` thumbnail card with `3.dp`
+ * segment/primary border and GPU-clipped Canvas, and bottom timestamp pill.
+ */
 @Composable
 private fun DesktopSeekPreviewCard(
     positionMs: Long,
     anchorX: Float,
-    chapterTitle: String?,
+    chapters: List<PlayerChapterInfo>,
+    segments: List<PlayerSegmentInfo>,
+    segmentColors: Map<FindroidSegmentType, Color>,
+    trickplayInfo: FindroidTrickplayInfo?,
     trickplayFrame: DesktopTrickplayFrame?,
+    showThumbnail: Boolean,
+    videoAspectRatio: Float?,
     modifier: Modifier = Modifier,
+    seekDeltaMs: Long = 0L,
+    cardHeight: Dp = 110.dp,
 ) {
     val density = LocalDensity.current
+    val safePosMs = positionMs.coerceAtLeast(0L)
+    val segmentLabels = rememberDesktopSegmentLabels()
+    val cardWidth =
+        remember(trickplayInfo, videoAspectRatio, cardHeight) {
+            calculateDesktopTrickplayCardWidth(trickplayInfo, videoAspectRatio, cardHeight)
+        }
+
+    val matchingSegment =
+        remember(safePosMs, segments) {
+            segments.firstOrNull { seg -> safePosMs in seg.startMs..seg.endMs }
+        }
+    val sectionTitle =
+        remember(safePosMs, chapters, segments, segmentLabels) {
+            formatDesktopSectionTitle(safePosMs, chapters, segments, segmentLabels)
+        }
+    val segmentColor = resolveDesktopSegmentColor(matchingSegment?.type, segmentColors)
+    val cardBorderColor = segmentColor ?: MaterialTheme.colorScheme.primary
+
+    val deltaSeconds = (seekDeltaMs.toFloat() / 1000f).roundToInt()
+    val deltaString =
+        remember(deltaSeconds) {
+            if (deltaSeconds == 0) null
+            else if (deltaSeconds > 0) "+${deltaSeconds}s" else "${deltaSeconds}s"
+        }
+
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val maxWidthPx = with(density) { maxWidth.toPx() }
-        if (trickplayFrame != null) {
-            val cardWidthDp = 192.dp
-            val cardWidthPx = with(density) { cardWidthDp.toPx() }
-            val clampedOffsetDp =
-                with(density) {
-                    (anchorX - cardWidthPx / 2f)
-                        .coerceIn(0f, (maxWidthPx - cardWidthPx).coerceAtLeast(0f))
-                        .toDp()
-                }
-            val tilePainter =
-                remember(trickplayFrame) {
-                    BitmapPainter(
-                        image = trickplayFrame.sheet,
-                        srcOffset = trickplayFrame.srcOffset,
-                        srcSize = trickplayFrame.srcSize,
+        val cardWidthPx = with(density) { cardWidth.toPx() }
+        val clampedOffsetDp =
+            with(density) {
+                (anchorX - cardWidthPx / 2f)
+                    .coerceIn(0f, (maxWidthPx - cardWidthPx).coerceAtLeast(0f))
+                    .toDp()
+            }
+
+        Column(
+            modifier = Modifier.offset(x = clampedOffsetDp).width(cardWidth),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Top Chapter / Segment pill (if available)
+            if (!sectionTitle.isNullOrBlank()) {
+                Box(
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(PlayerOverlayBackground.copy(alpha = 0.85f))
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+                                CircleShape,
+                            )
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = segmentColor ?: Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            Surface(
-                shape = CentralShapes.MediumCard,
-                color = Color.Black,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                shadowElevation = 8.dp,
-                modifier = Modifier.offset(x = clampedOffsetDp).width(cardWidthDp),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(
-                        painter = tilePainter,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(108.dp),
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = formatDurationMs(positionMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                        )
-                        if (!chapterTitle.isNullOrBlank()) {
-                            Text(
-                                text = chapterTitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            // Center Trickplay Thumbnail Card
+            if (showThumbnail) {
+                Box(
+                    modifier =
+                        Modifier.width(cardWidth)
+                            .height(cardHeight)
+                            .clip(CentralShapes.MediumCard)
+                            .background(Color.Black)
+                            .border(
+                                width = 3.dp,
+                                color = cardBorderColor,
+                                shape = CentralShapes.MediumCard,
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (trickplayFrame != null) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawImage(
+                                image = trickplayFrame.sheet,
+                                srcOffset = trickplayFrame.srcOffset,
+                                srcSize = trickplayFrame.srcSize,
+                                dstOffset = IntOffset.Zero,
+                                dstSize =
+                                    IntSize(size.width.roundToInt(), size.height.roundToInt()),
                             )
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
-        } else {
-            val estPillWidthPx = with(density) { 116.dp.toPx() }
-            val clampedOffsetDp =
-                with(density) {
-                    (anchorX - estPillWidthPx / 2f)
-                        .coerceIn(0f, (maxWidthPx - estPillWidthPx).coerceAtLeast(0f))
-                        .toDp()
-                }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color.Black.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                shadowElevation = 6.dp,
-                modifier = Modifier.offset(x = clampedOffsetDp),
+
+            // Bottom Pill: [ 14:30  (+10s) ]
+            Box(
+                modifier =
+                    Modifier.clip(CircleShape)
+                        .background(PlayerOverlayBackground.copy(alpha = 0.85f))
+                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)), CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = formatDurationMs(positionMs),
-                        style = MaterialTheme.typography.labelMedium,
+                        text = formatDurationMs(safePosMs),
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                     )
-                    if (!chapterTitle.isNullOrBlank()) {
+                    if (deltaString != null) {
                         Text(
-                            text = chapterTitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = "($deltaString)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = segmentColor ?: MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -3155,8 +3422,13 @@ private fun DesktopSeekPreviewCardPillPreview() {
             DesktopSeekPreviewCard(
                 positionMs = 125_000L,
                 anchorX = 240f,
-                chapterTitle = "Intro",
+                chapters = listOf(PlayerChapterInfo(title = "Intro", startPositionMs = 0L)),
+                segments = emptyList(),
+                segmentColors = emptyMap(),
+                trickplayInfo = null,
                 trickplayFrame = null,
+                showThumbnail = false,
+                videoAspectRatio = 16f / 9f,
             )
         }
     }
@@ -3165,9 +3437,7 @@ private fun DesktopSeekPreviewCardPillPreview() {
 @Preview
 @Composable
 private fun DesktopSeekPreviewCardTilePreview() {
-    val sampleBitmap = remember {
-        ImageBitmap(320, 180)
-    }
+    val sampleBitmap = remember { ImageBitmap(320, 180) }
     val sampleFrame =
         remember(sampleBitmap) {
             DesktopTrickplayFrame(
@@ -3176,13 +3446,29 @@ private fun DesktopSeekPreviewCardTilePreview() {
                 srcSize = IntSize(320, 180),
             )
         }
+    val sampleInfo = remember {
+        FindroidTrickplayInfo(
+            width = 320,
+            height = 180,
+            tileWidth = 10,
+            tileHeight = 10,
+            thumbnailCount = 100,
+            interval = 10_000,
+            bandwidth = 0,
+        )
+    }
     SharedFindroidTheme(darkTheme = true) {
         Box(modifier = Modifier.width(480.dp).background(Color(0xFF14161A)).padding(16.dp)) {
             DesktopSeekPreviewCard(
                 positionMs = 342_000L,
                 anchorX = 300f,
-                chapterTitle = "Act II",
+                chapters = listOf(PlayerChapterInfo(title = "Act II", startPositionMs = 0L)),
+                segments = listOf(PlayerSegmentInfo(FindroidSegmentType.INTRO, 300_000L, 380_000L)),
+                segmentColors = emptyMap(),
+                trickplayInfo = sampleInfo,
                 trickplayFrame = sampleFrame,
+                showThumbnail = true,
+                videoAspectRatio = 16f / 9f,
             )
         }
     }
@@ -3199,6 +3485,7 @@ private fun DesktopVideoPlayerSeeker(
     segmentColors: Map<FindroidSegmentType, Color> = emptyMap(),
     isBuffering: Boolean,
     isScrubbing: Boolean,
+    isPreviewing: Boolean = isScrubbing,
     scrubPositionMs: Long,
     isSeries: Boolean,
     onSeek: (Float) -> Unit,
@@ -3209,10 +3496,19 @@ private fun DesktopVideoPlayerSeeker(
     val safeDuration = durationMs.coerceAtLeast(0L)
     val displayedMs =
         if (isScrubbing) scrubPositionMs.coerceAtLeast(0L) else positionMs.coerceAtLeast(0L)
-    val activeChapterTitle =
-        remember(displayedMs, chapters) {
-            chapters.lastOrNull { it.startPositionMs <= displayedMs }?.title
+    val segmentLabels = rememberDesktopSegmentLabels()
+    val sectionTitle =
+        remember(displayedMs, chapters, segments, segmentLabels) {
+            formatDesktopSectionTitle(displayedMs, chapters, segments, segmentLabels)
         }
+    val infoLabel = stringResource(Res.string.player_tab_info)
+    val displayedSectionTitle = if (!sectionTitle.isNullOrBlank()) sectionTitle else infoLabel
+    val pillsAlpha by
+        animateFloatAsState(
+            targetValue = if (isPreviewing) 0f else 1f,
+            animationSpec = tween(durationMillis = 180),
+            label = "desktopSeekerPillsAlpha",
+        )
     val remainingMs = if (safeDuration > 0L) (safeDuration - displayedMs).coerceAtLeast(0L) else 0L
     val endsAtText =
         remember(remainingMs, safeDuration > 0L) {
@@ -3235,7 +3531,9 @@ private fun DesktopVideoPlayerSeeker(
         }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = pillsAlpha },
+        ) {
             val showEndsAtPill = endsAtText != null && maxWidth >= 380.dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3290,38 +3588,15 @@ private fun DesktopVideoPlayerSeeker(
                                 .clickable(onClick = onOpenChapters)
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_chapters),
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.size(14.dp),
-                            )
-                            SeekerDotSeparator()
-                            Text(
-                                text =
-                                    when {
-                                        !activeChapterTitle.isNullOrBlank() -> activeChapterTitle
-                                        isSeries -> stringResource(Res.string.player_episodes)
-                                        else -> stringResource(Res.string.player_chapters)
-                                    },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(
-                                painter = painterResource(Res.drawable.ic_arrow_right),
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
+                        Text(
+                            text = displayedSectionTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 

@@ -58,6 +58,7 @@ import kotlin.math.exp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -69,7 +70,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 private const val FRAME_TIMEOUT_MS = 1000L
-private const val MIN_FRAME_INTERVAL_NANOS = 16_000_000L
 private const val HDR_MORPH_EPSILON = 0.0005f
 private const val HDR_PIXEL_COPY_MAX_FAILURES = 5
 private const val PIXEL_COPY_SKIPPED = -1
@@ -120,6 +120,7 @@ fun AmbientPlayerBackground(
     isHdrPq: Boolean = false,
     isExternalCodecSurface: Boolean = false,
     blackBorderAlpha: Float? = null,
+    videoFrameRate: Float? = null,
 ) {
     val enabledAlpha by
         animateFloatAsState(
@@ -174,6 +175,7 @@ fun AmbientPlayerBackground(
             videoMargin = videoMargin,
             isHdrPq = isHdrPq,
             isExternalCodecSurface = isExternalCodecSurface,
+            videoFrameRate = videoFrameRate,
             onFallbackToSdr = { hdrFallbackTriggered = true },
         )
     } else {
@@ -187,6 +189,7 @@ fun AmbientPlayerBackground(
             currentPositionMs = currentPositionMs,
             blackBorderAlpha = resolvedBlackBorderAlpha,
             videoMargin = videoMargin,
+            videoFrameRate = videoFrameRate,
         )
     }
 }
@@ -242,11 +245,14 @@ private fun SdrAmbientPlayerBackground(
     currentPositionMs: Long,
     blackBorderAlpha: Float,
     videoMargin: Dp,
+    videoFrameRate: Float? = null,
 ) {
     val currentIsPlaying by rememberUpdatedState(isPlaying)
     val currentIsBuffering by rememberUpdatedState(isBuffering)
     val currentPositionState by rememberUpdatedState(currentPositionMs)
+    val currentVideoFrameRate by rememberUpdatedState(videoFrameRate)
     val captureMutex = remember { Mutex() }
+    val morphWake = remember { Channel<Unit>(Channel.CONFLATED) }
 
     val copySlot = remember { PixelCopySlot { createBitmap(AMBIENT_GRID_WIDTH, AMBIENT_GRID_HEIGHT) } }
     val displayBitmap = remember { createBitmap(AMBIENT_GRID_WIDTH, AMBIENT_GRID_HEIGHT) }
@@ -359,6 +365,8 @@ private fun SdrAmbientPlayerBackground(
                             )
                             hasDrawnFirstFrame = true
                             frameRevision++
+                        } else if (!snap) {
+                            morphWake.trySend(Unit)
                         }
                     }
                 }
@@ -368,26 +376,31 @@ private fun SdrAmbientPlayerBackground(
         }
     }
 
-    // Continuous pixel interpolation loop running on display VSync (capped at 60 FPS)
-    LaunchedEffect(enabled) {
-        if (!enabled) return@LaunchedEffect
+    // Video-framerate-matched morph loop that parks when converged so LTPO panels drop refresh
+    LaunchedEffect(enabled, hasDrawnFirstFrame) {
+        if (!enabled || !hasDrawnFirstFrame) return@LaunchedEffect
         var lastDrawnNanos = 0L
         while (isActive) {
+            val frameIntervalNanos = computeAmbientFrameIntervalNanos(currentVideoFrameRate)
+            val minIntervalNanos = computeAmbientMinIntervalWithToleranceNanos(frameIntervalNanos)
+            val interFrameDelayMs = computeAmbientInterFrameDelayMs(frameIntervalNanos)
+            var stillMorphing = false
+            var drewFrame = false
             withFrameNanos { now ->
                 if (lastDrawnNanos == 0L) {
                     lastDrawnNanos = now
+                    stillMorphing = true
                     return@withFrameNanos
                 }
 
                 val dtNanos = now - lastDrawnNanos
-                if (dtNanos < MIN_FRAME_INTERVAL_NANOS) {
+                if (dtNanos < minIntervalNanos) {
+                    stillMorphing = true
                     return@withFrameNanos
                 }
 
                 val dt = (dtNanos / 1_000_000_000f).coerceIn(0.001f, 0.1f)
                 lastDrawnNanos = now
-
-                if (!hasDrawnFirstFrame) return@withFrameNanos
 
                 val factor = 1f - exp(-dt / AMBIENT_MORPH_TIME_CONSTANT_SECONDS)
                 var hasChanges = false
@@ -405,7 +418,11 @@ private fun SdrAmbientPlayerBackground(
                     val diffG = tG - cG
                     val diffB = tB - cB
 
-                    if (abs(diffR) > 0.25f || abs(diffG) > 0.25f || abs(diffB) > 0.25f) {
+                    if (
+                        abs(diffR) > AMBIENT_MORPH_EPSILON ||
+                            abs(diffG) > AMBIENT_MORPH_EPSILON ||
+                            abs(diffB) > AMBIENT_MORPH_EPSILON
+                    ) {
                         hasChanges = true
                         val nR = cR + diffR * factor
                         val nG = cG + diffG * factor
@@ -424,6 +441,8 @@ private fun SdrAmbientPlayerBackground(
                 }
 
                 if (hasChanges && !displayBitmap.isRecycled) {
+                    stillMorphing = true
+                    drewFrame = true
                     displayBitmap.setPixels(
                         displayPixels,
                         0,
@@ -435,6 +454,12 @@ private fun SdrAmbientPlayerBackground(
                     )
                     frameRevision++
                 }
+            }
+            if (!stillMorphing) {
+                morphWake.receive()
+                lastDrawnNanos = 0L
+            } else if (drewFrame && interFrameDelayMs > 0L) {
+                delay(interFrameDelayMs.milliseconds)
             }
         }
     }
@@ -476,6 +501,7 @@ private fun HdrAmbientPlayerBackground(
     videoMargin: Dp,
     isHdrPq: Boolean,
     isExternalCodecSurface: Boolean,
+    videoFrameRate: Float? = null,
     onFallbackToSdr: () -> Unit,
 ) {
     val captureMode =
@@ -541,8 +567,10 @@ private fun HdrAmbientPlayerBackground(
     val currentIsBuffering by rememberUpdatedState(isBuffering)
     val currentPositionState by rememberUpdatedState(currentPositionMs)
     val currentIsHdrPq by rememberUpdatedState(isHdrPq)
+    val currentVideoFrameRate by rememberUpdatedState(videoFrameRate)
     val currentOnFallback by rememberUpdatedState(onFallbackToSdr)
     val captureMutex = remember { Mutex() }
+    val morphWake = remember { Channel<Unit>(Channel.CONFLATED) }
 
     val copySlot =
         remember(initialCaptureBitmap, captureColorSpace) {
@@ -863,6 +891,8 @@ private fun HdrAmbientPlayerBackground(
                         if (snap) {
                             hasDrawnFirstFrame = true
                             publishDisplayPixels()
+                        } else {
+                            morphWake.trySend(Unit)
                         }
                     }
                 }
@@ -872,25 +902,30 @@ private fun HdrAmbientPlayerBackground(
         }
     }
 
-    LaunchedEffect(enabled) {
-        if (!enabled) return@LaunchedEffect
+    LaunchedEffect(enabled, hasDrawnFirstFrame) {
+        if (!enabled || !hasDrawnFirstFrame) return@LaunchedEffect
         var lastDrawnNanos = 0L
         while (isActive) {
+            val frameIntervalNanos = computeAmbientFrameIntervalNanos(currentVideoFrameRate)
+            val minIntervalNanos = computeAmbientMinIntervalWithToleranceNanos(frameIntervalNanos)
+            val interFrameDelayMs = computeAmbientInterFrameDelayMs(frameIntervalNanos)
+            var stillMorphing = false
+            var drewFrame = false
             withFrameNanos { now ->
                 if (lastDrawnNanos == 0L) {
                     lastDrawnNanos = now
+                    stillMorphing = true
                     return@withFrameNanos
                 }
 
                 val dtNanos = now - lastDrawnNanos
-                if (dtNanos < MIN_FRAME_INTERVAL_NANOS) {
+                if (dtNanos < minIntervalNanos) {
+                    stillMorphing = true
                     return@withFrameNanos
                 }
 
                 val dt = (dtNanos / 1_000_000_000f).coerceIn(0.001f, 0.1f)
                 lastDrawnNanos = now
-
-                if (!hasDrawnFirstFrame) return@withFrameNanos
 
                 val factor = 1f - exp(-dt / AMBIENT_MORPH_TIME_CONSTANT_SECONDS)
                 var hasChanges = false
@@ -913,8 +948,16 @@ private fun HdrAmbientPlayerBackground(
                 }
 
                 if (hasChanges) {
+                    stillMorphing = true
+                    drewFrame = true
                     publishDisplayPixels()
                 }
+            }
+            if (!stillMorphing) {
+                morphWake.receive()
+                lastDrawnNanos = 0L
+            } else if (drewFrame && interFrameDelayMs > 0L) {
+                delay(interFrameDelayMs.milliseconds)
             }
         }
     }

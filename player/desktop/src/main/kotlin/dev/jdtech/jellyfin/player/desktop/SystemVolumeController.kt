@@ -81,9 +81,13 @@ internal class WindowsCoreAudioVolumeController : SystemVolumeController {
     private val closed = AtomicBoolean(false)
     private val probeFailed = AtomicBoolean(false)
     private val probeLogged = AtomicBoolean(false)
-    private val executor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "findroid-sysvol").apply { isDaemon = true }
+    private val executorLazy = lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "findroid-sysvol").apply { isDaemon = true }
+        }
     }
+    private val executor
+        get() = executorLazy.value
 
     // All COM state is confined strictly to the executor thread.
     private var comInitialized = false
@@ -189,6 +193,7 @@ internal class WindowsCoreAudioVolumeController : SystemVolumeController {
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        if (!executorLazy.isInitialized()) return
         try {
             executor.submit { releaseComOnThread() }.get(CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) {

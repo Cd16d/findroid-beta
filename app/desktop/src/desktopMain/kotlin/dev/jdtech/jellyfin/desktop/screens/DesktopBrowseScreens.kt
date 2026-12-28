@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -160,14 +161,17 @@ fun DesktopHomeScreen(
     onOpenLibrary: (Uuid, String, CollectionType) -> Unit,
     @Suppress("UNUSED_PARAMETER") onOpenServers: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
+    onLoadingChanged: (Boolean) -> Unit = {},
     viewModel: HomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     val lazyListState = rememberLazyListState()
 
     LaunchedEffect(refreshTrigger) {
-        viewModel.loadData()
+        viewModel.loadData(forceLoadingIndicator = refreshTrigger > 0)
     }
+    LaunchedEffect(state.isLoading) { onLoadingChanged(state.isLoading) }
+    DisposableEffect(Unit) { onDispose { onLoadingChanged(false) } }
 
     if (state.isLoading && state.views.isEmpty() && state.resumeSection == null) {
         DesktopLoadingState()
@@ -388,6 +392,7 @@ private fun DesktopOfflineBanner(
 fun DesktopLibrariesScreen(
     refreshTrigger: Int,
     onOpenLibrary: (Uuid, String, CollectionType) -> Unit,
+    onLoadingChanged: (Boolean) -> Unit = {},
     viewModel: MediaViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -395,6 +400,8 @@ fun DesktopLibrariesScreen(
     LaunchedEffect(refreshTrigger) {
         viewModel.loadData()
     }
+    LaunchedEffect(state.isLoading) { onLoadingChanged(state.isLoading) }
+    DisposableEffect(Unit) { onDispose { onLoadingChanged(false) } }
 
     if (state.isLoading && state.libraries.isEmpty()) {
         DesktopLoadingState()
@@ -457,15 +464,19 @@ fun DesktopLibraryScreen(
     collectionType: CollectionType,
     refreshTrigger: Int,
     onItemClick: (FindroidItem) -> Unit,
+    onLoadingChanged: (Boolean) -> Unit = {},
     viewModel: LibraryViewModel = koinViewModel(key = "library-$parentId"),
 ) {
     val state by viewModel.state.collectAsState()
     val pagingItems = state.items.collectAsLazyPagingItems()
+    val isLibraryLoading = pagingItems.loadState.refresh is LoadState.Loading
 
     LaunchedEffect(parentId, collectionType, refreshTrigger) {
         viewModel.setup(parentId, collectionType)
         viewModel.loadItems()
     }
+    LaunchedEffect(isLibraryLoading) { onLoadingChanged(isLibraryLoading) }
+    DisposableEffect(Unit) { onDispose { onLoadingChanged(false) } }
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 20.dp)) {
         Row(
@@ -679,6 +690,7 @@ fun DesktopCollectionScreen(
     name: String,
     refreshTrigger: Int,
     onItemClick: (FindroidItem) -> Unit,
+    onLoadingChanged: (Boolean) -> Unit = {},
     viewModel: CollectionViewModel = koinViewModel(key = "collection-$parentId"),
 ) {
     val state by viewModel.state.collectAsState()
@@ -686,6 +698,8 @@ fun DesktopCollectionScreen(
     LaunchedEffect(parentId, refreshTrigger) {
         viewModel.loadItems(parentId)
     }
+    LaunchedEffect(state.isLoading) { onLoadingChanged(state.isLoading) }
+    DisposableEffect(Unit) { onDispose { onLoadingChanged(false) } }
 
     if (state.isLoading && state.sections.isEmpty()) {
         DesktopLoadingState()
@@ -723,6 +737,7 @@ fun DesktopCollectionScreen(
 fun DesktopFavoritesScreen(
     refreshTrigger: Int,
     onItemClick: (FindroidItem) -> Unit,
+    onLoadingChanged: (Boolean) -> Unit = {},
     viewModel: FavoritesViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -730,6 +745,8 @@ fun DesktopFavoritesScreen(
     LaunchedEffect(refreshTrigger) {
         viewModel.loadItems()
     }
+    LaunchedEffect(state.isLoading) { onLoadingChanged(state.isLoading) }
+    DisposableEffect(Unit) { onDispose { onLoadingChanged(false) } }
 
     if (state.isLoading && state.sections.isEmpty()) {
         DesktopLoadingState()
@@ -782,17 +799,24 @@ fun DesktopSearchScreen(
     refreshTrigger: Int,
     onItemClick: (FindroidItem) -> Unit,
     onSubmitQuery: (String) -> Unit = {},
+    onLoadingChanged: (Boolean) -> Unit = {},
     viewModel: SearchViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     val moviesPaging = viewModel.moviesPagingFlow.collectAsLazyPagingItems()
     val showsPaging = viewModel.showsPagingFlow.collectAsLazyPagingItems()
     val episodesPaging = viewModel.episodesPagingFlow.collectAsLazyPagingItems()
+    val isSearchLoading =
+        moviesPaging.loadState.refresh is LoadState.Loading ||
+            showsPaging.loadState.refresh is LoadState.Loading ||
+            episodesPaging.loadState.refresh is LoadState.Loading
     var expandedCategory by remember { mutableStateOf<FilterCategory?>(null) }
 
     LaunchedEffect(query, refreshTrigger) {
         viewModel.onAction(SearchAction.Search(query))
     }
+    LaunchedEffect(isSearchLoading) { onLoadingChanged(isSearchLoading) }
+    DisposableEffect(Unit) { onDispose { onLoadingChanged(false) } }
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 16.dp)) {
         // Filter bar + Surprise Me + Clear all

@@ -4,10 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -26,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -33,10 +38,11 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowDecoration
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowScope
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.lifecycle.ViewModelStore
@@ -48,12 +54,16 @@ import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.svg.SvgDecoder
+import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.cache.HomeCacheStore
+import dev.jdtech.jellyfin.cache.UserAvatarStore
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
+import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.desktop.components.DesktopAccountMenuOverlay
 import dev.jdtech.jellyfin.desktop.components.DesktopAccountUnlockOverlay
 import dev.jdtech.jellyfin.desktop.components.DesktopCastExpandedSidePanel
 import dev.jdtech.jellyfin.desktop.components.DesktopCastMiniPlayer
-import dev.jdtech.jellyfin.desktop.components.DesktopRemoteDeviceDialog
+import dev.jdtech.jellyfin.desktop.components.DesktopRemoteDeviceSidePanel
 import dev.jdtech.jellyfin.desktop.components.DesktopRemoteMessageBanner
 import dev.jdtech.jellyfin.desktop.components.DesktopSettingsCategory
 import dev.jdtech.jellyfin.desktop.components.DesktopSettingsModal
@@ -61,6 +71,7 @@ import dev.jdtech.jellyfin.desktop.components.DesktopShell
 import dev.jdtech.jellyfin.desktop.components.DesktopSidebarCollapsedWidth
 import dev.jdtech.jellyfin.desktop.components.DesktopSidebarExpandedWidth
 import dev.jdtech.jellyfin.desktop.components.DesktopSyncPlayDialog
+import dev.jdtech.jellyfin.desktop.components.DesktopSyncPlaySidePanel
 import dev.jdtech.jellyfin.desktop.components.DesktopWindowTitleBar
 import dev.jdtech.jellyfin.desktop.components.backdropUrl
 import dev.jdtech.jellyfin.desktop.di.desktopAppModule
@@ -74,6 +85,7 @@ import dev.jdtech.jellyfin.desktop.remote.DesktopRemotePlaybackTarget
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.chapter_fallback
+import dev.jdtech.jellyfin.desktop.resources.ic_logo
 import dev.jdtech.jellyfin.desktop.resources.syncplay_active_summary
 import dev.jdtech.jellyfin.desktop.resources.syncplay_group_left
 import dev.jdtech.jellyfin.desktop.resources.syncplay_group_not_found
@@ -120,6 +132,7 @@ import dev.jdtech.jellyfin.desktop.window.WindowsNativeWindowChrome
 import dev.jdtech.jellyfin.desktop.window.applyDesktopWindowIcon
 import dev.jdtech.jellyfin.desktop.window.applyWindowsWindowAttributes
 import dev.jdtech.jellyfin.desktop.window.computeDefaultInitialWindowGeometry
+import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
 import dev.jdtech.jellyfin.di.desktopCoreModule
 import dev.jdtech.jellyfin.film.di.commonFilmModule
 import dev.jdtech.jellyfin.film.presentation.account.AccountAction
@@ -157,6 +170,7 @@ import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppBuildInfo
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants.MediaSegmentType
+import dev.jdtech.jellyfin.settings.domain.Constants.PlayerMediaSegmentsAutoSkip
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.settings.domain.Constants.Theme
 import dev.jdtech.jellyfin.setup.di.jvmSetupModule
@@ -175,9 +189,11 @@ import java.net.URI
 import java.util.Locale
 import kotlin.math.roundToLong
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -185,10 +201,13 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.SendCommandType
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
 
 private const val MAIN_LOG_TAG = "DesktopMain"
 
@@ -204,7 +223,9 @@ private fun openExternalUrl(url: String) {
         .onFailure { Logger.w(MAIN_LOG_TAG, "Failed to open external URL: $url", it) }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    val bootStartNanos = System.nanoTime()
     val startupPaths = DesktopPlatformPaths()
     val logFile = DesktopLogging.initialize(startupPaths)
     DesktopLogging.installUncaughtExceptionHandler()
@@ -220,7 +241,96 @@ fun main() {
             "downloadsDir=${startupPaths.downloadsDir}, logFile=${logFile.absolutePath})",
     )
 
+    // Overlap Koin/DataStore startup with AWT/Swing/Skiko initialization so the first frame is
+    // ready sooner and non-critical DB/cache warmups never stall the EDT.
+    val bootReady = MutableStateFlow(false)
+    Thread(
+            {
+                runCatching {
+                    if (GlobalContext.getOrNull() != null) {
+                        stopKoin()
+                    }
+                    val koin = startKoin {
+                        modules(
+                            desktopAppModule,
+                            desktopCoreModule,
+                            jvmSetupModule,
+                            commonFilmModule,
+                            desktopPlayerCoreModule,
+                            desktopPlayerModule,
+                        )
+                    }
+                        .koin
+                    val appPreferences = koin.get<AppPreferences>()
+                    val savedLang = appPreferences.getValue(appPreferences.appLanguage)
+                    if (!savedLang.isNullOrBlank()) {
+                        Locale.setDefault(Locale.forLanguageTag(savedLang))
+                        Logger.d(MAIN_LOG_TAG, "Applied saved app language: $savedLang")
+                    }
+                    // Warm DB and JellyfinApi off the EDT before releasing the main shell.
+                    koin.get<ServerDatabaseDao>()
+                    koin.get<JellyfinApi>()
+                    bootReady.value = true
+                    val elapsedMs = (System.nanoTime() - bootStartNanos) / 1_000_000L
+                    Logger.i(MAIN_LOG_TAG, "DesktopBoot core ready in ${elapsedMs}ms")
+
+                    val appScope = koin.get<CoroutineScope>(ApplicationScopeQualifier)
+                    appScope.launch {
+                        launch { koin.get<HomeCacheStore>().preloadActiveUserCache() }
+                        launch { koin.get<UserAvatarStore>().preloadActiveServerAvatars() }
+                    }
+                }
+                    .onFailure { t ->
+                        Logger.e(MAIN_LOG_TAG, "DesktopBoot failed during initialization", t)
+                        throw t
+                    }
+            },
+            "FindroidBoot",
+        )
+        .apply {
+            isDaemon = true
+            start()
+        }
+
+    // Ensure OS-level JVM termination also silences native libmpv audio immediately.
+    Runtime.getRuntime()
+        .addShutdownHook(
+            Thread(
+                {
+                    runCatching {
+                        GlobalContext.getOrNull()
+                            ?.getOrNull<DesktopMpvPlayerController>()
+                            ?.release()
+                    }
+                },
+                "FindroidShutdown",
+            ),
+        )
+
     application {
+        val isBootReady by bootReady.collectAsState()
+        val initialWindowGeometry = remember { computeDefaultInitialWindowGeometry() }
+        val windowState =
+            rememberWindowState(
+                size = initialWindowGeometry.first,
+                position = initialWindowGeometry.second,
+            )
+        var windowMode by remember { mutableStateOf(DesktopWindowMode.FLOATING) }
+        var isNativeWinChromeInstalled by remember { mutableStateOf(false) }
+        var windowControllerRef by remember { mutableStateOf<DesktopWindowController?>(null) }
+        var isDarkThemeOverride by remember { mutableStateOf<Boolean?>(null) }
+        var previewKeyEventHandler by remember { mutableStateOf<((KeyEvent) -> Boolean)?>(null) }
+        var pipState by remember { mutableStateOf<DesktopPipWindowHostState?>(null) }
+
+        val requestAppExit: () -> Unit = {
+            runCatching {
+                val koin = GlobalContext.getOrNull()
+                koin?.getOrNull<DesktopMpvPlayerController>()?.release()
+                koin?.getOrNull<RemoteSessionController>()?.stopDiscovery()
+            }
+            exitApplication()
+        }
+
         val appViewModelStoreOwner = remember {
             object : ViewModelStoreOwner {
                 override val viewModelStore: ViewModelStore = ViewModelStore()
@@ -230,70 +340,225 @@ fun main() {
             onDispose {
                 Logger.i(MAIN_LOG_TAG, "Disposing application ViewModelStore")
                 appViewModelStoreOwner.viewModelStore.clear()
+                if (GlobalContext.getOrNull() != null) {
+                    stopKoin()
+                }
             }
         }
 
-        KoinApplication(
-            application = {
-                modules(
-                    desktopAppModule,
-                    desktopCoreModule,
-                    jvmSetupModule,
-                    commonFilmModule,
-                    desktopPlayerCoreModule,
-                    desktopPlayerModule,
-                )
-            },
+        val effectiveDarkTheme = isDarkThemeOverride ?: isSystemInDarkTheme()
+
+        // Open the native window immediately so Skiko/Direct3D initialization overlaps with
+        // FindroidBoot (Koin, DataStore, SQLite, JellyfinApi) instead of waiting serially.
+        Window(
+            onCloseRequest = requestAppExit,
+            state = windowState,
+            decoration =
+                WindowDecoration.Undecorated(
+                    resizerThickness =
+                        if (windowMode == DesktopWindowMode.FLOATING && !isNativeWinChromeInstalled)
+                            5.dp
+                        else 0.dp,
+                ),
+            resizable = true,
+            title = stringResource(Res.string.app_name),
+            onPreviewKeyEvent = { event -> previewKeyEventHandler?.invoke(event) ?: false },
         ) {
-            val appPreferences: AppPreferences = koinInject()
-            val platformPaths: PlatformPaths = koinInject()
-
-            remember(appPreferences) {
-                val savedLang = appPreferences.getValue(appPreferences.appLanguage)
-                if (!savedLang.isNullOrBlank()) {
-                    Locale.setDefault(Locale.forLanguageTag(savedLang))
-                    Logger.d(MAIN_LOG_TAG, "Applied saved app language: $savedLang")
-                }
-                true
-            }
-
-            setSingletonImageLoaderFactory { context ->
-                val cacheEnabled = appPreferences.getValue(appPreferences.imageCache)
-                val cacheSizeBytes =
-                    appPreferences.getValue(appPreferences.imageCacheSize).coerceAtLeast(1) *
-                        1024L *
-                        1024L
-                Logger.d(
-                    MAIN_LOG_TAG,
-                    "Configuring Coil ImageLoader (diskCacheEnabled=$cacheEnabled, maxBytes=$cacheSizeBytes)",
-                )
-                ImageLoader.Builder(context)
-                    .components {
-                        add(OkHttpNetworkFetcherFactory())
-                        add(SvgDecoder.Factory())
-                    }
-                    .diskCachePolicy(
-                        if (cacheEnabled) CachePolicy.ENABLED else CachePolicy.DISABLED,
+            val windowController =
+                remember(window, windowState) {
+                    DesktopWindowController(
+                        window = window,
+                        windowState = windowState,
+                        onModeChanged = { windowMode = it },
                     )
-                    .diskCache {
-                        DiskCache.Builder()
-                            .directory(platformPaths.cacheDir.resolve("image_cache"))
-                            .maxSizeBytes(cacheSizeBytes)
-                            .build()
-                    }
-                    .build()
+                }
+            SideEffect { windowControllerRef = windowController }
+
+            val currentIsDarkTheme by rememberUpdatedState(effectiveDarkTheme)
+
+            LaunchedEffect(window, windowMode, effectiveDarkTheme) {
+                val useNativeCorners = WindowsNativeWindowChrome.isInstalled(window)
+                applyWindowsWindowAttributes(
+                    window = window,
+                    rounded =
+                        if (useNativeCorners) windowMode != DesktopWindowMode.FULLSCREEN
+                        else windowMode == DesktopWindowMode.FLOATING,
+                    isDarkTheme = effectiveDarkTheme,
+                )
             }
 
-            CompositionLocalProvider(LocalViewModelStoreOwner provides appViewModelStoreOwner) {
-                DesktopRoot()
+            LaunchedEffect(window) {
+                runCatching {
+                    val bytes =
+                        withContext(Dispatchers.IO) {
+                            Res.readBytes("drawable/ic_launcher.png")
+                        }
+                    withContext(Dispatchers.IO) { applyDesktopWindowIcon(window, bytes) }
+                }
+                    .onFailure { Logger.w(MAIN_LOG_TAG, "Failed to load launcher icon bytes", it) }
             }
+
+            LaunchedEffect(windowState.placement) {
+                when (windowState.placement) {
+                    WindowPlacement.Maximized -> windowController.onExternalMaximized()
+                    WindowPlacement.Floating -> windowController.onExternalRestored()
+                    else -> Unit
+                }
+            }
+
+            DisposableEffect(window, windowController) {
+                window.minimumSize = Dimension(640, 480)
+                if (
+                    window.isDisplayable &&
+                        WindowsNativeWindowChrome.install(window) { windowController.isFullscreen }
+                ) {
+                    isNativeWinChromeInstalled = true
+                    windowController.syncResizerForCurrentMode()
+                }
+                windowController.syncMaximizedBounds()
+                val componentListener =
+                    object : ComponentAdapter() {
+                        override fun componentMoved(e: ComponentEvent?) {
+                            windowController.syncMaximizedBounds()
+                            windowController.onUserBoundsChanged(window.bounds)
+                        }
+
+                        override fun componentResized(e: ComponentEvent?) {
+                            windowController.onUserBoundsChanged(window.bounds)
+                        }
+                    }
+                val windowOpenedListener =
+                    object : WindowAdapter() {
+                        override fun windowOpened(e: WindowEvent?) {
+                            if (
+                                WindowsNativeWindowChrome.install(window) {
+                                    windowController.isFullscreen
+                                }
+                            ) {
+                                isNativeWinChromeInstalled = true
+                                windowController.syncResizerForCurrentMode()
+                            }
+                            windowController.syncMaximizedBounds()
+                            applyWindowsWindowAttributes(
+                                window = window,
+                                rounded = windowController.mode == DesktopWindowMode.FLOATING,
+                                isDarkTheme = currentIsDarkTheme,
+                            )
+                        }
+                    }
+                window.addComponentListener(componentListener)
+                window.addWindowListener(windowOpenedListener)
+                onDispose {
+                    window.removeComponentListener(componentListener)
+                    window.removeWindowListener(windowOpenedListener)
+                    WindowsNativeWindowChrome.uninstall(window)
+                }
+            }
+
+            if (!isBootReady) {
+                SharedFindroidTheme(darkTheme = effectiveDarkTheme) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Image(
+                                painter = painterResource(Res.drawable.ic_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp).align(Alignment.Center),
+                            )
+                            DesktopWindowTitleBar(
+                                windowScope = this@Window,
+                                isMaximized = windowController.isMaximizedOrFullscreen,
+                                onMinimize = windowController::minimize,
+                                onToggleMaximize = windowController::toggleMaximize,
+                                onCloseWindow = requestAppExit,
+                                isDraggable = !windowController.isFullscreen,
+                                onBeginDragFromMaximized =
+                                    windowController::restoreForDragFromMaximized,
+                                onSnapMaximize = windowController::maximize,
+                                showBack = false,
+                                onBack = {},
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
+                    }
+                }
+            } else {
+                val appPreferences: AppPreferences = koinInject()
+                val platformPaths: PlatformPaths = koinInject()
+
+                setSingletonImageLoaderFactory { context ->
+                    val cacheEnabled = appPreferences.getValue(appPreferences.imageCache)
+                    val cacheSizeBytes =
+                        appPreferences.getValue(appPreferences.imageCacheSize).coerceAtLeast(1) *
+                            1024L *
+                            1024L
+                    Logger.d(
+                        MAIN_LOG_TAG,
+                        "Configuring Coil ImageLoader (diskCacheEnabled=$cacheEnabled, maxBytes=$cacheSizeBytes)",
+                    )
+                    ImageLoader.Builder(context)
+                        .components {
+                            add(OkHttpNetworkFetcherFactory())
+                            add(SvgDecoder.Factory())
+                        }
+                        .diskCachePolicy(
+                            if (cacheEnabled) CachePolicy.ENABLED else CachePolicy.DISABLED,
+                        )
+                        .diskCache {
+                            DiskCache.Builder()
+                                .directory(platformPaths.cacheDir.resolve("image_cache"))
+                                .maxSizeBytes(cacheSizeBytes)
+                                .build()
+                        }
+                        .build()
+                }
+
+                CompositionLocalProvider(LocalViewModelStoreOwner provides appViewModelStoreOwner) {
+                    DesktopRoot(
+                        windowScope = this@Window,
+                        windowState = windowState,
+                        windowMode = windowMode,
+                        windowController = windowController,
+                        onDarkThemeResolved = { isDarkThemeOverride = it },
+                        onRegisterKeyEventHandler = { previewKeyEventHandler = it },
+                        onPipStateChanged = { pipState = it },
+                        onExitApplication = requestAppExit,
+                    )
+                }
+            }
+        }
+
+        // Pure Compose floating Picture-in-Picture window
+        pipState?.let { activePip ->
+            DesktopPictureInPictureWindow(
+                controller = activePip.controller,
+                onRestore = activePip.onRestore,
+                onClose = activePip.onClose,
+            )
         }
     }
 }
 
+private data class DesktopPipWindowHostState(
+    val controller: DesktopMpvPlayerController,
+    val onRestore: () -> Unit,
+    val onClose: () -> Unit,
+)
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ApplicationScope.DesktopRoot() {
+private fun DesktopRoot(
+    windowScope: WindowScope,
+    @Suppress("UNUSED_PARAMETER") windowState: WindowState,
+    windowMode: DesktopWindowMode,
+    windowController: DesktopWindowController,
+    onDarkThemeResolved: (Boolean) -> Unit,
+    onRegisterKeyEventHandler: (((KeyEvent) -> Boolean)?) -> Unit,
+    onPipStateChanged: (DesktopPipWindowHostState?) -> Unit,
+    onExitApplication: () -> Unit,
+) {
     val appPreferences: AppPreferences = koinInject()
     val appBuildInfo: AppBuildInfo = koinInject()
     val platformPaths: PlatformPaths = koinInject()
@@ -430,6 +695,12 @@ private fun ApplicationScope.DesktopRoot() {
             .collectAsState(
                 appPreferences.getValue(appPreferences.playerMediaSegmentsSkipButtonDuration),
             )
+    val mediaSegmentsAutoSkipMode by
+        appPreferences
+            .observe(appPreferences.playerMediaSegmentsAutoSkipMode)
+            .collectAsState(
+                appPreferences.getValue(appPreferences.playerMediaSegmentsAutoSkipMode),
+            )
     val playerDefaultQualityPref by
         appPreferences
             .observe(appPreferences.playerDefaultQuality)
@@ -511,17 +782,48 @@ private fun ApplicationScope.DesktopRoot() {
 
     val appState = rememberDesktopAppState(DesktopRoute.Home)
     val searchFocusRequester = remember { FocusRequester() }
-    val initialWindowGeometry = remember { computeDefaultInitialWindowGeometry() }
-    val windowState =
-        rememberWindowState(
-            size = initialWindowGeometry.first,
-            position = initialWindowGeometry.second,
-        )
     val scope = rememberCoroutineScope()
+    val window = windowScope.window
+    val windowControllerRef = windowController
+    val exitApplication = onExitApplication
 
-    // Hoisted window mode controls resizable flag and native Windows DWM corner rounding
-    var windowMode by remember { mutableStateOf(DesktopWindowMode.FLOATING) }
-    var windowControllerRef by remember { mutableStateOf<DesktopWindowController?>(null) }
+    LaunchedEffect(isDarkTheme) { onDarkThemeResolved(isDarkTheme) }
+
+    LaunchedEffect(appState.refreshTrigger, appState.isScreenLoading) {
+        if (appState.refreshTrigger > 0 && appState.isRefreshing) {
+            delay(350L)
+            var waitedMs = 350L
+            while (appState.isScreenLoading && waitedMs < 15_000L) {
+                delay(100L)
+                waitedMs += 100L
+            }
+            appState.isRefreshing = false
+        }
+    }
+
+    LaunchedEffect(isPlayerPipActive, playerCurrentRequest) {
+        val req = playerCurrentRequest
+        if (isPlayerPipActive && req != null) {
+            onPipStateChanged(
+                DesktopPipWindowHostState(
+                    controller = playerController,
+                    onRestore = {
+                        Logger.d(MAIN_LOG_TAG, "Restoring player from PiP for item=${req.itemId}")
+                        playerController.setPipActive(false)
+                        appState.navigate(DesktopRoute.Player(req))
+                    },
+                    onClose = {
+                        Logger.d(MAIN_LOG_TAG, "Closing PiP window and stopping playback")
+                        playerController.setPipActive(false)
+                        playerController.stop()
+                    },
+                ),
+            )
+        } else {
+            onPipStateChanged(null)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { onPipStateChanged(null) } }
 
     val syncPlaySummary =
         syncPlayState.activeGroup?.let { group ->
@@ -585,24 +887,60 @@ private fun ApplicationScope.DesktopRoot() {
         }
     }
 
-    LaunchedEffect(castEnabled) {
-        if (castEnabled) {
-            remoteController.startDiscovery()
-        } else {
+    LaunchedEffect(
+        castEnabled,
+        mainState.isLoading,
+        mainState.showProfilePicker,
+        mainState.lockedActiveUser,
+    ) {
+        if (!castEnabled) {
             remoteController.stopDiscovery()
+        } else if (
+            !mainState.isLoading &&
+                !mainState.showProfilePicker &&
+                mainState.lockedActiveUser == null
+        ) {
+            delay(400L)
+            remoteController.startDiscovery()
         }
     }
 
-    LaunchedEffect(mainState.currentUserId) {
-        if (mainState.currentUserId != null) {
+    LaunchedEffect(
+        mainState.currentUserId,
+        mainState.isLoading,
+        mainState.showProfilePicker,
+        mainState.lockedActiveUser,
+    ) {
+        if (
+            !mainState.isLoading &&
+                !mainState.showProfilePicker &&
+                mainState.lockedActiveUser == null &&
+                mainState.currentUserId != null
+        ) {
             accountViewModel.loadData()
             syncPlayViewModel.refreshGroups()
         }
     }
 
+    LaunchedEffect(
+        mainState.isLoading,
+        mainState.showProfilePicker,
+        mainState.lockedActiveUser,
+    ) {
+        if (
+            !mainState.isLoading &&
+                !mainState.showProfilePicker &&
+                mainState.lockedActiveUser == null
+        ) {
+            delay(400L)
+            remoteControlViewModel.receiver.configureDeviceCapabilities(
+                supportsTvNavigation = false,
+            )
+            remoteControlViewModel.receiver.onAppForegrounded()
+        }
+    }
+
     LaunchedEffect(Unit) {
-        remoteControlViewModel.receiver.configureDeviceCapabilities(supportsTvNavigation = false)
-        remoteControlViewModel.receiver.onAppForegrounded()
         accountViewModel.events.collect { event ->
             if (event is AccountEvent.UserSwitched) {
                 appState.isAccountMenuOpen = false
@@ -852,210 +1190,120 @@ private fun ApplicationScope.DesktopRoot() {
             )
         }
 
+    DisposableEffect(windowController, isPlayerPipActive, remoteState, appState.currentRoute) {
+        onRegisterKeyEventHandler { event ->
+            if (event.type != KeyEventType.KeyDown) return@onRegisterKeyEventHandler false
+
+            val isSetup = appState.currentRoute.isSetupRoute()
+            val isPlayer = appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
+
+            // F11 toggles fullscreen cleanly across the main app (player handles its own F11)
+            if (!isPlayer && event.key == Key.F11) {
+                windowControllerRef.toggleFullscreen()
+                return@onRegisterKeyEventHandler true
+            }
+
+            // Global Ctrl+K / Cmd+K focuses search pill (only inside main app shell)
+            if (
+                !isSetup &&
+                    !isPlayer &&
+                    (event.isCtrlPressed || event.isMetaPressed) &&
+                    event.key == Key.K
+            ) {
+                appState.isSearchPopoverOpen = true
+                searchFocusRequester.requestFocus()
+                return@onRegisterKeyEventHandler true
+            }
+
+            // Keyboard navigation & refresh shortcuts (replacing removed title-bar buttons)
+            if (!isSetup && !isPlayer) {
+                when {
+                    event.isAltPressed && event.key == Key.DirectionLeft -> {
+                        appState.goBack()
+                        return@onRegisterKeyEventHandler true
+                    }
+                    event.isAltPressed && event.key == Key.DirectionRight -> {
+                        appState.goForward()
+                        return@onRegisterKeyEventHandler true
+                    }
+                    event.key == Key.F5 ||
+                        ((event.isCtrlPressed || event.isMetaPressed) && event.key == Key.R) -> {
+                        appState.refresh()
+                        return@onRegisterKeyEventHandler true
+                    }
+                }
+            }
+
+            // Esc closes modal overlays / side panels cleanly, or exits main-app fullscreen
+            if (event.key == Key.Escape) {
+                when {
+                    appState.isSettingsOpen -> {
+                        appState.isSettingsOpen = false
+                        return@onRegisterKeyEventHandler true
+                    }
+                    appState.isSyncPlayOpen -> {
+                        appState.isSyncPlayOpen = false
+                        return@onRegisterKeyEventHandler true
+                    }
+                    appState.isAccountMenuOpen -> {
+                        appState.isAccountMenuOpen = false
+                        return@onRegisterKeyEventHandler true
+                    }
+                    appState.isRemotePickerOpen -> {
+                        appState.isRemotePickerOpen = false
+                        return@onRegisterKeyEventHandler true
+                    }
+                    appState.isSearchPopoverOpen -> {
+                        appState.isSearchPopoverOpen = false
+                        return@onRegisterKeyEventHandler true
+                    }
+                    !isPlayer && windowMode == DesktopWindowMode.FULLSCREEN -> {
+                        windowControllerRef.exitFullscreen()
+                        return@onRegisterKeyEventHandler true
+                    }
+                }
+            }
+
+            // Arrow keys OR WASD drive the Remote Control D-pad when expanded in Remote Mode
+            if (
+                !isSetup &&
+                    !isPlayer &&
+                    remoteState.isConnected &&
+                    remoteState.isExpandedPanelOpen &&
+                    remoteState.isRemoteControlMode &&
+                    !appState.isSearchPopoverOpen &&
+                    !appState.isSettingsOpen &&
+                    !appState.isSyncPlayOpen &&
+                    !appState.isRemotePickerOpen
+            ) {
+                val cmd =
+                    when (event.key) {
+                        Key.DirectionUp,
+                        Key.W -> FindroidRemoteCommand.MOVE_UP
+                        Key.DirectionDown,
+                        Key.S -> FindroidRemoteCommand.MOVE_DOWN
+                        Key.DirectionLeft,
+                        Key.A -> FindroidRemoteCommand.MOVE_LEFT
+                        Key.DirectionRight,
+                        Key.D -> FindroidRemoteCommand.MOVE_RIGHT
+                        Key.Enter,
+                        Key.Spacebar -> FindroidRemoteCommand.SELECT
+                        Key.Backspace -> FindroidRemoteCommand.BACK
+                        Key.H -> FindroidRemoteCommand.GO_HOME
+                        else -> null
+                    }
+                if (cmd != null) {
+                    remoteController.sendRemoteCommand(cmd)
+                    return@onRegisterKeyEventHandler true
+                }
+            }
+            false
+        }
+        onDispose { onRegisterKeyEventHandler(null) }
+    }
+
     SharedFindroidTheme(darkTheme = isDarkTheme) {
-        // Main borderless desktop window with native DWM rounded corners and integrated header
-        Window(
-            onCloseRequest = ::exitApplication,
-            state = windowState,
-            decoration =
-                WindowDecoration.Undecorated(
-                    resizerThickness = if (windowMode == DesktopWindowMode.FLOATING) 5.dp else 0.dp,
-                ),
-            // Keep native resizable=true always to avoid SetWindowLong frame jumps on Windows;
-            // edge resize cursors are disabled via undecoratedResizerThickness = 0.dp.
-            resizable = true,
-            title = stringResource(Res.string.app_name),
-            onPreviewKeyEvent = { event ->
-                if (event.type != KeyEventType.KeyDown) return@Window false
-
-                val isSetup = appState.currentRoute.isSetupRoute()
-                val isPlayer = appState.currentRoute is DesktopRoute.Player && !isPlayerPipActive
-
-                // F11 toggles fullscreen cleanly across the main app (player handles its own F11)
-                if (!isPlayer && event.key == Key.F11) {
-                    windowControllerRef?.toggleFullscreen()
-                    return@Window true
-                }
-
-                // Global Ctrl+K / Cmd+K focuses search pill (only inside main app shell)
-                if (
-                    !isSetup &&
-                        !isPlayer &&
-                        (event.isCtrlPressed || event.isMetaPressed) &&
-                        event.key == Key.K
-                ) {
-                    appState.isSearchPopoverOpen = true
-                    searchFocusRequester.requestFocus()
-                    return@Window true
-                }
-
-                // Keyboard navigation & refresh shortcuts (replacing removed title-bar buttons)
-                if (!isSetup && !isPlayer) {
-                    when {
-                        event.isAltPressed && event.key == Key.DirectionLeft -> {
-                            appState.goBack()
-                            return@Window true
-                        }
-                        event.isAltPressed && event.key == Key.DirectionRight -> {
-                            appState.goForward()
-                            return@Window true
-                        }
-                        event.key == Key.F5 ||
-                            ((event.isCtrlPressed || event.isMetaPressed) &&
-                                event.key == Key.R) -> {
-                            appState.refresh()
-                            return@Window true
-                        }
-                    }
-                }
-
-                // Esc closes modal overlays cleanly, or exits main-app fullscreen if none open
-                if (event.key == Key.Escape) {
-                    when {
-                        appState.isSettingsOpen -> {
-                            appState.isSettingsOpen = false
-                            return@Window true
-                        }
-                        appState.isSyncPlayOpen -> {
-                            appState.isSyncPlayOpen = false
-                            return@Window true
-                        }
-                        appState.isAccountMenuOpen -> {
-                            appState.isAccountMenuOpen = false
-                            return@Window true
-                        }
-                        appState.isRemotePickerOpen -> {
-                            appState.isRemotePickerOpen = false
-                            return@Window true
-                        }
-                        appState.isSearchPopoverOpen -> {
-                            appState.isSearchPopoverOpen = false
-                            return@Window true
-                        }
-                        !isPlayer && windowMode == DesktopWindowMode.FULLSCREEN -> {
-                            windowControllerRef?.exitFullscreen()
-                            return@Window true
-                        }
-                    }
-                }
-
-                // Arrow keys OR WASD drive the Remote Control D-pad when expanded in Remote Mode
-                if (
-                    !isSetup &&
-                        !isPlayer &&
-                        remoteState.isConnected &&
-                        remoteState.isExpandedPanelOpen &&
-                        remoteState.isRemoteControlMode &&
-                        !appState.isSearchPopoverOpen &&
-                        !appState.isSettingsOpen &&
-                        !appState.isSyncPlayOpen
-                ) {
-                    val cmd =
-                        when (event.key) {
-                            Key.DirectionUp,
-                            Key.W -> FindroidRemoteCommand.MOVE_UP
-                            Key.DirectionDown,
-                            Key.S -> FindroidRemoteCommand.MOVE_DOWN
-                            Key.DirectionLeft,
-                            Key.A -> FindroidRemoteCommand.MOVE_LEFT
-                            Key.DirectionRight,
-                            Key.D -> FindroidRemoteCommand.MOVE_RIGHT
-                            Key.Enter,
-                            Key.Spacebar -> FindroidRemoteCommand.SELECT
-                            Key.Backspace -> FindroidRemoteCommand.BACK
-                            Key.H -> FindroidRemoteCommand.GO_HOME
-                            else -> null
-                        }
-                    if (cmd != null) {
-                        remoteController.sendRemoteCommand(cmd)
-                        return@Window true
-                    }
-                }
-                false
-            },
-        ) {
-            val windowController =
-                remember(window, windowState) {
-                    DesktopWindowController(
-                        window = window,
-                        windowState = windowState,
-                        onModeChanged = { windowMode = it },
-                    )
-                }
-            SideEffect { windowControllerRef = windowController }
-
-            val currentIsDarkTheme by rememberUpdatedState(isDarkTheme)
-
-            LaunchedEffect(window, windowMode, isDarkTheme) {
-                val useNativeCorners = WindowsNativeWindowChrome.isInstalled(window)
-                applyWindowsWindowAttributes(
-                    window = window,
-                    rounded =
-                        if (useNativeCorners) windowMode != DesktopWindowMode.FULLSCREEN
-                        else windowMode == DesktopWindowMode.FLOATING,
-                    isDarkTheme = isDarkTheme,
-                )
-            }
-
-            LaunchedEffect(window) {
-                runCatching {
-                    val bytes =
-                        withContext(Dispatchers.IO) {
-                            Res.readBytes("drawable/ic_launcher.png")
-                        }
-                    withContext(Dispatchers.IO) { applyDesktopWindowIcon(window, bytes) }
-                }
-                    .onFailure { Logger.w(MAIN_LOG_TAG, "Failed to load launcher icon bytes", it) }
-            }
-
-            LaunchedEffect(windowState.placement) {
-                when (windowState.placement) {
-                    WindowPlacement.Maximized -> windowController.onExternalMaximized()
-                    WindowPlacement.Floating -> windowController.onExternalRestored()
-                    else -> Unit
-                }
-            }
-
-            DisposableEffect(window, windowController) {
-                window.minimumSize = Dimension(640, 480)
-                if (window.isDisplayable) {
-                    WindowsNativeWindowChrome.install(window) { windowController.isFullscreen }
-                }
-                windowController.syncMaximizedBounds()
-                val componentListener =
-                    object : ComponentAdapter() {
-                        override fun componentMoved(e: ComponentEvent?) {
-                            windowController.syncMaximizedBounds()
-                            windowController.onUserBoundsChanged(window.bounds)
-                        }
-
-                        override fun componentResized(e: ComponentEvent?) {
-                            windowController.onUserBoundsChanged(window.bounds)
-                        }
-                    }
-                val windowOpenedListener =
-                    object : WindowAdapter() {
-                        override fun windowOpened(e: WindowEvent?) {
-                            WindowsNativeWindowChrome.install(window) {
-                                windowController.isFullscreen
-                            }
-                            windowController.syncMaximizedBounds()
-                            applyWindowsWindowAttributes(
-                                window = window,
-                                rounded = windowController.mode == DesktopWindowMode.FLOATING,
-                                isDarkTheme = currentIsDarkTheme,
-                            )
-                        }
-                    }
-                window.addComponentListener(componentListener)
-                window.addWindowListener(windowOpenedListener)
-                onDispose {
-                    window.removeComponentListener(componentListener)
-                    window.removeWindowListener(windowOpenedListener)
-                    WindowsNativeWindowChrome.uninstall(window)
-                }
-            }
-
+        Box(modifier = Modifier.fillMaxSize()) {
             val isProfilePickerMode =
                 mainState.hasServers && mainState.hasCurrentServer && mainState.showProfilePicker
             val lockedActiveUser = mainState.lockedActiveUser
@@ -1164,6 +1412,36 @@ private fun ApplicationScope.DesktopRoot() {
             }
 
             when {
+                // 0. Wait for initial DB/prefs state before composing Home or Profile Picker
+                mainState.isLoading -> {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Image(
+                                painter = painterResource(Res.drawable.ic_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp).align(Alignment.Center),
+                            )
+                            DesktopWindowTitleBar(
+                                windowScope = windowScope,
+                                isMaximized = windowController.isMaximizedOrFullscreen,
+                                onMinimize = windowController::minimize,
+                                onToggleMaximize = windowController::toggleMaximize,
+                                onCloseWindow = exitApplication,
+                                isDraggable = !windowController.isFullscreen,
+                                onBeginDragFromMaximized =
+                                    windowController::restoreForDragFromMaximized,
+                                onSnapMaximize = windowController::maximize,
+                                showBack = false,
+                                onBack = {},
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
+                    }
+                }
+
                 // 0a. Who's Watching? Profile Picker (with nested Manage / Account / Login)
                 isProfilePickerMode -> {
                     val subRoute = profilePickerBackStack.lastOrNull()
@@ -1279,11 +1557,11 @@ private fun ApplicationScope.DesktopRoot() {
                         }
 
                         DesktopWindowTitleBar(
-                            windowScope = this@Window,
+                            windowScope = windowScope,
                             isMaximized = windowController.isMaximizedOrFullscreen,
                             onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
-                            onCloseWindow = ::exitApplication,
+                            onCloseWindow = exitApplication,
                             isDraggable = !windowController.isFullscreen,
                             onBeginDragFromMaximized =
                                 windowController::restoreForDragFromMaximized,
@@ -1312,11 +1590,11 @@ private fun ApplicationScope.DesktopRoot() {
                         )
 
                         DesktopWindowTitleBar(
-                            windowScope = this@Window,
+                            windowScope = windowScope,
                             isMaximized = windowController.isMaximizedOrFullscreen,
                             onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
-                            onCloseWindow = ::exitApplication,
+                            onCloseWindow = exitApplication,
                             isDraggable = !windowController.isFullscreen,
                             onBeginDragFromMaximized =
                                 windowController::restoreForDragFromMaximized,
@@ -1488,14 +1766,30 @@ private fun ApplicationScope.DesktopRoot() {
                             else null) ?: map?.values?.firstOrNull()
                         }
                     val trickplayCache =
-                        remember(resolvedItem?.id, trickplayInfo) {
+                        remember(
+                            resolvedItem?.id,
+                            trickplayInfo,
+                            playerRoute.request.mediaSourceId,
+                            playerTrickplayEnabled,
+                        ) {
                             val itemId = resolvedItem?.id
-                            if (itemId != null && trickplayInfo != null) {
-                                DesktopTrickplayCache(repository, itemId, trickplayInfo)
+                            if (playerTrickplayEnabled && itemId != null && trickplayInfo != null) {
+                                DesktopTrickplayCache(
+                                    repository = repository,
+                                    itemId = itemId,
+                                    info = trickplayInfo,
+                                    mediaSourceId = playerRoute.request.mediaSourceId,
+                                    cacheDir = platformPaths.cacheDir.toFile(),
+                                    coroutineScope = scope,
+                                )
                             } else {
                                 null
                             }
                         }
+                    DisposableEffect(trickplayCache) { onDispose { trickplayCache?.release() } }
+                    LaunchedEffect(trickplayCache, playerRoute.request.startPositionMs) {
+                        trickplayCache?.updatePosition(playerRoute.request.startPositionMs)
+                    }
                     val availableQualityKeys =
                         remember(playerResolution.second, castMaxBitrateKbps) {
                             DesktopVideoQualityOption.availableOptions(
@@ -1524,11 +1818,11 @@ private fun ApplicationScope.DesktopRoot() {
                         },
                         gesturesEnabled = playerGesturesEnabled,
                         isFullscreen = windowController.isFullscreen,
-                        windowScope = this@Window,
+                        windowScope = windowScope,
                         isWindowMaximized = windowController.isMaximized,
                         onMinimizeWindow = windowController::minimize,
                         onToggleMaximizeWindow = windowController::toggleMaximize,
-                        onCloseWindow = ::exitApplication,
+                        onCloseWindow = exitApplication,
                         onBeginDragFromMaximized = windowController::restoreForDragFromMaximized,
                         onSnapMaximize = windowController::maximize,
                         controlsTimeoutMs = playerControlsTimeoutSec.coerceAtLeast(0L) * 1000L,
@@ -1559,6 +1853,9 @@ private fun ApplicationScope.DesktopRoot() {
                         autoSkipCommercial =
                             mediaSegmentsAutoSkip &&
                                 MediaSegmentType.COMMERCIAL.name in mediaSegmentsAutoSkipTypes,
+                        autoSkipOnlyInPip =
+                            mediaSegmentsAutoSkipMode ==
+                                PlayerMediaSegmentsAutoSkip.PIP.name.lowercase(),
                         showSkipButtonIntro =
                             mediaSegmentsSkipButton &&
                                 MediaSegmentType.INTRO.name in mediaSegmentsSkipButtonTypes,
@@ -1703,6 +2000,7 @@ private fun ApplicationScope.DesktopRoot() {
                             }
                         },
                         trickplayInfo = trickplayInfo,
+                        trickplayCache = trickplayCache,
                         onLoadTrickplayFrame =
                             trickplayCache?.let { cache ->
                                 { posMs -> cache.getThumbnail(posMs) }
@@ -1810,11 +2108,11 @@ private fun ApplicationScope.DesktopRoot() {
                         // Minimal overlaid window title bar with [Back] + [Minimize, Maximize,
                         // Close]
                         DesktopWindowTitleBar(
-                            windowScope = this@Window,
+                            windowScope = windowScope,
                             isMaximized = windowController.isMaximizedOrFullscreen,
                             onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
-                            onCloseWindow = ::exitApplication,
+                            onCloseWindow = exitApplication,
                             isDraggable = !windowController.isFullscreen,
                             onBeginDragFromMaximized =
                                 windowController::restoreForDragFromMaximized,
@@ -1830,7 +2128,7 @@ private fun ApplicationScope.DesktopRoot() {
                 else -> {
                     Box(modifier = Modifier.fillMaxSize()) {
                         DesktopShell(
-                            windowScope = this@Window,
+                            windowScope = windowScope,
                             currentRoute = appState.currentRoute,
                             canGoBack = appState.canGoBack,
                             canGoForward = appState.canGoForward,
@@ -1839,6 +2137,8 @@ private fun ApplicationScope.DesktopRoot() {
                             isRemoteConnected = remoteState.isConnected,
                             userName = accountState.user?.name.orEmpty(),
                             userImageUrl = accountState.userImageUrl,
+                            serverName = mainState.currentServerName,
+                            onServerClick = { appState.navigate(DesktopRoute.SetupServers) },
                             searchQuery = appState.searchQuery,
                             searchHistory = appState.searchHistory,
                             isSearchPopoverOpen = appState.isSearchPopoverOpen,
@@ -1850,10 +2150,18 @@ private fun ApplicationScope.DesktopRoot() {
                             onSearchPopoverOpenChange = { appState.isSearchPopoverOpen = it },
                             onSubmitSearch = { appState.submitSearch(it) },
                             onRemoveSearchHistory = { appState.removeHistoryEntry(it) },
-                            onOpenRemoteDevices = { appState.isRemotePickerOpen = true },
+                            onOpenRemoteDevices = {
+                                if (appState.isRemotePickerOpen) {
+                                    appState.isRemotePickerOpen = false
+                                } else {
+                                    appState.isSyncPlayOpen = false
+                                    remoteController.setExpandedPanelOpen(false)
+                                    appState.isRemotePickerOpen = true
+                                }
+                            },
                             onMinimize = windowController::minimize,
                             onToggleMaximize = windowController::toggleMaximize,
-                            onCloseWindow = ::exitApplication,
+                            onCloseWindow = exitApplication,
                             isDraggable = !windowController.isFullscreen,
                             onBeginDragFromMaximized =
                                 windowController::restoreForDragFromMaximized,
@@ -1867,52 +2175,104 @@ private fun ApplicationScope.DesktopRoot() {
                                 syncPlayViewModel.refreshGroups()
                                 appState.isAccountMenuOpen = !appState.isAccountMenuOpen
                             },
-                            isSyncPlayActive = syncPlayState.isActive,
+                            isSyncPlayActive = syncPlayState.isActive || appState.isSyncPlayOpen,
                             syncPlayLabel = syncPlaySummary,
                             showRemoteButton = castEnabled,
+                            isRefreshing = appState.isRefreshing,
                             onOpenSyncPlay = {
-                                syncPlayViewModel.refreshGroups()
-                                appState.isSyncPlayOpen = true
+                                if (appState.isSyncPlayOpen) {
+                                    appState.isSyncPlayOpen = false
+                                } else {
+                                    appState.isRemotePickerOpen = false
+                                    remoteController.setExpandedPanelOpen(false)
+                                    syncPlayViewModel.refreshGroups()
+                                    appState.isSyncPlayOpen = true
+                                }
                             },
                             onOpenSettings = {
                                 appState.settingsCategory = DesktopSettingsCategory.APPEARANCE
                                 appState.isSettingsOpen = true
                             },
                             sidePanel =
-                                if (remoteState.isConnected && remoteState.isExpandedPanelOpen) {
-                                    {
-                                        DesktopCastExpandedSidePanel(
-                                            state = remoteState,
-                                            onClose = {
-                                                remoteController.setExpandedPanelOpen(false)
-                                            },
-                                            onDisconnect = { remoteController.disconnect() },
-                                            onPlayPause = { remoteController.playPause() },
-                                            onStop = { remoteController.stop() },
-                                            onPrevious = { remoteController.previous() },
-                                            onNext = { remoteController.next() },
-                                            onSeekTo = { remoteController.seekTo(it) },
-                                            onVolumeChange = { remoteController.setVolume(it) },
-                                            onToggleMute = { remoteController.toggleMute() },
-                                            onSelectAudio = {
-                                                remoteController.selectAudioTrack(it)
-                                            },
-                                            onSelectSubtitle = {
-                                                remoteController.selectSubtitleTrack(it)
-                                            },
-                                            onSetRemoteMode = {
-                                                remoteController.setRemoteControlMode(it)
-                                            },
-                                            onSendCommand = {
-                                                remoteController.sendRemoteCommand(it)
-                                            },
-                                            onSelectDevice = {
-                                                appState.isRemotePickerOpen = true
-                                            },
-                                        )
+                                when {
+                                    appState.isSyncPlayOpen -> {
+                                        {
+                                            DesktopSyncPlaySidePanel(
+                                                state = syncPlayState,
+                                                telemetry = syncPlayTelemetry,
+                                                defaultGroupName =
+                                                    accountState.user?.name.orEmpty(),
+                                                isOffline = mainState.isOfflineMode,
+                                                isCastConnected = remoteState.isConnected,
+                                                isInPlayer = isPlayerRoute,
+                                                onRefresh = { syncPlayViewModel.refreshGroups() },
+                                                onReconnect = { syncPlayViewModel.reconnectNow() },
+                                                onRejoinStream = {
+                                                    syncPlayViewModel.rejoinActiveStream()
+                                                    appState.isSyncPlayOpen = false
+                                                },
+                                                onCreateGroup = {
+                                                    syncPlayViewModel.createGroup(it)
+                                                },
+                                                onJoinGroup = { syncPlayViewModel.joinGroup(it) },
+                                                onLeaveGroup = { syncPlayViewModel.leaveGroup() },
+                                                onUpdateExtraOffset = {
+                                                    syncPlayManager.updateExtraTimeOffsetMs(it)
+                                                },
+                                                onClearError = { syncPlayViewModel.clearError() },
+                                                onClose = { appState.isSyncPlayOpen = false },
+                                            )
+                                        }
                                     }
-                                } else {
-                                    null
+                                    appState.isRemotePickerOpen -> {
+                                        {
+                                            DesktopRemoteDeviceSidePanel(
+                                                state = remoteState,
+                                                onConnect = { device ->
+                                                    remoteController.connect(device)
+                                                    appState.isRemotePickerOpen = false
+                                                },
+                                                onDisconnect = { remoteController.disconnect() },
+                                                onClose = { appState.isRemotePickerOpen = false },
+                                            )
+                                        }
+                                    }
+                                    remoteState.isConnected && remoteState.isExpandedPanelOpen -> {
+                                        {
+                                            DesktopCastExpandedSidePanel(
+                                                state = remoteState,
+                                                onClose = {
+                                                    remoteController.setExpandedPanelOpen(false)
+                                                },
+                                                onDisconnect = { remoteController.disconnect() },
+                                                onPlayPause = { remoteController.playPause() },
+                                                onStop = { remoteController.stop() },
+                                                onPrevious = { remoteController.previous() },
+                                                onNext = { remoteController.next() },
+                                                onSeekTo = { remoteController.seekTo(it) },
+                                                onVolumeChange = { remoteController.setVolume(it) },
+                                                onToggleMute = { remoteController.toggleMute() },
+                                                onSelectAudio = {
+                                                    remoteController.selectAudioTrack(it)
+                                                },
+                                                onSelectSubtitle = {
+                                                    remoteController.selectSubtitleTrack(it)
+                                                },
+                                                onSetRemoteMode = {
+                                                    remoteController.setRemoteControlMode(it)
+                                                },
+                                                onSendCommand = {
+                                                    remoteController.sendRemoteCommand(it)
+                                                },
+                                                onSelectDevice = {
+                                                    appState.isSyncPlayOpen = false
+                                                    remoteController.setExpandedPanelOpen(false)
+                                                    appState.isRemotePickerOpen = true
+                                                },
+                                            )
+                                        }
+                                    }
+                                    else -> null
                                 },
                         ) {
                             when (val route = appState.currentRoute) {
@@ -1928,6 +2288,7 @@ private fun ApplicationScope.DesktopRoot() {
                                             appState.navigate(DesktopRoute.SetupServers)
                                         },
                                         onOpenUrl = ::openExternalUrl,
+                                        onLoadingChanged = { appState.isScreenLoading = it },
                                     )
                                 DesktopRoute.Libraries ->
                                     DesktopLibrariesScreen(
@@ -1935,6 +2296,7 @@ private fun ApplicationScope.DesktopRoot() {
                                         onOpenLibrary = { id, name, type ->
                                             appState.navigate(DesktopRoute.Library(id, name, type))
                                         },
+                                        onLoadingChanged = { appState.isScreenLoading = it },
                                     )
                                 is DesktopRoute.Library ->
                                     DesktopLibraryScreen(
@@ -1943,6 +2305,7 @@ private fun ApplicationScope.DesktopRoot() {
                                         collectionType = route.collectionType,
                                         refreshTrigger = appState.refreshTrigger,
                                         onItemClick = { appState.navigateToItem(it) },
+                                        onLoadingChanged = { appState.isScreenLoading = it },
                                     )
                                 is DesktopRoute.Collection ->
                                     DesktopCollectionScreen(
@@ -1950,11 +2313,13 @@ private fun ApplicationScope.DesktopRoot() {
                                         name = route.name,
                                         refreshTrigger = appState.refreshTrigger,
                                         onItemClick = { appState.navigateToItem(it) },
+                                        onLoadingChanged = { appState.isScreenLoading = it },
                                     )
                                 DesktopRoute.Favorites ->
                                     DesktopFavoritesScreen(
                                         refreshTrigger = appState.refreshTrigger,
                                         onItemClick = { appState.navigateToItem(it) },
+                                        onLoadingChanged = { appState.isScreenLoading = it },
                                     )
                                 DesktopRoute.Downloads ->
                                     DesktopDownloadsScreen(
@@ -1984,6 +2349,7 @@ private fun ApplicationScope.DesktopRoot() {
                                         refreshTrigger = appState.refreshTrigger,
                                         onItemClick = { appState.navigateToItem(it) },
                                         onSubmitQuery = { appState.submitSearch(it) },
+                                        onLoadingChanged = { appState.isScreenLoading = it },
                                     )
                                 is DesktopRoute.Movie ->
                                     DesktopMovieDetailScreen(
@@ -2078,7 +2444,11 @@ private fun ApplicationScope.DesktopRoot() {
                             DesktopCastMiniPlayer(
                                 state = remoteState,
                                 onTogglePlayPause = { remoteController.playPause() },
-                                onExpand = { remoteController.setExpandedPanelOpen(true) },
+                                onExpand = {
+                                    appState.isSyncPlayOpen = false
+                                    appState.isRemotePickerOpen = false
+                                    remoteController.setExpandedPanelOpen(true)
+                                },
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
                             )
                         }
@@ -2151,7 +2521,7 @@ private fun ApplicationScope.DesktopRoot() {
                             onOpenUrl = { url -> openExternalUrl(url) },
                         )
 
-                        if (appState.isSyncPlayOpen) {
+                        if (appState.isSyncPlayOpen && isPlayerRoute) {
                             DesktopSyncPlayDialog(
                                 state = syncPlayState,
                                 telemetry = syncPlayTelemetry,
@@ -2191,15 +2561,6 @@ private fun ApplicationScope.DesktopRoot() {
                             }
                         }
 
-                        if (appState.isRemotePickerOpen) {
-                            DesktopRemoteDeviceDialog(
-                                state = remoteState,
-                                onConnect = { remoteController.connect(it) },
-                                onDisconnect = { remoteController.disconnect() },
-                                onDismiss = { appState.isRemotePickerOpen = false },
-                            )
-                        }
-
                         pendingSwitchUnlockUser?.let { target ->
                             DesktopAccountUnlockOverlay(
                                 user = target,
@@ -2218,24 +2579,6 @@ private fun ApplicationScope.DesktopRoot() {
                     }
                 }
             }
-        }
-
-        // Pure Compose floating Picture-in-Picture window
-        if (isPlayerPipActive && playerCurrentRequest != null) {
-            DesktopPictureInPictureWindow(
-                controller = playerController,
-                onRestore = {
-                    val req = playerCurrentRequest ?: return@DesktopPictureInPictureWindow
-                    Logger.d(MAIN_LOG_TAG, "Restoring player from PiP for item=${req.itemId}")
-                    playerController.setPipActive(false)
-                    appState.navigate(DesktopRoute.Player(req))
-                },
-                onClose = {
-                    Logger.d(MAIN_LOG_TAG, "Closing PiP window and stopping playback")
-                    playerController.setPipActive(false)
-                    playerController.stop()
-                },
-            )
         }
     }
 }

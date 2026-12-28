@@ -374,6 +374,10 @@ class DesktopWindowController(
         onModeChanged(newMode)
     }
 
+    fun syncResizerForCurrentMode() {
+        applyResizerAndCursor(isFloating = stateMachine.mode == DesktopWindowMode.FLOATING)
+    }
+
     private fun applyResizerAndCursor(isFloating: Boolean) {
         // When WindowsNativeWindowChrome is installed, Win32 WM_NCHITTEST handles native border
         // resizing, so keep Compose's undecorated resize strip disabled.

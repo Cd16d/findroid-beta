@@ -25,6 +25,16 @@ Ldev/jdtech/jellyfin/film/presentation/account/**;
 Ldev/jdtech/jellyfin/cache/**;
 Ldev/jdtech/jellyfin/repository/JellyfinRepositoryImpl**;
 Ldev/jdtech/jellyfin/database/ServerDatabase**;
+Ldev/jdtech/jellyfin/di/**;
+Ldev/jdtech/jellyfin/presentation/components/AppTopHeaderKt**;
+Ldev/jdtech/jellyfin/presentation/setup/users/ProfilePickerScreenKt**;
+Ldev/jdtech/jellyfin/setup/presentation/users/**;
+Ldev/jdtech/jellyfin/presentation/account/security/**;
+Ldev/jdtech/jellyfin/security/**;
+Ldev/jdtech/jellyfin/core/presentation/components/**;
+Ldev/jdtech/jellyfin/core/presentation/theme/**;
+Ldev/jdtech/jellyfin/settings/domain/AppPreferences**;
+Ldev/jdtech/jellyfin/network/ServerConnectionManager**;
 
 # Hot startup and home scroll methods
 HSPLdev/jdtech/jellyfin/BaseApplication;->**(**)**
@@ -49,6 +59,16 @@ HSPLdev/jdtech/jellyfin/film/presentation/account/**;->**(**)**
 HSPLdev/jdtech/jellyfin/cache/**;->**(**)**
 HSPLdev/jdtech/jellyfin/repository/JellyfinRepositoryImpl;->**(**)**
 HSPLdev/jdtech/jellyfin/database/**;->**(**)**
+HSPLdev/jdtech/jellyfin/di/**;->**(**)**
+HSPLdev/jdtech/jellyfin/presentation/components/AppTopHeaderKt**;->**(**)**
+HSPLdev/jdtech/jellyfin/presentation/setup/users/ProfilePickerScreenKt**;->**(**)**
+HSPLdev/jdtech/jellyfin/setup/presentation/users/**;->**(**)**
+HSPLdev/jdtech/jellyfin/presentation/account/security/**;->**(**)**
+HSPLdev/jdtech/jellyfin/security/**;->**(**)**
+HSPLdev/jdtech/jellyfin/core/presentation/components/**;->**(**)**
+HSPLdev/jdtech/jellyfin/core/presentation/theme/**;->**(**)**
+HSPLdev/jdtech/jellyfin/settings/domain/AppPreferences**;->**(**)**
+HSPLdev/jdtech/jellyfin/network/ServerConnectionManager**;->**(**)**
 
 # Critical third-party and Jetpack startup/UI paths
 HSPLandroidx/core/splashscreen/**;->**(**)**
@@ -56,5 +76,14 @@ HSPLandroidx/compose/runtime/**;->**(**)**
 HSPLandroidx/compose/ui/**;->**(**)**
 HSPLandroidx/compose/foundation/lazy/**;->**(**)**
 HSPLandroidx/compose/material3/**;->**(**)**
+HSPLandroidx/navigation3/**;->**(**)**
+HSPLandroidx/room3/**;->**(**)**
+HSPLandroidx/sqlite/**;->**(**)**
+HSPLandroidx/datastore/**;->**(**)**
+HSPLandroidx/lifecycle/**;->**(**)**
+HSPLorg/koin/**;->**(**)**
+HSPLkotlinx/coroutines/**;->**(**)**
+HSPLkotlinx/serialization/**;->**(**)**
+HSPLorg/jellyfin/sdk/**;->**(**)**
 HSPLcoil3/**;->**(**)**
 HSPLokhttp3/**;->**(**)**

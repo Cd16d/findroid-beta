@@ -215,4 +215,48 @@ class DesktopWindowChromeTest {
         assertTrue(smallBounds.x + smallBounds.width <= smallWorkArea.x + smallWorkArea.width)
         assertTrue(smallBounds.y + smallBounds.height <= smallWorkArea.y + smallWorkArea.height)
     }
+
+    @Test
+    fun resolveResizeBorderHitTest_excludesTopEndCloseZoneAndPreservesBorders() {
+        val left = 100
+        val top = 50
+        val right = 1100
+        val bottom = 850
+
+        // At 96 DPI (100% scaling), close zone is 54x52 px flush to top-end corner
+        assertNull(resolveResizeBorderHitTest(right - 1, top, left, top, right, bottom, 96))
+        assertNull(resolveResizeBorderHitTest(right, top, left, top, right, bottom, 96))
+        assertNull(resolveResizeBorderHitTest(right - 54, top + 51, left, top, right, bottom, 96))
+
+        // At 144 DPI (150% scaling), close zone scales to 81x78 px
+        assertNull(resolveResizeBorderHitTest(right - 1, top, left, top, right, bottom, 144))
+        assertNull(resolveResizeBorderHitTest(right - 81, top + 77, left, top, right, bottom, 144))
+
+        // Top border left of close zone still resizes (HTTOP = 12)
+        assertEquals(12, resolveResizeBorderHitTest(right - 100, top, left, top, right, bottom, 96))
+        // Right border below close zone still resizes (HTRIGHT = 11)
+        assertEquals(
+            11,
+            resolveResizeBorderHitTest(right - 1, top + 60, left, top, right, bottom, 96),
+        )
+        assertEquals(
+            11,
+            resolveResizeBorderHitTest(right - 1, top + 85, left, top, right, bottom, 144),
+        )
+        // Other corners remain intact (HTTOPLEFT = 13, HTBOTTOMRIGHT = 17, HTBOTTOMLEFT = 16)
+        assertEquals(13, resolveResizeBorderHitTest(left, top, left, top, right, bottom, 96))
+        assertEquals(17, resolveResizeBorderHitTest(right, bottom, left, top, right, bottom, 96))
+        assertEquals(16, resolveResizeBorderHitTest(left, bottom, left, top, right, bottom, 96))
+        // Left and bottom edges (HTLEFT = 10, HTBOTTOM = 15)
+        assertEquals(
+            10,
+            resolveResizeBorderHitTest(left + 1, top + 200, left, top, right, bottom, 96),
+        )
+        assertEquals(
+            15,
+            resolveResizeBorderHitTest(left + 200, bottom - 1, left, top, right, bottom, 96),
+        )
+        // Interior returns null
+        assertNull(resolveResizeBorderHitTest(left + 200, top + 200, left, top, right, bottom, 96))
+    }
 }

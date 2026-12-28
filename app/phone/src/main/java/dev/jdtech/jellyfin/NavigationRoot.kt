@@ -352,6 +352,7 @@ private fun ProfilePickerNavigation(
                 },
                 onManageClick = dropUnlessResumed { backStack.add(SettingsUsersRoute()) },
                 onNavigateToLogin = onNavigateToLogin,
+                onAddAccountClick = dropUnlessResumed { backStack.add(LoginRoute()) },
             )
         }
         entry<SettingsUsersRoute> { key ->

@@ -43,7 +43,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,6 +55,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -66,7 +69,6 @@ import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountUnlockEvent
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountUnlockState
 import dev.jdtech.jellyfin.desktop.account.DesktopAccountUnlockViewModel
-import dev.jdtech.jellyfin.desktop.account.DesktopDeviceCapabilities
 import dev.jdtech.jellyfin.desktop.account.UnlockPasswordError
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.cancel
@@ -107,6 +109,9 @@ import dev.jdtech.jellyfin.desktop.resources.setup_hide_password
 import dev.jdtech.jellyfin.desktop.resources.setup_password_label
 import dev.jdtech.jellyfin.desktop.resources.setup_show_password
 import dev.jdtech.jellyfin.models.User
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
+import java.awt.event.KeyEvent as AwtKeyEvent
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
@@ -173,6 +178,7 @@ fun DesktopAccountUnlockOverlay(
         onSwitchProfile = onSwitchProfile,
         onDismiss = onDismiss,
         onTriggerBiometric = { viewModel.triggerBiometricUnlock(biometricPrompt) },
+        isKeyboardCaptureEnabled = !state.isForgotDialogOpen && !showRemoveConfirm,
         modifier = modifier.zIndex(200f),
     )
 
@@ -333,12 +339,57 @@ fun DesktopAccountUnlockContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onTriggerBiometric: () -> Unit = {},
-    initialShowKeypad: Boolean = !remember { DesktopDeviceCapabilities.hasPhysicalKeyboard() },
+    isKeyboardCaptureEnabled: Boolean = !state.isForgotDialogOpen,
+    initialShowKeypad: Boolean = false,
 ) {
     val user = state.user
     val focusRequester = remember { FocusRequester() }
     val shakeOffset = remember { Animatable(0f) }
     var showKeypad by remember { mutableStateOf(initialShowKeypad) }
+
+    val currentOnDigitPressed by rememberUpdatedState(onDigitPressed)
+    val currentOnBackspace by rememberUpdatedState(onBackspace)
+    val currentOnClearPin by rememberUpdatedState(onClearPin)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentIsDismissible by rememberUpdatedState(isDismissible)
+    val currentIsKeyboardCaptureEnabled by rememberUpdatedState(isKeyboardCaptureEnabled)
+
+    DisposableEffect(Unit) {
+        val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val dispatcher = KeyEventDispatcher { e ->
+            if (!currentIsKeyboardCaptureEnabled) return@KeyEventDispatcher false
+            if (manager.activeWindow == null) return@KeyEventDispatcher false
+            if (e.isControlDown || e.isAltDown || e.isMetaDown) return@KeyEventDispatcher false
+            when (e.id) {
+                AwtKeyEvent.KEY_PRESSED -> {
+                    val digit = awtKeyToDigit(e)
+                    when {
+                        digit != null -> {
+                            currentOnDigitPressed(digit)
+                            true
+                        }
+                        e.keyCode == AwtKeyEvent.VK_BACK_SPACE -> {
+                            currentOnBackspace()
+                            true
+                        }
+                        e.keyCode == AwtKeyEvent.VK_DELETE -> {
+                            currentOnClearPin()
+                            true
+                        }
+                        e.keyCode == AwtKeyEvent.VK_ESCAPE && currentIsDismissible -> {
+                            currentOnDismiss()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                AwtKeyEvent.KEY_TYPED -> e.keyChar in '0'..'9'
+                else -> false
+            }
+        }
+        manager.addKeyEventDispatcher(dispatcher)
+        onDispose { manager.removeKeyEventDispatcher(dispatcher) }
+    }
 
     LaunchedEffect(state.errorTrigger) {
         if (state.errorTrigger > 0) {
@@ -349,15 +400,15 @@ fun DesktopAccountUnlockContent(
         }
     }
 
-    LaunchedEffect(state.isForgotDialogOpen) {
-        if (!state.isForgotDialogOpen) {
-            runCatching { focusRequester.requestFocus() }
+    LaunchedEffect(isKeyboardCaptureEnabled) {
+        if (isKeyboardCaptureEnabled) {
+            withFrameNanos { runCatching { focusRequester.requestFocus() } }
         }
     }
 
     LaunchedEffect(showKeypad, state.isBiometricInProgress) {
-        if (!state.isForgotDialogOpen && !state.isBiometricInProgress) {
-            runCatching { focusRequester.requestFocus() }
+        if (isKeyboardCaptureEnabled && !state.isBiometricInProgress) {
+            withFrameNanos { runCatching { focusRequester.requestFocus() } }
         }
     }
 
@@ -384,10 +435,10 @@ fun DesktopAccountUnlockContent(
                     onClick = { runCatching { focusRequester.requestFocus() } },
                 )
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown || state.isForgotDialogOpen) {
+                    if (event.type != KeyEventType.KeyDown || !isKeyboardCaptureEnabled) {
                         return@onPreviewKeyEvent false
                     }
-                    val digit = keyToDigit(event.key)
+                    val digit = keyToDigit(event.key, event.utf16CodePoint)
                     when {
                         digit != null -> {
                             onDigitPressed(digit)
@@ -564,7 +615,7 @@ private fun DesktopPinSetupContent(
     onPinConfirmed: (String) -> Unit,
     modifier: Modifier = Modifier,
     initialMismatch: Boolean = false,
-    initialShowKeypad: Boolean = !remember { DesktopDeviceCapabilities.hasPhysicalKeyboard() },
+    initialShowKeypad: Boolean = false,
 ) {
     var firstPin by remember { mutableStateOf<String?>(null) }
     var currentInput by remember { mutableStateOf("") }
@@ -574,10 +625,52 @@ private fun DesktopPinSetupContent(
 
     val focusRequester = remember { FocusRequester() }
     val shakeOffset = remember { Animatable(0f) }
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
 
-    LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+    DisposableEffect(Unit) {
+        val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val dispatcher = KeyEventDispatcher { e ->
+            if (manager.activeWindow == null) return@KeyEventDispatcher false
+            if (e.isControlDown || e.isAltDown || e.isMetaDown) return@KeyEventDispatcher false
+            when (e.id) {
+                AwtKeyEvent.KEY_PRESSED -> {
+                    val digit = awtKeyToDigit(e)
+                    when {
+                        digit != null -> {
+                            if (currentInput.length < DesktopAccountUnlockViewModel.PIN_LENGTH) {
+                                hasMismatch = false
+                                currentInput += digit.toString()
+                            }
+                            true
+                        }
+                        e.keyCode == AwtKeyEvent.VK_BACK_SPACE -> {
+                            if (currentInput.isNotEmpty()) {
+                                currentInput = currentInput.dropLast(1)
+                            }
+                            true
+                        }
+                        e.keyCode == AwtKeyEvent.VK_DELETE -> {
+                            currentInput = ""
+                            true
+                        }
+                        e.keyCode == AwtKeyEvent.VK_ESCAPE -> {
+                            currentOnDismiss()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                AwtKeyEvent.KEY_TYPED -> e.keyChar in '0'..'9'
+                else -> false
+            }
+        }
+        manager.addKeyEventDispatcher(dispatcher)
+        onDispose { manager.removeKeyEventDispatcher(dispatcher) }
+    }
 
-    LaunchedEffect(showKeypad) { runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(Unit) { withFrameNanos { runCatching { focusRequester.requestFocus() } } }
+
+    LaunchedEffect(showKeypad) { withFrameNanos { runCatching { focusRequester.requestFocus() } } }
 
     LaunchedEffect(mismatchTrigger) {
         if (mismatchTrigger > 0) {
@@ -622,7 +715,7 @@ private fun DesktopPinSetupContent(
                 )
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val digit = keyToDigit(event.key)
+                    val digit = keyToDigit(event.key, event.utf16CodePoint)
                     when {
                         digit != null -> {
                             if (currentInput.length < DesktopAccountUnlockViewModel.PIN_LENGTH) {
@@ -862,7 +955,32 @@ private fun PinNumericKeypad(
     }
 }
 
-private fun keyToDigit(key: Key): Int? =
+private fun awtKeyToDigit(event: AwtKeyEvent): Int? =
+    when (event.keyCode) {
+        AwtKeyEvent.VK_0,
+        AwtKeyEvent.VK_NUMPAD0 -> 0
+        AwtKeyEvent.VK_1,
+        AwtKeyEvent.VK_NUMPAD1 -> 1
+        AwtKeyEvent.VK_2,
+        AwtKeyEvent.VK_NUMPAD2 -> 2
+        AwtKeyEvent.VK_3,
+        AwtKeyEvent.VK_NUMPAD3 -> 3
+        AwtKeyEvent.VK_4,
+        AwtKeyEvent.VK_NUMPAD4 -> 4
+        AwtKeyEvent.VK_5,
+        AwtKeyEvent.VK_NUMPAD5 -> 5
+        AwtKeyEvent.VK_6,
+        AwtKeyEvent.VK_NUMPAD6 -> 6
+        AwtKeyEvent.VK_7,
+        AwtKeyEvent.VK_NUMPAD7 -> 7
+        AwtKeyEvent.VK_8,
+        AwtKeyEvent.VK_NUMPAD8 -> 8
+        AwtKeyEvent.VK_9,
+        AwtKeyEvent.VK_NUMPAD9 -> 9
+        else -> event.keyChar.takeIf { it in '0'..'9' }?.digitToInt()
+    }
+
+private fun keyToDigit(key: Key, utf16CodePoint: Int = 0): Int? =
     when (key) {
         Key.Zero,
         Key.NumPad0 -> 0
@@ -884,7 +1002,7 @@ private fun keyToDigit(key: Key): Int? =
         Key.NumPad8 -> 8
         Key.Nine,
         Key.NumPad9 -> 9
-        else -> null
+        else -> utf16CodePoint.takeIf { it in '0'.code..'9'.code }?.let { it - '0'.code }
     }
 
 @Preview

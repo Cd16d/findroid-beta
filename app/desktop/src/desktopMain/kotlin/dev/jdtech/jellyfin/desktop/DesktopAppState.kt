@@ -98,18 +98,24 @@ class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
     var searchQuery by mutableStateOf("")
     val searchHistory = mutableStateListOf<String>()
     var refreshTrigger by mutableStateOf(0)
+    var isRefreshing by mutableStateOf(false)
+    var isScreenLoading by mutableStateOf(false)
 
     fun navigate(route: DesktopRoute, clearHistory: Boolean = false) {
         if (clearHistory) {
             backStack.clear()
             forwardStack.clear()
             backStack.add(route)
+            isRefreshing = false
+            isScreenLoading = false
             Logger.d(TAG, "Navigate (clearHistory): ${route.logName()}")
             return
         }
         if (currentRoute == route) return
         backStack.add(route)
         forwardStack.clear()
+        isRefreshing = false
+        isScreenLoading = false
         Logger.d(TAG, "Navigate: ${route.logName()} (stack=${backStack.size})")
     }
 
@@ -117,6 +123,8 @@ class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
         if (backStack.size > 1) {
             val popped = backStack.removeAt(backStack.lastIndex)
             forwardStack.add(popped)
+            isRefreshing = false
+            isScreenLoading = false
             Logger.d(TAG, "GoBack: ${popped.logName()} -> ${currentRoute.logName()}")
         }
     }
@@ -125,11 +133,14 @@ class DesktopAppState(initialRoute: DesktopRoute = DesktopRoute.Home) {
         if (forwardStack.isNotEmpty()) {
             val next = forwardStack.removeAt(forwardStack.lastIndex)
             backStack.add(next)
+            isRefreshing = false
+            isScreenLoading = false
             Logger.d(TAG, "GoForward: ${next.logName()}")
         }
     }
 
     fun refresh() {
+        isRefreshing = true
         refreshTrigger++
         Logger.d(TAG, "Refresh requested on ${currentRoute.logName()} (trigger=$refreshTrigger)")
     }

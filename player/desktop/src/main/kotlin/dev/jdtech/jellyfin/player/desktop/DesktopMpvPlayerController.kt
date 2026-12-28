@@ -18,7 +18,9 @@ import dev.jdtech.jellyfin.player.core.controller.PlayerTrackInfo
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +96,11 @@ class DesktopMpvPlayerController(
     private val json = Json { ignoreUnknownKeys = true }
     private val mpvLifecycleLock = Any()
     private val renderLock = Any()
-    private val frameSignal = Channel<Unit>(Channel.CONFLATED)
+    private val framePending = AtomicBoolean(false)
+    private val frameSemaphore = Semaphore(0)
+    private val timerResolution = WindowsTimerResolution()
+    @Volatile private var renderRunning: Boolean = false
+    @Volatile private var renderThread: Thread? = null
 
     @Volatile private var released: Boolean = false
     @Volatile
@@ -130,13 +136,11 @@ class DesktopMpvPlayerController(
     private val renderUpdateCallback =
         object : MpvNativeLibrary.MpvRenderUpdateCallback {
             override fun invoke(ctx: Pointer?) {
-                frameSignal.trySend(Unit)
+                signalRenderFrame()
             }
         }
 
     private var loadJob: Job? = null
-    private var renderLoopJob: Job? = null
-    private var eventLoopJob: Job? = null
     private var progressReportJob: Job? = null
     private var systemVolumeSyncJob: Job? = null
     private var systemVolumeWriteJob: Job? = null
@@ -144,15 +148,10 @@ class DesktopMpvPlayerController(
     @Volatile private var lastLocalVolumeWriteMs: Long = 0L
     @Volatile private var lastReportedItemId: String? = null
 
-    init {
-        if (isSystemVolumeSynced) {
-            startSystemVolumeSync()
-        }
-    }
-
     /** Refreshes the player volume state immediately from the OS master output volume. */
     fun refreshSystemVolume() {
         if (!isSystemVolumeSynced || released) return
+        ensureSystemVolumeSyncStarted()
         scope.launch(Dispatchers.IO) {
             if (System.currentTimeMillis() - lastLocalVolumeWriteMs < SYSTEM_VOLUME_ECHO_GUARD_MS) {
                 return@launch
@@ -162,6 +161,15 @@ class DesktopMpvPlayerController(
                 return@launch
             }
             applySystemVolumeSnapshot(snapshot)
+        }
+    }
+
+    private fun ensureSystemVolumeSyncStarted() {
+        if (!isSystemVolumeSynced || released) return
+        synchronized(mpvLifecycleLock) {
+            if (systemVolumeSyncJob == null) {
+                startSystemVolumeSync()
+            }
         }
     }
 
@@ -224,6 +232,12 @@ class DesktopMpvPlayerController(
         updateTargetRenderSize()
     }
 
+    private fun signalRenderFrame() {
+        if (framePending.compareAndSet(false, true)) {
+            frameSemaphore.release()
+        }
+    }
+
     private fun updateTargetRenderSize() {
         val (w, h) =
             computeRenderDimensions(
@@ -235,7 +249,7 @@ class DesktopMpvPlayerController(
         if (w != targetWidth || h != targetHeight) {
             targetWidth = w
             targetHeight = h
-            frameSignal.trySend(Unit)
+            signalRenderFrame()
         }
     }
 
@@ -506,6 +520,7 @@ class DesktopMpvPlayerController(
         }
 
     override fun load(request: MediaPlaybackRequest) {
+        ensureSystemVolumeSyncStarted()
         videoSourceWidth = 0
         videoSourceHeight = 0
         lastVideoGamma = null
@@ -687,12 +702,14 @@ class DesktopMpvPlayerController(
             lastReportedItemId = null
         }
         withMpv { lib, handle ->
+            runCatching { setFlagProperty(lib, handle, "pause", true) }
             val rc = lib.mpv_command_async(handle, 0L, arrayOf<String?>("stop", null))
             if (rc < 0) {
                 Logger.w(TAG, "mpv stop command failed: ${lib.mpv_error_string(rc) ?: rc}")
             }
         }
         _videoFrame.value = null
+        timerResolution.release()
         _state.update {
             PlayerState(
                 volume = it.volume,
@@ -865,47 +882,57 @@ class DesktopMpvPlayerController(
         val handle: Pointer?
         val lib: MpvNativeLibrary?
         val activeLoad: Job?
-        val renderJob: Job?
-        val eventJob: Job?
+        val activeRenderThread: Thread?
+        val activeEventThread: Thread?
         val progressJob: Job?
         val eventDone: CountDownLatch?
         synchronized(mpvLifecycleLock) {
             if (released) return
             released = true
+            renderRunning = false
             Logger.i(TAG, "Releasing DesktopMpvPlayerController")
             ctx = renderCtx
             handle = mpvHandle
             lib = mpvLib
             activeLoad = loadJob
-            renderJob = renderLoopJob
-            eventJob = eventLoopJob
+            activeRenderThread = renderThread
+            activeEventThread = eventLoopThread
             progressJob = progressReportJob
             eventDone = eventLoopDone
             renderCtx = null
             mpvHandle = null
             mpvLib = null
             loadJob = null
-            renderLoopJob = null
-            eventLoopJob = null
+            renderThread = null
+            eventLoopThread = null
             progressReportJob = null
             eventLoopDone = null
+            framePending.set(false)
+            frameSemaphore.release()
+            activeRenderThread?.interrupt()
             if (handle != null && lib != null) {
+                // Immediately silence and stop native audio output before waiting for threads.
+                runCatching { setFlagProperty(lib, handle, "mute", true) }
+                runCatching { setFlagProperty(lib, handle, "pause", true) }
+                runCatching { lib.mpv_command_async(handle, 0L, arrayOf<String?>("stop", null)) }
+                runCatching { lib.mpv_command_async(handle, 0L, arrayOf<String?>("quit", null)) }
                 runCatching { lib.mpv_wakeup(handle) }
             }
         }
+        timerResolution.release()
         activeLoad?.cancel()
-        renderJob?.cancel()
-        eventJob?.cancel()
         progressJob?.cancel()
         systemVolumeSyncJob?.cancel()
         systemVolumeWriteJob?.cancel()
         systemVolumeSyncJob = null
         systemVolumeWriteJob = null
         pendingSystemVolume.close()
-        frameSignal.close()
         runCatching { systemVolumeController.close() }
+        if (activeRenderThread != null && Thread.currentThread() !== activeRenderThread) {
+            runCatching { activeRenderThread.join(EVENT_LOOP_SHUTDOWN_TIMEOUT_MS) }
+        }
         val eventLoopExited =
-            if (eventDone != null && Thread.currentThread() !== eventLoopThread) {
+            if (eventDone != null && Thread.currentThread() !== activeEventThread) {
                 eventDone.await(EVENT_LOOP_SHUTDOWN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             } else {
                 true
@@ -931,106 +958,126 @@ class DesktopMpvPlayerController(
     }
 
     private fun startRenderLoop(lib: MpvNativeLibrary, ctx: Pointer) {
-        renderLoopJob?.cancel()
-        renderLoopJob =
-            scope.launch(Dispatchers.IO) {
-                var cachedW = 0
-                var cachedH = 0
-                var pixelMem: Memory? = null
-                var frameBuffers: Array<ByteArray>? = null
-                var writeBufferIndex = 0
-                var frameSeq = 0L
-                val formatMem = Memory(5L).apply { setString(0, "bgra") }
-                val sizeMem = Memory(8L)
-                val strideMem = Memory(Native.SIZE_T_SIZE.toLong())
-                @Suppress("UNCHECKED_CAST")
-                val renderParams =
-                    MpvNativeLibrary.MpvRenderParam().toArray(5)
-                        as Array<MpvNativeLibrary.MpvRenderParam>
+        renderRunning = false
+        renderThread?.interrupt()
+        renderRunning = true
+        framePending.set(false)
+        frameSemaphore.drainPermits()
+        val thread =
+            Thread(
+                {
+                    var cachedW = 0
+                    var cachedH = 0
+                    var pixelMem: Memory? = null
+                    var frameBuffers: Array<ByteArray>? = null
+                    var writeBufferIndex = 0
+                    var frameSeq = 0L
+                    val formatMem = Memory(5L).apply { setString(0, "bgra") }
+                    val sizeMem = Memory(8L)
+                    val strideMem = Memory(Native.SIZE_T_SIZE.toLong())
+                    @Suppress("UNCHECKED_CAST")
+                    val renderParams =
+                        MpvNativeLibrary.MpvRenderParam().toArray(5)
+                            as Array<MpvNativeLibrary.MpvRenderParam>
 
-                for (unused in frameSignal) {
-                    if (!isActive || released || renderCtx !== ctx) break
-                    val flags =
-                        synchronized(renderLock) {
-                            if (released || renderCtx !== ctx) {
-                                0L
-                            } else {
-                                lib.mpv_render_context_update(ctx)
-                            }
+                    while (renderRunning && !released && renderCtx === ctx) {
+                        try {
+                            frameSemaphore.acquire()
+                        } catch (_: InterruptedException) {
+                            break
                         }
-                    val hasUpdate = (flags and MpvNativeLibrary.MPV_RENDER_UPDATE_FRAME) != 0L
-                    val sizeChanged = cachedW != targetWidth || cachedH != targetHeight
-                    val shouldRender = hasUpdate || (sizeChanged && _videoFrame.value != null)
-                    if (!shouldRender) continue
-
-                    val w = targetWidth
-                    val h = targetHeight
-                    val stride = w * 4L
-                    val byteCount = stride * h
-                    val byteCountInt = byteCount.toInt()
-                    if (pixelMem == null || frameBuffers == null || cachedW != w || cachedH != h) {
-                        pixelMem = Memory(byteCount)
-                        frameBuffers = Array(3) { ByteArray(byteCountInt) }
-                        writeBufferIndex = 0
-                        cachedW = w
-                        cachedH = h
-                        sizeMem.setInt(0, w)
-                        sizeMem.setInt(4, h)
-                        if (Native.SIZE_T_SIZE == 8) {
-                            strideMem.setLong(0, stride)
-                        } else {
-                            strideMem.setInt(0, stride.toInt())
-                        }
-                        renderParams[0].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_SIZE
-                        renderParams[0].data = sizeMem
-                        renderParams[0].write()
-                        renderParams[1].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_FORMAT
-                        renderParams[1].data = formatMem
-                        renderParams[1].write()
-                        renderParams[2].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_STRIDE
-                        renderParams[2].data = strideMem
-                        renderParams[2].write()
-                        renderParams[3].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_POINTER
-                        renderParams[3].data = pixelMem
-                        renderParams[3].write()
-                        renderParams[4].type = MpvNativeLibrary.MPV_RENDER_PARAM_INVALID
-                        renderParams[4].data = null
-                        renderParams[4].write()
-                    }
-
-                    val activeMem = pixelMem ?: continue
-                    val buffers = frameBuffers ?: continue
-                    // Write into the back buffer so Compose reads the previously published buffer
-                    // with zero torn frames and zero per-frame allocation churn.
-                    val targetBuffer = buffers[writeBufferIndex]
-                    val rendered =
-                        synchronized(renderLock) {
-                            if (released || renderCtx !== ctx) {
-                                false
-                            } else {
-                                val rc = lib.mpv_render_context_render(ctx, renderParams[0].pointer)
-                                if (rc >= 0) {
-                                    activeMem.read(0L, targetBuffer, 0, byteCountInt)
-                                    lib.mpv_render_context_report_swap(ctx)
-                                    true
+                        framePending.set(false)
+                        if (!renderRunning || released || renderCtx !== ctx) break
+                        val flags =
+                            synchronized(renderLock) {
+                                if (released || renderCtx !== ctx) {
+                                    0L
                                 } else {
-                                    false
+                                    lib.mpv_render_context_update(ctx)
                                 }
                             }
+                        val hasUpdate = (flags and MpvNativeLibrary.MPV_RENDER_UPDATE_FRAME) != 0L
+                        val sizeChanged = cachedW != targetWidth || cachedH != targetHeight
+                        val shouldRender = hasUpdate || (sizeChanged && _videoFrame.value != null)
+                        if (!shouldRender) continue
+
+                        val w = targetWidth
+                        val h = targetHeight
+                        val stride = w * 4L
+                        val byteCount = stride * h
+                        val byteCountInt = byteCount.toInt()
+                        if (
+                            pixelMem == null || frameBuffers == null || cachedW != w || cachedH != h
+                        ) {
+                            pixelMem = Memory(byteCount)
+                            frameBuffers = Array(3) { ByteArray(byteCountInt) }
+                            writeBufferIndex = 0
+                            cachedW = w
+                            cachedH = h
+                            sizeMem.setInt(0, w)
+                            sizeMem.setInt(4, h)
+                            if (Native.SIZE_T_SIZE == 8) {
+                                strideMem.setLong(0, stride)
+                            } else {
+                                strideMem.setInt(0, stride.toInt())
+                            }
+                            renderParams[0].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_SIZE
+                            renderParams[0].data = sizeMem
+                            renderParams[0].write()
+                            renderParams[1].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_FORMAT
+                            renderParams[1].data = formatMem
+                            renderParams[1].write()
+                            renderParams[2].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_STRIDE
+                            renderParams[2].data = strideMem
+                            renderParams[2].write()
+                            renderParams[3].type = MpvNativeLibrary.MPV_RENDER_PARAM_SW_POINTER
+                            renderParams[3].data = pixelMem
+                            renderParams[3].write()
+                            renderParams[4].type = MpvNativeLibrary.MPV_RENDER_PARAM_INVALID
+                            renderParams[4].data = null
+                            renderParams[4].write()
                         }
 
-                    if (rendered) {
-                        writeBufferIndex = (writeBufferIndex + 1) % 3
-                        _videoFrame.value =
-                            VideoFrameBuffer(
-                                width = w,
-                                height = h,
-                                bgraBytes = targetBuffer,
-                                frameId = ++frameSeq,
-                            )
+                        val activeMem = pixelMem ?: continue
+                        val buffers = frameBuffers ?: continue
+                        // Write into the back buffer so Compose reads the previously published
+                        // buffer with zero torn frames and zero per-frame allocation churn.
+                        val targetBuffer = buffers[writeBufferIndex]
+                        val rendered =
+                            synchronized(renderLock) {
+                                if (released || renderCtx !== ctx) {
+                                    false
+                                } else {
+                                    val rc =
+                                        lib.mpv_render_context_render(ctx, renderParams[0].pointer)
+                                    if (rc >= 0) {
+                                        activeMem.read(0L, targetBuffer, 0, byteCountInt)
+                                        lib.mpv_render_context_report_swap(ctx)
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                            }
+
+                        if (rendered) {
+                            writeBufferIndex = (writeBufferIndex + 1) % 3
+                            _videoFrame.value =
+                                VideoFrameBuffer(
+                                    width = w,
+                                    height = h,
+                                    bgraBytes = targetBuffer,
+                                    frameId = ++frameSeq,
+                                )
+                        }
                     }
-                }
-            }
+                },
+                "FindroidMpvRender",
+            )
+        thread.isDaemon = true
+        thread.priority = Thread.MAX_PRIORITY
+        renderThread = thread
+        thread.start()
     }
 
     private fun startEventLoop(
@@ -1038,99 +1085,109 @@ class DesktopMpvPlayerController(
         handle: Pointer,
         doneLatch: CountDownLatch,
     ) {
-        eventLoopJob?.cancel()
-        val job =
-            scope.launch(Dispatchers.IO) {
-                eventLoopThread = Thread.currentThread()
-                try {
-                    while (isActive && !released && mpvHandle === handle) {
-                        val event = lib.mpv_wait_event(handle, 0.25) ?: continue
-                        when (event.event_id) {
-                            MpvNativeLibrary.MPV_EVENT_NONE -> continue
-                            MpvNativeLibrary.MPV_EVENT_SHUTDOWN -> {
-                                Logger.d(TAG, "Received MPV_EVENT_SHUTDOWN")
-                                break
-                            }
-                            MpvNativeLibrary.MPV_EVENT_LOG_MESSAGE -> {
-                                val logPtr = event.data ?: continue
-                                runCatching {
-                                    val msg = MpvNativeLibrary.MpvEventLogMessage(logPtr)
-                                    forwardMpvLogMessage(msg)
+        val thread =
+            Thread(
+                {
+                    try {
+                        while (!released && mpvHandle === handle) {
+                            val event = lib.mpv_wait_event(handle, 0.25) ?: continue
+                            when (event.event_id) {
+                                MpvNativeLibrary.MPV_EVENT_NONE -> continue
+                                MpvNativeLibrary.MPV_EVENT_SHUTDOWN -> {
+                                    Logger.d(TAG, "Received MPV_EVENT_SHUTDOWN")
+                                    break
                                 }
-                            }
-                            MpvNativeLibrary.MPV_EVENT_START_FILE -> {
-                                Logger.d(TAG, "libmpv started loading file")
-                                _state.update {
-                                    it.copy(status = PlaybackStatus.LOADING, isBuffering = true)
+                                MpvNativeLibrary.MPV_EVENT_LOG_MESSAGE -> {
+                                    val logPtr = event.data ?: continue
+                                    runCatching {
+                                        val msg = MpvNativeLibrary.MpvEventLogMessage(logPtr)
+                                        forwardMpvLogMessage(msg)
+                                    }
                                 }
-                            }
-                            MpvNativeLibrary.MPV_EVENT_FILE_LOADED,
-                            MpvNativeLibrary.MPV_EVENT_PLAYBACK_RESTART -> {
-                                if (event.event_id == MpvNativeLibrary.MPV_EVENT_FILE_LOADED) {
-                                    Logger.i(TAG, "libmpv file loaded successfully")
+                                MpvNativeLibrary.MPV_EVENT_START_FILE -> {
+                                    Logger.d(TAG, "libmpv started loading file")
+                                    _state.update {
+                                        it.copy(status = PlaybackStatus.LOADING, isBuffering = true)
+                                    }
                                 }
-                                val pausedRef = IntByReference()
-                                val rc =
-                                    lib.mpv_get_property(
-                                        handle,
-                                        "pause",
-                                        MpvNativeLibrary.MPV_FORMAT_FLAG,
-                                        pausedRef,
-                                    )
-                                val isNowPlaying = if (rc >= 0) pausedRef.value == 0 else true
-                                _state.update {
-                                    it.copy(
-                                        status = PlaybackStatus.READY,
-                                        isBuffering = false,
-                                        isPlaying = isNowPlaying,
-                                    )
-                                }
-                                frameSignal.trySend(Unit)
-                            }
-                            MpvNativeLibrary.MPV_EVENT_END_FILE -> {
-                                val endData = event.data?.let(MpvNativeLibrary::MpvEventEndFile)
-                                when (endData?.reason) {
-                                    MpvNativeLibrary.MPV_END_FILE_REASON_ERROR -> {
-                                        val errText = lib.mpv_error_string(endData.error)
-                                        Logger.e(
-                                            TAG,
-                                            "libmpv playback ended with error: ${errText ?: endData.error}",
+                                MpvNativeLibrary.MPV_EVENT_FILE_LOADED,
+                                MpvNativeLibrary.MPV_EVENT_PLAYBACK_RESTART -> {
+                                    if (event.event_id == MpvNativeLibrary.MPV_EVENT_FILE_LOADED) {
+                                        Logger.i(TAG, "libmpv file loaded successfully")
+                                    }
+                                    val pausedRef = IntByReference()
+                                    val rc =
+                                        lib.mpv_get_property(
+                                            handle,
+                                            "pause",
+                                            MpvNativeLibrary.MPV_FORMAT_FLAG,
+                                            pausedRef,
                                         )
-                                        _state.update {
-                                            it.copy(
-                                                status = PlaybackStatus.ERROR,
-                                                isPlaying = false,
-                                                isBuffering = false,
-                                                errorMessage = errText,
-                                            )
-                                        }
+                                    val isNowPlaying = if (rc >= 0) pausedRef.value == 0 else true
+                                    if (isNowPlaying) {
+                                        timerResolution.acquire()
+                                    } else {
+                                        timerResolution.release()
                                     }
-                                    MpvNativeLibrary.MPV_END_FILE_REASON_EOF -> {
-                                        Logger.i(TAG, "libmpv reached end of file (EOF)")
-                                        _state.update {
-                                            it.copy(
-                                                status = PlaybackStatus.ENDED,
-                                                isPlaying = false,
-                                                isBuffering = false,
+                                    _state.update {
+                                        it.copy(
+                                            status = PlaybackStatus.READY,
+                                            isBuffering = false,
+                                            isPlaying = isNowPlaying,
+                                        )
+                                    }
+                                    signalRenderFrame()
+                                }
+                                MpvNativeLibrary.MPV_EVENT_END_FILE -> {
+                                    val endData = event.data?.let(MpvNativeLibrary::MpvEventEndFile)
+                                    when (endData?.reason) {
+                                        MpvNativeLibrary.MPV_END_FILE_REASON_ERROR -> {
+                                            timerResolution.release()
+                                            val errText = lib.mpv_error_string(endData.error)
+                                            Logger.e(
+                                                TAG,
+                                                "libmpv playback ended with error: ${errText ?: endData.error}",
                                             )
+                                            _state.update {
+                                                it.copy(
+                                                    status = PlaybackStatus.ERROR,
+                                                    isPlaying = false,
+                                                    isBuffering = false,
+                                                    errorMessage = errText,
+                                                )
+                                            }
+                                        }
+                                        MpvNativeLibrary.MPV_END_FILE_REASON_EOF -> {
+                                            timerResolution.release()
+                                            Logger.i(TAG, "libmpv reached end of file (EOF)")
+                                            _state.update {
+                                                it.copy(
+                                                    status = PlaybackStatus.ENDED,
+                                                    isPlaying = false,
+                                                    isBuffering = false,
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            MpvNativeLibrary.MPV_EVENT_PROPERTY_CHANGE -> {
-                                val propPtr = event.data ?: continue
-                                val prop = MpvNativeLibrary.MpvEventProperty(propPtr)
-                                handlePropertyChange(prop)
+                                MpvNativeLibrary.MPV_EVENT_PROPERTY_CHANGE -> {
+                                    val propPtr = event.data ?: continue
+                                    val prop = MpvNativeLibrary.MpvEventProperty(propPtr)
+                                    handlePropertyChange(prop)
+                                }
                             }
                         }
+                    } finally {
+                        eventLoopThread = null
+                        doneLatch.countDown()
                     }
-                } finally {
-                    eventLoopThread = null
-                    doneLatch.countDown()
-                }
-            }
-        job.invokeOnCompletion { doneLatch.countDown() }
-        eventLoopJob = job
+                },
+                "FindroidMpvEvents",
+            )
+        thread.isDaemon = true
+        thread.priority = (Thread.NORM_PRIORITY + 2).coerceAtMost(Thread.MAX_PRIORITY)
+        eventLoopThread = thread
+        thread.start()
     }
 
     private fun handlePropertyChange(prop: MpvNativeLibrary.MpvEventProperty) {
@@ -1178,6 +1235,11 @@ class DesktopMpvPlayerController(
             "pause" ->
                 if (prop.format == MpvNativeLibrary.MPV_FORMAT_FLAG) {
                     val paused = ptr.getInt(0) != 0
+                    if (paused) {
+                        timerResolution.release()
+                    } else {
+                        timerResolution.acquire()
+                    }
                     _state.update { it.copy(isPlaying = !paused) }
                 }
             "paused-for-cache" ->
@@ -1510,8 +1572,8 @@ class DesktopMpvPlayerController(
         private const val PROGRESS_REPORT_INTERVAL_MS = 10_000L
         private const val TIME_POS_THROTTLE_MS = 250L
         private const val TELEMETRY_THROTTLE_MS = 500L
-        private const val SYSTEM_VOLUME_POLL_ACTIVE_MS = 150L
-        private const val SYSTEM_VOLUME_POLL_IDLE_MS = 500L
+        private const val SYSTEM_VOLUME_POLL_ACTIVE_MS = 500L
+        private const val SYSTEM_VOLUME_POLL_IDLE_MS = 1000L
         private const val SYSTEM_VOLUME_ECHO_GUARD_MS = 250L
         private const val EVENT_LOOP_SHUTDOWN_TIMEOUT_MS = 500L
         private const val DEFAULT_HWDEC = "auto-copy"
@@ -1531,10 +1593,11 @@ class DesktopMpvPlayerController(
                 "vd-lavc-threads" to "0",
                 "framedrop" to "vo",
                 "cache" to "yes",
+                "demuxer-thread" to "yes",
                 "demuxer-max-bytes" to "64MiB",
                 "demuxer-max-back-bytes" to "16MiB",
                 "demuxer-readahead-secs" to "20",
-                "audio-buffer" to "0.2",
+                "audio-buffer" to "0.5",
                 "keep-open" to "yes",
                 "osc" to "no",
                 "osd-level" to "0",

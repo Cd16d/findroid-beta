@@ -17,8 +17,15 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
+import javax.imageio.ImageIO
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.model.api.MediaStreamProtocol
 import org.junit.Assert.assertEquals
@@ -738,6 +745,120 @@ class DesktopPlaybackHelperTest {
                 tempFile.delete()
             }
         }
+
+    @Test
+    fun `calculateDesktopTrickplayCardWidth clamps aspect ratio matching Android`() {
+        val info16x9 =
+            FindroidTrickplayInfo(
+                width = 320,
+                height = 180,
+                tileWidth = 10,
+                tileHeight = 10,
+                thumbnailCount = 10,
+                interval = 10_000,
+                bandwidth = 0,
+            )
+        assertEquals(
+            110f * (320f / 180f),
+            calculateDesktopTrickplayCardWidth(info16x9, null).value,
+            0.05f,
+        )
+        assertEquals(
+            110f * 2.75f,
+            calculateDesktopTrickplayCardWidth(info16x9.copy(width = 800, height = 100), null)
+                .value,
+            0.05f,
+        )
+        assertEquals(
+            110f * 0.75f,
+            calculateDesktopTrickplayCardWidth(null, 0.2f).value,
+            0.05f,
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `DesktopTrickplayCache persists sheets to disk, serves sync hits, and retries transient failures`() =
+        runTest {
+            val cacheDir = Files.createTempDirectory("findroid-trickplay-test").toFile()
+            try {
+                val pngBytes = createSampleTrickplayPng(640, 180)
+                assertTrue(pngBytes.size >= 128)
+                val itemId = Uuid.random()
+                val info =
+                    FindroidTrickplayInfo(
+                        width = 320,
+                        height = 180,
+                        tileWidth = 2,
+                        tileHeight = 1,
+                        thumbnailCount = 4,
+                        interval = 10_000,
+                        bandwidth = 100_000,
+                    )
+
+                // Transient failure on first sheet call succeeds on retry
+                val repo1 = mockk<JellyfinRepository>()
+                var sheet0Attempts = 0
+                coEvery { repo1.getTrickplayData(itemId, 320, 0) } answers
+                    {
+                        sheet0Attempts++
+                        if (sheet0Attempts == 1) null else pngBytes
+                    }
+                coEvery { repo1.getTrickplayData(itemId, 320, 1) } returns pngBytes
+
+                val cache1 =
+                    DesktopTrickplayCache(
+                        repository = repo1,
+                        itemId = itemId,
+                        info = info,
+                        mediaSourceId = "src1",
+                        cacheDir = cacheDir,
+                    )
+                assertNull(cache1.getCachedThumbnail(0L))
+                val frame1 = cache1.getThumbnail(15_000L)
+                assertNotNull(frame1)
+                assertEquals(320, frame1!!.srcOffset.x)
+                assertEquals(320, frame1.srcSize.width)
+                assertEquals(180, frame1.srcSize.height)
+                assertEquals(2, sheet0Attempts)
+                // Subsequent lookup is served synchronously from memory
+                assertNotNull(cache1.getCachedThumbnail(5_000L))
+                cache1.release()
+
+                // A fresh cache instance loads sheet 0 straight from disk without calling network
+                val repo2 = mockk<JellyfinRepository>()
+                coEvery { repo2.getTrickplayData(any(), any(), any()) } returns null
+                val dispatcher = StandardTestDispatcher(testScheduler)
+                val cache2 =
+                    DesktopTrickplayCache(
+                        repository = repo2,
+                        itemId = itemId,
+                        info = info,
+                        mediaSourceId = "src1",
+                        cacheDir = cacheDir,
+                        dispatcher = dispatcher,
+                    )
+                val frameFromDisk = cache2.getThumbnail(0L)
+                advanceUntilIdle()
+                assertNotNull(frameFromDisk)
+                coVerify(exactly = 0) { repo2.getTrickplayData(itemId, 320, 0) }
+                cache2.release()
+            } finally {
+                cacheDir.deleteRecursively()
+            }
+        }
+
+    private fun createSampleTrickplayPng(width: Int, height: Int): ByteArray {
+        val img = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                img.setRGB(x, y, ((x % 256) shl 16) or ((y % 256) shl 8) or ((x + y) % 256))
+            }
+        }
+        val baos = ByteArrayOutputStream()
+        ImageIO.write(img, "png", baos)
+        return baos.toByteArray()
+    }
 
     private fun stream(
         index: Int,

@@ -41,10 +41,6 @@ object DesktopDeviceCapabilities {
         if (!isWindowsOs()) return true
         return runCatching {
                 val api = user32 ?: return@runCatching true
-                // SM_CONVERTIBLESLATEMODE returns 0 in tablet/slate mode (e.g., detached Surface).
-                if (api.GetSystemMetrics(SM_CONVERTIBLESLATEMODE) == 0) {
-                    return@runCatching false
-                }
 
                 // RAWINPUTDEVICELIST is HANDLE + DWORD (+ 4-byte padding on 64-bit) = 2 * pointer
                 // size.

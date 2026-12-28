@@ -1,6 +1,9 @@
 package dev.jdtech.jellyfin.desktop.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -9,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,42 +35,57 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.core.presentation.theme.PaletteGreen
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.about
 import dev.jdtech.jellyfin.desktop.resources.account_footer
 import dev.jdtech.jellyfin.desktop.resources.account_locked
 import dev.jdtech.jellyfin.desktop.resources.add_account
-import dev.jdtech.jellyfin.desktop.resources.cancel
 import dev.jdtech.jellyfin.desktop.resources.close_menu
 import dev.jdtech.jellyfin.desktop.resources.github
 import dev.jdtech.jellyfin.desktop.resources.hi_user
@@ -84,10 +104,10 @@ import dev.jdtech.jellyfin.desktop.resources.manage_account
 import dev.jdtech.jellyfin.desktop.resources.manage_accounts
 import dev.jdtech.jellyfin.desktop.resources.offline_mode
 import dev.jdtech.jellyfin.desktop.resources.quick_connect
-import dev.jdtech.jellyfin.desktop.resources.quick_connect_authorize
+import dev.jdtech.jellyfin.desktop.resources.quick_connect_authenticate
+import dev.jdtech.jellyfin.desktop.resources.quick_connect_authenticated
 import dev.jdtech.jellyfin.desktop.resources.quick_connect_error
 import dev.jdtech.jellyfin.desktop.resources.quick_connect_prompt
-import dev.jdtech.jellyfin.desktop.resources.quick_connect_success
 import dev.jdtech.jellyfin.desktop.resources.sponsor_project
 import dev.jdtech.jellyfin.desktop.resources.support_kofi
 import dev.jdtech.jellyfin.desktop.resources.switch_account
@@ -95,9 +115,11 @@ import dev.jdtech.jellyfin.desktop.resources.user_default
 import dev.jdtech.jellyfin.desktop.resources.view_source_code
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.models.getProfileImageUrl
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -137,7 +159,7 @@ fun DesktopAccountMenuOverlay(
 
     LaunchedEffect(quickConnectSuccess) {
         if (quickConnectSuccess == true && showQuickConnectDialog) {
-            delay(1000.milliseconds)
+            delay(1200.milliseconds)
             showQuickConnectDialog = false
             onClearQuickConnect()
         }
@@ -214,58 +236,325 @@ fun DesktopAccountMenuOverlay(
 
     if (showQuickConnectDialog) {
         var code by remember { mutableStateOf("") }
-        AlertDialog(
+        Dialog(
             onDismissRequest = {
                 showQuickConnectDialog = false
                 onClearQuickConnect()
             },
-            title = { Text(stringResource(Res.string.quick_connect)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(Res.string.quick_connect_prompt))
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = {
-                            code = it
-                            if (quickConnectSuccess != null) onClearQuickConnect()
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    when (quickConnectSuccess) {
-                        true ->
-                            Text(
-                                text = stringResource(Res.string.quick_connect_success),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        false ->
-                            Text(
-                                text = stringResource(Res.string.quick_connect_error),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        null -> Unit
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 12.dp,
+                modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+            ) {
+                DesktopQuickConnectCodeInput(
+                    code = code,
+                    onCodeChange = {
+                        code = it
+                        if (quickConnectSuccess != null) onClearQuickConnect()
+                    },
+                    onSubmit = {
+                        if (
+                            code.length == 6 &&
+                                !isQuickConnectLoading &&
+                                quickConnectSuccess != true
+                        ) {
+                            onQuickConnectSubmit(code)
+                        }
+                    },
+                    isLoading = isQuickConnectLoading,
+                    isError = quickConnectSuccess == false,
+                    isSuccess = quickConnectSuccess == true,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Desktop Quick Connect 6-digit input dialog content matching Android's `QuickConnectCodeInput`:
+ * digit boxes, animated error shake, staggered wave bounce on success, and full-width pill button.
+ */
+@Composable
+fun DesktopQuickConnectCodeInput(
+    code: String,
+    onCodeChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    isError: Boolean = false,
+    isSuccess: Boolean = false,
+) {
+    val isComplete = code.length == 6
+
+    val textFieldState = rememberTextFieldState(initialText = code)
+    val currentCode by rememberUpdatedState(code)
+    val currentOnCodeChange by rememberUpdatedState(onCodeChange)
+
+    LaunchedEffect(code) {
+        if (textFieldState.text.toString() != code) {
+            textFieldState.setTextAndPlaceCursorAtEnd(code)
+        }
+    }
+
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }
+            .collect { newCode ->
+                if (newCode != currentCode) {
+                    currentOnCodeChange(newCode)
+                }
+            }
+    }
+
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(200.milliseconds)
+        focusRequester.requestFocus()
+    }
+
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(isError) {
+        if (isError) {
+            repeat(4) {
+                shake.animateTo(10f, tween(50))
+                shake.animateTo(-10f, tween(50))
+            }
+            shake.animateTo(0f, tween(50))
+        }
+    }
+
+    val waveOffsets = remember { List(6) { Animatable(0f) } }
+    val waveScales = remember { List(6) { Animatable(1f) } }
+    LaunchedEffect(isSuccess) {
+        if (isSuccess) {
+            waveOffsets.forEachIndexed { index, animatable ->
+                launch {
+                    delay((index * 100).milliseconds)
+                    launch {
+                        waveScales[index].animateTo(1.2f, tween(200, easing = FastOutSlowInEasing))
+                        waveScales[index].animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+                    }
+                    animatable.animateTo(-20f, tween(200, easing = FastOutSlowInEasing))
+                    animatable.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(Res.string.quick_connect),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(Res.string.quick_connect_prompt),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+
+        BasicTextField(
+            state = textFieldState,
+            inputTransformation =
+                InputTransformation {
+                    if (length > 6 || !asCharSequence().all { it.isDigit() }) {
+                        revertAllChanges()
+                    }
+                },
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+            onKeyboardAction = { onSubmit() },
+            lineLimits = TextFieldLineLimits.SingleLine,
+            modifier =
+                Modifier.focusRequester(focusRequester).offset {
+                    IntOffset(shake.value.roundToInt(), 0)
+                },
+            decorator = { innerTextField ->
+                Box {
+                    Box(modifier = Modifier.size(0.dp).alpha(0f)) { innerTextField() }
+                    Row(
+                        modifier =
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { focusRequester.requestFocus() },
+                            ),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(6) { index ->
+                            val char = code.getOrNull(index)
+                            val isFocused = index == code.length
+
+                            val targetBackgroundColor =
+                                when {
+                                    isSuccess -> PaletteGreen.copy(alpha = 0.2f)
+                                    isError -> MaterialTheme.colorScheme.errorContainer
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                }
+                            val backgroundColor by
+                                animateColorAsState(
+                                    targetBackgroundColor,
+                                    label = "desktopQuickConnectBg",
+                                )
+
+                            val targetTextColor =
+                                when {
+                                    isSuccess && char != null -> PaletteGreen
+                                    isError && char != null -> MaterialTheme.colorScheme.error
+                                    char != null -> MaterialTheme.colorScheme.onSurface
+                                    else ->
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = 0.4f,
+                                        )
+                                }
+                            val textColor by
+                                animateColorAsState(
+                                    targetTextColor,
+                                    label = "desktopQuickConnectText",
+                                )
+
+                            Box(
+                                modifier =
+                                    Modifier.size(width = 40.dp, height = 56.dp)
+                                        .graphicsLayer {
+                                            translationY = waveOffsets[index].value.dp.toPx()
+                                            scaleX = waveScales[index].value
+                                            scaleY = waveScales[index].value
+                                        }
+                                        .background(backgroundColor, MaterialTheme.shapes.small)
+                                        .border(
+                                            width = 2.dp,
+                                            color =
+                                                if (isFocused) MaterialTheme.colorScheme.primary
+                                                else Color.Transparent,
+                                            shape = MaterialTheme.shapes.small,
+                                        ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = char?.toString() ?: "-",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = textColor,
+                                )
+                            }
+                        }
                     }
                 }
             },
-            confirmButton = {
-                Button(
-                    enabled = code.isNotBlank() && !isQuickConnectLoading,
-                    onClick = { onQuickConnectSubmit(code.trim()) },
-                ) {
-                    Text(stringResource(Res.string.quick_connect_authorize))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showQuickConnectDialog = false
-                        onClearQuickConnect()
-                    },
-                ) {
-                    Text(stringResource(Res.string.cancel))
-                }
-            },
         )
+
+        if (isError) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = stringResource(Res.string.quick_connect_error),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onSubmit,
+                enabled = isComplete && !isLoading && !isSuccess,
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+            ) {
+                Text(
+                    text =
+                        stringResource(
+                            if (isSuccess) Res.string.quick_connect_authenticated
+                            else Res.string.quick_connect_authenticate,
+                        ),
+                )
+            }
+            if (isLoading) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(20.dp).align(Alignment.CenterStart).offset(x = 16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopQuickConnectEmptyPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DesktopQuickConnectCodeInput(code = "", onCodeChange = {}, onSubmit = {})
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopQuickConnectFilledPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DesktopQuickConnectCodeInput(code = "123456", onCodeChange = {}, onSubmit = {})
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopQuickConnectLoadingPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DesktopQuickConnectCodeInput(
+                code = "123456",
+                onCodeChange = {},
+                onSubmit = {},
+                isLoading = true,
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopQuickConnectErrorPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DesktopQuickConnectCodeInput(
+                code = "123456",
+                onCodeChange = {},
+                onSubmit = {},
+                isError = true,
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopQuickConnectSuccessPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DesktopQuickConnectCodeInput(
+                code = "123456",
+                onCodeChange = {},
+                onSubmit = {},
+                isSuccess = true,
+            )
+        }
     }
 }
 

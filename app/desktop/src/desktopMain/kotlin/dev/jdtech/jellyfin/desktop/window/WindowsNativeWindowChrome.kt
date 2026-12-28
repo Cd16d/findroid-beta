@@ -451,27 +451,53 @@ object WindowsNativeWindowChrome {
         val y = ((lParam ushr 16) and 0xFFFFL).toShort().toInt()
         val rect = IntArray(4)
         if (!u32.GetWindowRect(hwnd, rect)) return null
-        val left = rect[0]
-        val top = rect[1]
-        val right = rect[2]
-        val bottom = rect[3]
-        val border = ((6 * dpiFor(u32, hwnd)) / 96).coerceAtLeast(5)
+        return resolveResizeBorderHitTest(
+            x = x,
+            y = y,
+            left = rect[0],
+            top = rect[1],
+            right = rect[2],
+            bottom = rect[3],
+            dpi = dpiFor(u32, hwnd),
+        )
+    }
+}
 
-        val onLeft = x in left until (left + border)
-        val onRight = x in (right - border)..right
-        val onTop = y in top until (top + border)
-        val onBottom = y in (bottom - border)..bottom
+/**
+ * Resolves Win32 `WM_NCHITTEST` resize border hit codes for a floating window, excluding the
+ * top-end close button zone so hovering or clicking `×` works flush to the corner.
+ */
+internal fun resolveResizeBorderHitTest(
+    x: Int,
+    y: Int,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    dpi: Int,
+): Int? {
+    val safeDpi = dpi.coerceAtLeast(96)
+    val closeZoneWidth = (54 * safeDpi) / 96
+    val closeZoneHeight = (52 * safeDpi) / 96
+    if (x in (right - closeZoneWidth)..right && y in top until (top + closeZoneHeight)) {
+        return null
+    }
 
-        return when {
-            onTop && onLeft -> HTTOPLEFT
-            onTop && onRight -> HTTOPRIGHT
-            onBottom && onLeft -> HTBOTTOMLEFT
-            onBottom && onRight -> HTBOTTOMRIGHT
-            onLeft -> HTLEFT
-            onRight -> HTRIGHT
-            onTop -> HTTOP
-            onBottom -> HTBOTTOM
-            else -> null
-        }
+    val border = ((6 * safeDpi) / 96).coerceAtLeast(5)
+    val onLeft = x in left until (left + border)
+    val onRight = x in (right - border)..right
+    val onTop = y in top until (top + border)
+    val onBottom = y in (bottom - border)..bottom
+
+    return when {
+        onTop && onLeft -> HTTOPLEFT
+        onTop && onRight -> HTTOPRIGHT
+        onBottom && onLeft -> HTBOTTOMLEFT
+        onBottom && onRight -> HTBOTTOMRIGHT
+        onLeft -> HTLEFT
+        onRight -> HTRIGHT
+        onTop -> HTTOP
+        onBottom -> HTBOTTOM
+        else -> null
     }
 }

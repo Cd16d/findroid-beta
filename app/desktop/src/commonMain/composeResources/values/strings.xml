@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Findroid</string>
+    <string name="app_name">Findroid Beta</string>
 
     <!-- Header & Window Controls -->
     <string name="nav_back">Back</string>
@@ -44,6 +44,8 @@
     <string name="quick_connect_authorize">Authorize</string>
     <string name="quick_connect_success">Authorized</string>
     <string name="quick_connect_error">Invalid code</string>
+    <string name="quick_connect_authenticate">Authenticate</string>
+    <string name="quick_connect_authenticated">Authenticated</string>
     <string name="settings">Settings</string>
     <string name="about">About</string>
     <string name="github">GitHub</string>
@@ -51,7 +53,7 @@
     <string name="support_kofi">Ko-fi</string>
     <string name="sponsor_project">Sponsor project</string>
     <string name="offline_mode">Offline</string>
-    <string name="account_footer">Findroid</string>
+    <string name="account_footer">Findroid Beta</string>
     <string name="syncplay_active_summary">%1$s (%2$d)</string>
 
     <!-- Home & Library -->
@@ -601,6 +603,26 @@
     <string name="server_network_move_down">Move down</string>
     <string name="server_network_save">Save</string>
     <string name="server_network_clear">Clear</string>
+    <string name="server_network_current_address">Current server address</string>
+    <string name="server_network_unreachable">Server unreachable</string>
+    <string name="server_network_auto_switch_title">Automatic URL switching</string>
+    <string name="server_network_auto_switch_summary">Automatically switch between local and external addresses based on reachability</string>
+    <string name="server_network_local_title">Local network</string>
+    <string name="server_network_local_info">Used first when connected via Wi-Fi, Ethernet, or VPN. Falls back automatically if unreachable.</string>
+    <string name="server_network_local_not_configured">Not configured</string>
+    <string name="server_network_local_endpoint_title">Local endpoint</string>
+    <string name="server_network_external_title">External network</string>
+    <string name="server_network_external_info">Tried in order from top to bottom when the local endpoint is unavailable.</string>
+    <string name="server_network_no_external">No external endpoints configured</string>
+    <string name="server_network_add_endpoint">Add endpoint</string>
+    <string name="server_network_edit_endpoint">Edit endpoint</string>
+    <string name="server_network_external_hint">https://jellyfin.example.com</string>
+    <string name="server_network_invalid_url">Enter a valid http:// or https:// URL</string>
+    <string name="server_network_unreachable_warning">Server could not be reached at this address. Click Save anyway to keep it.</string>
+    <string name="server_network_save_anyway">Save anyway</string>
+    <string name="server_network_edit">Edit</string>
+    <string name="server_network_delete">Delete</string>
+    <string name="server_network_add">Add</string>
 
     <!-- Phase 3: Player Parity -->
     <string name="player_quality_1080p">1080p (10 Mbps)</string>
@@ -909,4 +931,18 @@
     <string name="shortcut_keys_jump_pct">0–9</string>
     <string name="shortcut_keys_skip_segment">S</string>
     <string name="shortcut_keys_escape">Esc</string>
+    <string name="player_segment_intro">Intro</string>
+    <string name="player_segment_outro">Outro</string>
+    <string name="player_segment_recap">Recap</string>
+    <string name="player_segment_preview">Preview</string>
+    <string name="player_segment_commercial">Commercial</string>
+    <string name="titlebar_refresh_tooltip">Refresh (F5 / Ctrl+R)</string>
+    <string name="settings_seg_action_do_nothing">Do nothing</string>
+    <string name="settings_seg_mode_pip">Only in Picture-in-Picture (otherwise show button)</string>
+    <string name="settings_seg_choose_color">Choose segment color</string>
+    <string name="settings_seg_color_default">No color (use bar default)</string>
+    <string name="settings_seg_duration_always">Always</string>
+    <string name="settings_seg_when_auto_skip">When to auto skip</string>
+    <string name="settings_seg_display_duration">Display skip button for</string>
+    <string name="settings_seg_next_threshold_label">Skip to next episode threshold</string>
 </resources>

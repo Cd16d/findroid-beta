@@ -185,6 +185,57 @@ fun DesktopSyncPlayDialog(
     }
 }
 
+/**
+ * Floating right-hand side panel for managing desktop SyncPlay rooms inside the main shell,
+ * matching the detached rounded surface of the Connect and expanded Cast panels.
+ */
+@Composable
+fun DesktopSyncPlaySidePanel(
+    state: SyncPlayState,
+    @Suppress("UNUSED_PARAMETER") telemetry: SyncPlayTimeTelemetry = SyncPlayTimeTelemetry(),
+    defaultGroupName: String = "",
+    isOffline: Boolean = false,
+    isCastConnected: Boolean = false,
+    isInPlayer: Boolean = false,
+    onRefresh: () -> Unit,
+    onReconnect: () -> Unit = {},
+    onRejoinStream: () -> Unit = {},
+    onCreateGroup: (String) -> Unit,
+    onJoinGroup: (Uuid) -> Unit,
+    onLeaveGroup: () -> Unit,
+    onUpdateExtraOffset: (Long) -> Unit = {},
+    onClearError: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        DesktopSyncPlayInnerContent(
+            state = state,
+            telemetry = telemetry,
+            defaultGroupName = defaultGroupName,
+            isOffline = isOffline,
+            isCastConnected = isCastConnected,
+            isInPlayer = isInPlayer,
+            onRefresh = onRefresh,
+            onReconnect = onReconnect,
+            onRejoinStream = onRejoinStream,
+            onCreateGroup = onCreateGroup,
+            onJoinGroup = onJoinGroup,
+            onLeaveGroup = onLeaveGroup,
+            onUpdateExtraOffset = onUpdateExtraOffset,
+            onClearError = onClearError,
+            onDismiss = onClose,
+            isSidePanel = true,
+        )
+    }
+}
+
 @Composable
 private fun DesktopSyncPlayDialogContent(
     state: SyncPlayState,
@@ -203,9 +254,6 @@ private fun DesktopSyncPlayDialogContent(
     onClearError: () -> Unit = {},
     onDismiss: () -> Unit = {},
 ) {
-    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-    val isLoading = state.isLoadingGroups || state.isBusy
-
     Surface(
         shape = CentralShapes.Dialog,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -213,140 +261,188 @@ private fun DesktopSyncPlayDialogContent(
         shadowElevation = 16.dp,
         modifier = Modifier.widthIn(min = 440.dp, max = 540.dp).fillMaxWidth(),
     ) {
+        DesktopSyncPlayInnerContent(
+            state = state,
+            telemetry = telemetry,
+            defaultGroupName = defaultGroupName,
+            isOffline = isOffline,
+            isCastConnected = isCastConnected,
+            isInPlayer = isInPlayer,
+            onRefresh = onRefresh,
+            onReconnect = onReconnect,
+            onRejoinStream = onRejoinStream,
+            onCreateGroup = onCreateGroup,
+            onJoinGroup = onJoinGroup,
+            onLeaveGroup = onLeaveGroup,
+            onUpdateExtraOffset = onUpdateExtraOffset,
+            onClearError = onClearError,
+            onDismiss = onDismiss,
+            isSidePanel = false,
+        )
+    }
+}
+
+@Composable
+private fun DesktopSyncPlayInnerContent(
+    state: SyncPlayState,
+    @Suppress("UNUSED_PARAMETER") telemetry: SyncPlayTimeTelemetry = SyncPlayTimeTelemetry(),
+    defaultGroupName: String = "",
+    isOffline: Boolean = false,
+    isCastConnected: Boolean = false,
+    isInPlayer: Boolean = false,
+    onRefresh: () -> Unit = {},
+    onReconnect: () -> Unit = {},
+    onRejoinStream: () -> Unit = {},
+    onCreateGroup: (String) -> Unit = {},
+    onJoinGroup: (Uuid) -> Unit = {},
+    onLeaveGroup: () -> Unit = {},
+    onUpdateExtraOffset: (Long) -> Unit = {},
+    onClearError: () -> Unit = {},
+    onDismiss: () -> Unit = {},
+    isSidePanel: Boolean = false,
+) {
+    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+    val isLoading = state.isLoadingGroups || state.isBusy
+
+    Column(
+        modifier =
+            Modifier.then(if (isSidePanel) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .padding(if (isSidePanel) 20.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier.size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_syncplay),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(Res.string.syncplay_title),
+                    style =
+                        if (isSidePanel) MaterialTheme.typography.titleLarge
+                        else MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(Res.string.syncplay_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (isSidePanel) 2 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_x),
+                    contentDescription = stringResource(Res.string.close),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        // Scrollable body
         Column(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .then(if (isSidePanel) Modifier.weight(1f) else Modifier.heightIn(max = 520.dp))
+                    .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Dialog header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier =
-                        Modifier.size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_syncplay),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(Res.string.syncplay_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(Res.string.syncplay_description),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_x),
-                        contentDescription = stringResource(Res.string.close),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+            if (isCastConnected) {
+                SyncPlayNoticeCard(
+                    text = stringResource(Res.string.syncplay_cast_active_notice),
+                    iconRes = Res.drawable.ic_cast,
+                    border = cardBorder,
+                )
+            } else if (isOffline) {
+                SyncPlayNoticeCard(
+                    text = stringResource(Res.string.syncplay_offline_notice),
+                    iconRes = Res.drawable.ic_server_off,
+                    border = cardBorder,
+                )
+            } else if (state.accessType == SyncPlayUserAccessType.NONE) {
+                SyncPlayNoticeCard(
+                    text = stringResource(Res.string.syncplay_no_permission),
+                    iconRes = Res.drawable.ic_syncplay,
+                    border = cardBorder,
+                )
             }
 
-            // Scrollable body
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .heightIn(max = 520.dp)
-                        .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (isCastConnected) {
-                    SyncPlayNoticeCard(
-                        text = stringResource(Res.string.syncplay_cast_active_notice),
-                        iconRes = Res.drawable.ic_cast,
-                        border = cardBorder,
-                    )
-                } else if (isOffline) {
-                    SyncPlayNoticeCard(
-                        text = stringResource(Res.string.syncplay_offline_notice),
-                        iconRes = Res.drawable.ic_server_off,
-                        border = cardBorder,
-                    )
-                } else if (state.accessType == SyncPlayUserAccessType.NONE) {
-                    SyncPlayNoticeCard(
-                        text = stringResource(Res.string.syncplay_no_permission),
-                        iconRes = Res.drawable.ic_syncplay,
-                        border = cardBorder,
-                    )
-                }
-
-                if (state.errorMessage != null) {
-                    Surface(
-                        shape = CentralShapes.GroupSingle,
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        border = cardBorder,
-                        modifier = Modifier.fillMaxWidth(),
+            if (state.errorMessage != null) {
+                Surface(
+                    shape = CentralShapes.GroupSingle,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Text(
+                            text = state.errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                onClearError()
+                                onRefresh()
+                            },
                         ) {
                             Text(
-                                text = state.errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = stringResource(Res.string.retry),
                                 color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
                             )
-                            TextButton(
-                                onClick = {
-                                    onClearError()
-                                    onRefresh()
-                                },
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.retry),
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                            }
                         }
                     }
                 }
+            }
 
-                val activeGroup = state.activeGroup
-                if (activeGroup == null) {
-                    SyncPlayLobbySection(
-                        state = state,
-                        isLoading = isLoading,
-                        defaultGroupName = defaultGroupName,
-                        canInteract = !isOffline && !isCastConnected && state.canJoinGroup,
-                        canCreate = !isOffline && !isCastConnected && state.canCreateGroup,
-                        cardBorder = cardBorder,
-                        onRefresh = onRefresh,
-                        onCreateGroup = onCreateGroup,
-                        onJoinGroup = onJoinGroup,
-                    )
-                } else {
-                    SyncPlayActiveGroupSection(
-                        state = state,
-                        group = activeGroup,
-                        isLoading = isLoading,
-                        isInPlayer = isInPlayer,
-                        canRefresh = !isOffline && !isCastConnected,
-                        cardBorder = cardBorder,
-                        onReconnect = onReconnect,
-                        onRejoinStream = onRejoinStream,
-                        onUpdateExtraOffset = onUpdateExtraOffset,
-                        onLeaveGroup = onLeaveGroup,
-                    )
-                }
+            val activeGroup = state.activeGroup
+            if (activeGroup == null) {
+                SyncPlayLobbySection(
+                    state = state,
+                    isLoading = isLoading,
+                    defaultGroupName = defaultGroupName,
+                    canInteract = !isOffline && !isCastConnected && state.canJoinGroup,
+                    canCreate = !isOffline && !isCastConnected && state.canCreateGroup,
+                    cardBorder = cardBorder,
+                    onRefresh = onRefresh,
+                    onCreateGroup = onCreateGroup,
+                    onJoinGroup = onJoinGroup,
+                )
+            } else {
+                SyncPlayActiveGroupSection(
+                    state = state,
+                    group = activeGroup,
+                    isLoading = isLoading,
+                    isInPlayer = isInPlayer,
+                    canRefresh = !isOffline && !isCastConnected,
+                    cardBorder = cardBorder,
+                    onReconnect = onReconnect,
+                    onRejoinStream = onRejoinStream,
+                    onUpdateExtraOffset = onUpdateExtraOffset,
+                    onLeaveGroup = onLeaveGroup,
+                )
             }
         }
     }
@@ -1380,6 +1476,39 @@ private fun DesktopSyncPlayActiveInPlayerPreview() {
                             ),
                     ),
                 isInPlayer = true,
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun DesktopSyncPlaySidePanelPreview() {
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.size(380.dp, 640.dp).padding(12.dp)) {
+            DesktopSyncPlaySidePanel(
+                state =
+                    SyncPlayState(
+                        connectionStatus = SyncPlayConnectionStatus.CONNECTED,
+                        activeGroup =
+                            SyncPlayGroup(
+                                groupId = Uuid.random(),
+                                groupName = "Movie Night",
+                                state = GroupStateType.PLAYING,
+                                participants = listOf("David", "Alice"),
+                            ),
+                        participants =
+                            listOf(
+                                SyncPlayParticipant(username = "David", isCurrentUser = true),
+                                SyncPlayParticipant(username = "Alice"),
+                            ),
+                    ),
+                onRefresh = {},
+                onCreateGroup = {},
+                onJoinGroup = {},
+                onLeaveGroup = {},
+                onClearError = {},
+                onClose = {},
             )
         }
     }

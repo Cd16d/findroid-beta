@@ -69,9 +69,9 @@ val LocalAppChromeState = compositionLocalOf<AppChromeState?> { null }
 /**
  * Full-width edge-to-edge floating application header rendered above `NavigationSuiteScaffold` in a
  * Google Play style layout: standalone Findroid icon aligned above the navigation rail (on tablet)
- * or leading edge (on phone), server pill (`ic_server` + server name) aligned with screen content,
- * optional centered bar content, and optional full-height linear gradient scrim anchored behind
- * header + filters.
+ * or leading edge (on phone), optional centered bar content, compact blue server chip (`ic_server`
+ * + server name) placed right before the account avatar, and optional full-height linear gradient
+ *   scrim anchored behind header + filters.
  */
 @Composable
 fun UnifiedAppHeader(
@@ -180,7 +180,7 @@ fun UnifiedAppHeader(
                 isSyncPlayDisconnected = isSyncPlayDisconnected,
                 onSyncPlayClick = onSyncPlayClick,
                 modifier = Modifier.weight(1f),
-                showAppLogoInServerPill = !(isNavRail && showStandaloneRailLogo),
+                showLeadingAppLogo = !(isNavRail && showStandaloneRailLogo),
                 centerContent = centerContent,
             )
         }

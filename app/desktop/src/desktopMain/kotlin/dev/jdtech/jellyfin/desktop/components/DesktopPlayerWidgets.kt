@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -61,6 +60,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.jdtech.jellyfin.core.presentation.components.ExpressiveSliderTrack
 import dev.jdtech.jellyfin.core.presentation.theme.PaletteAmber
 import dev.jdtech.jellyfin.core.presentation.theme.PaletteBlue
 import dev.jdtech.jellyfin.core.presentation.theme.PaletteBrown
@@ -555,34 +555,28 @@ fun DesktopVolumeSlider(
                     val inactiveTint =
                         if (enabled) inactiveIconColor else inactiveIconColor.copy(alpha = 0.38f)
 
-                    SliderDefaults.Track(
+                    ExpressiveSliderTrack(
                         sliderState = state,
                         enabled = enabled,
                         colors = colors,
+                        trackHeight = DesktopVolumeSliderDefaults.TrackHeight,
                         thumbTrackGapSize = DesktopVolumeSliderDefaults.ThumbTrackGapSize,
-                        drawStopIndicator = null,
-                        modifier =
-                            Modifier.height(DesktopVolumeSliderDefaults.TrackHeight)
-                                .drawWithContent {
-                                    drawContent()
-                                    val yOffset = size.height / 2f - iconSize.toSize().height / 2f
-                                    val fraction = (state.value / safeMax).coerceIn(0f, 1f)
-                                    val gapPx = DesktopVolumeSliderDefaults.ThumbTrackGapSize.toPx()
-                                    val activeEnd = size.width * fraction - gapPx
-                                    val inactiveStart = activeEnd + gapPx * 2f
-                                    val inactiveWidth = size.width - inactiveStart
-                                    drawInsetVolumeIcon(
-                                        icon = volumeIcon,
-                                        iconSize = iconSize,
-                                        iconPadding = DesktopVolumeSliderDefaults.IconPadding,
-                                        yOffset = yOffset,
-                                        activeTrackWidth = activeEnd,
-                                        inactiveTrackStart = inactiveStart,
-                                        inactiveTrackWidth = inactiveWidth,
-                                        activeIconColor = activeTint,
-                                        inactiveIconColor = inactiveTint,
-                                    )
-                                },
+                        drawStopIndicator = false,
+                        onDrawOverlay = { activeEnd, inactiveStart ->
+                            val yOffset = size.height / 2f - iconSize.toSize().height / 2f
+                            val inactiveWidth = (size.width - inactiveStart).coerceAtLeast(0f)
+                            drawInsetVolumeIcon(
+                                icon = volumeIcon,
+                                iconSize = iconSize,
+                                iconPadding = DesktopVolumeSliderDefaults.IconPadding,
+                                yOffset = yOffset,
+                                activeTrackWidth = activeEnd,
+                                inactiveTrackStart = inactiveStart,
+                                inactiveTrackWidth = inactiveWidth,
+                                activeIconColor = activeTint,
+                                inactiveIconColor = inactiveTint,
+                            )
+                        },
                     )
                 },
             )

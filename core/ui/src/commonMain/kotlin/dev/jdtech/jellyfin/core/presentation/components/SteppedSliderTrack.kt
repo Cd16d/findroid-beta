@@ -1,6 +1,7 @@
 package dev.jdtech.jellyfin.core.presentation.components
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -9,15 +10,15 @@ import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
- * Stepped Material 3 slider track that hides the stray tick dot drawn at the start edge when the
- * slider thumb rests at step `0` (`coercedValueAsFraction == 0f`).
+ * Stepped Material 3 slider track that preserves adaptive rounded end caps and hides the stray tick
+ * dot drawn at the start edge when the slider thumb rests at step `0` (`coercedValueAsFraction ==
+ * 0f`).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SteppedSliderTrack(
     sliderState: SliderState,
@@ -25,28 +26,13 @@ fun SteppedSliderTrack(
     enabled: Boolean = true,
     colors: SliderColors = SliderDefaults.colors(),
 ) {
-    val layoutDirection = LocalLayoutDirection.current
-    SliderDefaults.Track(
+    ExpressiveSliderTrack(
         sliderState = sliderState,
         modifier = modifier,
         enabled = enabled,
         colors = colors,
-        drawTick = { offset, color ->
-            val isAtStartEdge =
-                if (layoutDirection == LayoutDirection.Rtl) {
-                    offset.x >= size.width - size.height
-                } else {
-                    offset.x <= size.height
-                }
-            val isSelectedStartTick = sliderState.coercedValueAsFraction == 0f && isAtStartEdge
-            if (!isSelectedStartTick) {
-                drawCircle(
-                    color = color,
-                    radius = SliderDefaults.TickSize.toPx() / 2f,
-                    center = offset,
-                )
-            }
-        },
+        drawStopIndicator = true,
+        drawTicks = true,
     )
 }
 

@@ -8,10 +8,13 @@ Findroid is organized as a modular Android project:
 
 - `:app:phone` - Main Android application target for mobile devices (phones, foldables, and tablets). Contains the phone navigation graph, main entry points, and phone-specific Compose layouts.
 - `:app:tv` - Android application target optimized for Android TV interfaces (Compose for TV).
+- `:app:desktop` - Compose Multiplatform desktop application target ("Findroid Beta") for Windows (`x64`, `arm64`) and Linux (`x64`, `arm64`).
 - `:core` - Core business logic, base models, dependency injection modules, utilities, and extensions shared across features.
+- `:core:ui` - Shared Compose Multiplatform UI components, theme, and rendering helpers used across Android and Desktop targets.
 - `:data` - Data layer containing Jellyfin SDK integrations, repositories, Room database (`ServerDatabase`), data transfer objects (DTOs), and persistence.
 - `:player:core` - Common media player contracts, shared interfaces, playback state models, and common controls.
 - `:player:local` - Local playback implementations supporting both ExoPlayer (with FFmpeg decoder extension) and mpv (`libmpv`).
+- `:player:desktop` - Desktop playback implementation backed by JNA bindings to `libmpv` (`libmpv-2.dll` / `libmpv.so.2`) and OS volume synchronization.
 - `:player:cast` - Google Cast framework integration for remote playback.
 - `:setup` - Server discovery, connection handling, and authentication onboarding flows.
 - `:modes:film` - Media browsing and detail screens for movies, shows, seasons, and episodes.
@@ -88,7 +91,7 @@ When the user requests to synchronize or merge with the original upstream reposi
 
 When the user requests to create or trigger a new release:
 1. **Quality & Pre-Tag Verification Checks**:
-   - Run `./gradlew ktfmtCheck` and `./gradlew assembleDebug`. Both must pass with zero errors before creating or pushing a release tag.
+   - Run `./gradlew ktfmtCheck`, `./gradlew assembleDebug`, `:player:desktop:test`, `:app:desktop:desktopTest`, and `:app:desktop:createDistributable`. All must pass with zero errors before creating or pushing a release tag.
    - Verify that working directory is clean, no hardcoded strings exist, and all commit messages and comments are in English.
 2. **Commit & Push Branch**:
    - Commit any pending changes using standard format (`type(scope): description` in English) describing the actual work performed.
@@ -102,13 +105,16 @@ When the user requests to create or trigger a new release:
    - Create local git tag (`git tag -a <tag_name> -m "Release <tag_name>"`).
 5. **Push Tag**:
    - Push the new tag to remote (`git push origin <tag_name>`).
-   - Pushing the tag automatically triggers `.github/workflows/release.yaml` on GitHub Actions to build, sign, and publish the release APKs.
+   - Pushing the tag automatically triggers `.github/workflows/release.yaml` on GitHub Actions to build, sign, and publish:
+     - **Android APKs**: `Libre`, `Proprietary`, and `TV` flavors across supported ABIs.
+     - **Desktop Windows (`x64` and `arm64`)**: `.msi` and `.exe` installers (bundled with architecture-matched `libmpv-2.dll`).
+     - **Desktop Linux (`x64` and `arm64`)**: `.deb` (Debian/Ubuntu), `.rpm` (Fedora/openSUSE/RHEL), and `.AppImage` (portable universal package).
 6. **AI Release Notes Generation (Standard Output)**:
    - AI agents MUST generate a comprehensive, polished release notes markdown document in **English** and output it directly to the user in chat, ready to be reviewed and copied into the GitHub Releases description.
    - The release notes MUST strictly follow this standard structure:
      - **Headline**: `# Findroid <tag_name>` followed by a concise overview of the release theme.
      - **What's New & Highlights**: Grouped into user-friendly categories with emojis and markdown headers (e.g. `### 🌟 Key Highlights`, `### 🎨 UI & Player Controls`, `### ⚡ Performance & Engine`, `### 🐛 Bug Fixes`). Explain benefits from the user's perspective rather than raw technical jargon.
-     - **Included Variants**: Standard section detailing `Libre`, `Proprietary`, and `TV` build flavors.
+     - **Included Variants**: Standard section detailing Android (`Libre`, `Proprietary`, `TV`), Desktop Windows (`x64`/`arm64` `.msi` & `.exe`), and Desktop Linux (`x64`/`arm64` `.deb`, `.rpm`, `.AppImage`) build targets.
      - **Commits List**: `### 📝 Commits since <preceding_tag>` listing commits as `* <commit message> (<short_hash>)`.
 
 ### 3. Standardized Pull Request Workflow & Schema
@@ -209,6 +215,14 @@ When creating, filing, or updating GitHub Issues:
 
 # Android TV app:
 ./gradlew :app:tv:assembleLibreDebug --console=plain --warning-mode=none -q
+
+# Desktop app ("Findroid Beta") distributable & installers:
+./gradlew :app:desktop:createDistributable --console=plain --warning-mode=none -q
+./gradlew :app:desktop:packageMsi :app:desktop:packageExe --console=plain --warning-mode=none -q        # Windows (x64 or arm64 host)
+./gradlew :app:desktop:packageDeb :app:desktop:packageRpm :app:desktop:packageAppImage --console=plain --warning-mode=none -q  # Linux (x64 or arm64 host)
+
+# Desktop unit tests:
+./gradlew :player:desktop:test :app:desktop:desktopTest --console=plain --warning-mode=none -q
 ```
 
 3. If the build is not successful, review the error messages, fix the issues in your code, and try building again.
@@ -216,5 +230,8 @@ When creating, filing, or updating GitHub Issues:
    - Phone (Proprietary Debug): `app/phone/build/outputs/apk/proprietary/debug/phone-proprietary-arm64-v8a-debug.apk` (and architecture variants `armeabi-v7a`, `x86_64`, `x86`)
    - Phone (Libre Debug): `app/phone/build/outputs/apk/libre/debug/phone-libre-arm64-v8a-debug.apk` (and architecture variants)
    - TV (Libre Debug): `app/tv/build/outputs/apk/libre/debug/tv-libre-arm64-v8a-debug.apk` (and architecture variants)
+   - Desktop Distributable (Windows): `app/desktop/build/compose/binaries/main/app/Findroid Beta/Findroid Beta.exe`
+   - Desktop Installers (Windows `x64`/`arm64`): `app/desktop/build/compose/binaries/main/msi/` and `exe/`
+   - Desktop Installers (Linux `x64`/`arm64`): `app/desktop/build/compose/binaries/main/deb/`, `rpm/`, and `appimage/`
 
 Install the appropriate APK and ask a human for help testing the specific features you worked on.

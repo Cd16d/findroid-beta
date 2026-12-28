@@ -13,6 +13,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
 import dev.jdtech.jellyfin.di.coreModule
 import dev.jdtech.jellyfin.di.tvAppModule
 import dev.jdtech.jellyfin.film.di.filmModule
@@ -25,6 +26,8 @@ import dev.jdtech.jellyfin.settings.di.settingsModule
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.di.setupModule
 import dev.jdtech.jellyfin.utils.ReleaseTree
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.android.inject
@@ -37,6 +40,8 @@ class BaseApplication :
     private val appPreferences: AppPreferences by inject()
 
     private val okHttpClient: OkHttpClient by inject()
+
+    private val applicationScope: CoroutineScope by inject(ApplicationScopeQualifier)
 
     private val serverConnectionManager: ServerConnectionManager by inject()
 
@@ -71,14 +76,18 @@ class BaseApplication :
             Timber.plant(ReleaseTree())
         }
         registerActivityLifecycleCallbacks(this)
-        serverConnectionManager.startMonitoring()
-        jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = true)
+        applicationScope.launch {
+            launch { serverConnectionManager.startMonitoring() }
+            launch {
+                jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = true)
+            }
+        }
     }
 
     override fun onActivityStarted(activity: Activity) {
         if (activeActivityCount == 0) {
             accountSecurityManager.onAppForegrounded()
-            jellyfinRemoteReceiver.onAppForegrounded()
+            applicationScope.launch { jellyfinRemoteReceiver.onAppForegrounded() }
         }
         activeActivityCount++
         isAppInForeground = activeActivityCount > 0
