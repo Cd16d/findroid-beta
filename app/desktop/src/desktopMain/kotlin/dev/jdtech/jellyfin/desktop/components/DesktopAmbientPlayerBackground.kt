@@ -603,17 +603,20 @@ private fun DesktopAmbientPlayerBackgroundPreview() {
                 bytes[i + 3] = 0xFF.toByte()
             }
         }
-        SkiaImage.makeRaster(
-                ImageInfo(
-                    AMBIENT_GRID_WIDTH,
-                    AMBIENT_GRID_HEIGHT,
-                    ColorType.RGBA_8888,
-                    ColorAlphaType.OPAQUE,
-                ),
-                bytes,
-                AMBIENT_GRID_WIDTH * 4,
+        val info =
+            ImageInfo(
+                AMBIENT_GRID_WIDTH,
+                AMBIENT_GRID_HEIGHT,
+                ColorType.RGBA_8888,
+                ColorAlphaType.OPAQUE,
             )
-            .use { it.toComposeImageBitmap() }
+        SkiaBitmap()
+            .apply {
+                allocPixels(info)
+                installPixels(info, bytes, AMBIENT_GRID_WIDTH * 4)
+                notifyPixelsChanged()
+            }
+            .asComposeImageBitmap()
     }
     SharedFindroidTheme(darkTheme = true) {
         Box(modifier = Modifier.size(640.dp, 360.dp).background(Color.Black)) {
