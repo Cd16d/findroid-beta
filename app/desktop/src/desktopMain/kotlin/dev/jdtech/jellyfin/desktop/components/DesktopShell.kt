@@ -421,8 +421,10 @@ fun DesktopShell(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         val effectiveSidebarExpanded = isSidebarExpanded && maxWidth >= 900.dp
-        val searchMaxWidth = (maxWidth - 380.dp).coerceIn(180.dp, 420.dp)
-        val showSearchShortcutHint = maxWidth >= 740.dp
+        val searchMaxWidth = 420.dp
+        val searchStartPad = if (maxWidth >= 880.dp) 220.dp else 112.dp
+        val searchEndPad = 220.dp
+        val showSearchShortcutHint = maxWidth >= 820.dp
         val railWidth by
             animateDpAsState(
                 targetValue =
@@ -713,19 +715,27 @@ fun DesktopShell(
         }
 
         // Centered search pill + elevated history popover overlay
-        CenteredSearchPill(
-            query = searchQuery,
-            history = searchHistory,
-            isPopoverOpen = isSearchPopoverOpen,
-            focusRequester = searchFocusRequester,
-            onQueryChange = onSearchQueryChange,
-            onPopoverOpenChange = onSearchPopoverOpenChange,
-            onSubmit = onSubmitSearch,
-            onRemoveHistory = onRemoveSearchHistory,
-            maxWidth = searchMaxWidth,
-            showShortcutHint = showSearchShortcutHint,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 7.dp).zIndex(50f),
-        )
+        Box(
+            modifier =
+                Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(top = 7.dp, start = searchStartPad, end = searchEndPad)
+                    .zIndex(50f),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            CenteredSearchPill(
+                query = searchQuery,
+                history = searchHistory,
+                isPopoverOpen = isSearchPopoverOpen,
+                focusRequester = searchFocusRequester,
+                onQueryChange = onSearchQueryChange,
+                onPopoverOpenChange = onSearchPopoverOpenChange,
+                onSubmit = onSubmitSearch,
+                onRemoveHistory = onRemoveSearchHistory,
+                maxWidth = searchMaxWidth,
+                showShortcutHint = showSearchShortcutHint,
+            )
+        }
     }
 }
 

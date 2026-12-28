@@ -1464,7 +1464,8 @@ fun DesktopInWindowPlayerScreen(
         val density = LocalDensity.current
         val screenWidthPx = with(density) { screenWidth.roundToPx() }.coerceAtLeast(1)
         val screenHeightPx = with(density) { screenHeight.roundToPx() }.coerceAtLeast(1)
-        val effectiveSidePanelWidth = minOf(SidePanelWidth, (screenWidth * 0.48f).coerceAtLeast(300.dp))
+        val effectiveSidePanelWidth =
+            minOf(SidePanelWidth, (screenWidth * 0.48f).coerceAtLeast(300.dp))
         val isCompactWidth = screenWidth < 760.dp
 
         // Drive libmpv software buffer strictly from stable outer viewport dimensions so opening,
@@ -3235,100 +3236,114 @@ private fun DesktopVideoPlayerSeeker(
         }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val showEndsAtPill = endsAtText != null && maxWidth >= 380.dp
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Box(
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(SeekerPillBackgroundColor)
-                            .border(GlassBorderStroke, CircleShape)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Box(
+                        modifier =
+                            Modifier.clip(CircleShape)
+                                .background(SeekerPillBackgroundColor)
+                                .border(GlassBorderStroke, CircleShape)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = formatDurationMs(displayedMs),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight =
+                                    if (isScrubbing) FontWeight.Bold else FontWeight.SemiBold,
+                                color =
+                                    if (isScrubbing) MaterialTheme.colorScheme.primary
+                                    else Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            SeekerDotSeparator()
+                            Text(
+                                text = formatDurationMs(safeDuration),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    // Sole trigger for opening the right content SidePanel
+                    Box(
+                        modifier =
+                            Modifier.clip(CircleShape)
+                                .background(SeekerPillBackgroundColor)
+                                .border(GlassBorderStroke, CircleShape)
+                                .clickable(onClick = onOpenChapters)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_chapters),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            SeekerDotSeparator()
+                            Text(
+                                text =
+                                    when {
+                                        !activeChapterTitle.isNullOrBlank() -> activeChapterTitle
+                                        isSeries -> stringResource(Res.string.player_episodes)
+                                        else -> stringResource(Res.string.player_chapters)
+                                    },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_arrow_right),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (showEndsAtPill && endsAtText != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier =
+                            Modifier.clip(CircleShape)
+                                .background(SeekerPillBackgroundColor)
+                                .border(GlassBorderStroke, CircleShape)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            text = formatDurationMs(displayedMs),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isScrubbing) FontWeight.Bold else FontWeight.SemiBold,
-                            color =
-                                if (isScrubbing) MaterialTheme.colorScheme.primary else Color.White,
-                        )
-                        SeekerDotSeparator()
-                        Text(
-                            text = formatDurationMs(safeDuration),
+                            text = stringResource(Res.string.player_ends_at, endsAtText),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White.copy(alpha = 0.85f),
-                        )
-                    }
-                }
-
-                // Sole trigger for opening the right content SidePanel
-                Box(
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(SeekerPillBackgroundColor)
-                            .border(GlassBorderStroke, CircleShape)
-                            .clickable(onClick = onOpenChapters)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_chapters),
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.size(14.dp),
-                        )
-                        SeekerDotSeparator()
-                        Text(
-                            text =
-                                when {
-                                    !activeChapterTitle.isNullOrBlank() -> activeChapterTitle
-                                    isSeries -> stringResource(Res.string.player_episodes)
-                                    else -> stringResource(Res.string.player_chapters)
-                                },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_arrow_right),
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(12.dp),
+                            softWrap = false,
                         )
                     }
-                }
-            }
-
-            if (endsAtText != null) {
-                Box(
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(SeekerPillBackgroundColor)
-                            .border(GlassBorderStroke, CircleShape)
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.player_ends_at, endsAtText),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.85f),
-                    )
                 }
             }
         }
