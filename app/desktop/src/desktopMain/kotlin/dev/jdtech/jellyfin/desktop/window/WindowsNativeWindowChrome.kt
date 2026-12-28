@@ -33,6 +33,7 @@ private const val WM_NCHITTEST = 0x0084
 private const val WM_NCACTIVATE = 0x0086
 private const val WM_NCLBUTTONDOWN = 0x00A1
 private const val WM_SYSCOMMAND = 0x0112
+private const val WM_APP_BEGIN_DRAG = 0x8001
 
 // Hit test codes
 private const val HTCAPTION = 2
@@ -276,8 +277,12 @@ object WindowsNativeWindowChrome {
         val hwnd = resolveHwnd(window) ?: return false
         if (!hooks.containsKey(Pointer.nativeValue(hwnd))) return false
         return runCatching {
-                u32.ReleaseCapture()
-                u32.PostMessageW(hwnd, WM_SYSCOMMAND, (SC_MOVE or HTCAPTION).toLong(), 0L)
+                val pt = IntArray(2)
+                if (!u32.GetCursorPos(pt)) return@runCatching false
+                val lParam = ((pt[1] and 0xFFFF) shl 16) or (pt[0] and 0xFFFF)
+                // ReleaseCapture() only affects the calling thread, so dispatch drag initiation
+                // onto the AWT-Windows thread that owns SunAwtFrame and SunAwtCanvas.
+                u32.PostMessageW(hwnd, WM_APP_BEGIN_DRAG, 0L, lParam.toLong())
             }
             .getOrDefault(false)
     }
@@ -382,6 +387,11 @@ object WindowsNativeWindowChrome {
                     if (infoPtr.getInt(28) < minH) infoPtr.setInt(28, minH)
                 }
                 res
+            }
+            WM_APP_BEGIN_DRAG -> {
+                u32.ReleaseCapture()
+                u32.DefWindowProcW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION.toLong(), lParam)
+                0L
             }
             WM_NCLBUTTONDOWN -> {
                 if (wParam == HTCAPTION.toLong()) {
