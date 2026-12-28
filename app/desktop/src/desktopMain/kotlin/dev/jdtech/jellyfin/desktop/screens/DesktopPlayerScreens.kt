@@ -105,8 +105,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -1001,8 +1003,10 @@ fun DesktopInWindowPlayerScreen(
     val effectiveFullscreen = isFullscreen || state.isFullscreen
     val isShrunkOrAnimating = isSidePanelOpen || panelProgress > 0.001f
     val showWindowControls = showHud || !state.isPlaying || activePopup != null || isSidePanelOpen
+    val isHudVisible =
+        showHud || !state.isPlaying || activePopup != null || isSidePanelOpen || isHoveringSeekBar
 
-    // Hide the mouse cursor during fullscreen playback while the HUD is auto-hidden.
+    // Hide the mouse cursor while playback HUD controls are auto-hidden (windowed & fullscreen).
     val blankCursor = remember {
         runCatching {
             val img = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
@@ -1011,9 +1015,9 @@ fun DesktopInWindowPlayerScreen(
             .getOrNull()
     }
     val hostWindow = windowScope?.window
-    DisposableEffect(hostWindow, effectiveFullscreen, showWindowControls, blankCursor) {
+    DisposableEffect(hostWindow, isHudVisible, blankCursor) {
         if (hostWindow != null && blankCursor != null) {
-            if (effectiveFullscreen && !showWindowControls) {
+            if (!isHudVisible) {
                 hostWindow.cursor = blankCursor
             } else {
                 hostWindow.cursor = Cursor.getDefaultCursor()
@@ -1032,6 +1036,16 @@ fun DesktopInWindowPlayerScreen(
         modifier =
             Modifier.fillMaxSize()
                 .background(Color.Black)
+                .then(
+                    if (!isHudVisible && blankCursor != null) {
+                        Modifier.pointerHoverIcon(
+                            PointerIcon(blankCursor),
+                            overrideDescendants = true,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .focusRequester(focusRequester)
                 .focusable()
                 .onPointerEvent(PointerEventType.Move) { event ->
@@ -2081,7 +2095,7 @@ fun DesktopInWindowPlayerScreen(
                     },
                     onPreviousItem = onPreviousItem,
                     onNextItem = onNextItem,
-                    reserveWindowControlsSpace = hasWindowControls,
+                    reserveWindowControlsSpace = hasWindowControls && !effectiveFullscreen,
                 )
 
                 // SyncPlay status / notification glass banner pill
@@ -2253,7 +2267,9 @@ fun DesktopInWindowPlayerScreen(
                 Modifier.align(Alignment.CenterEnd)
                     .width(SidePanelWidth)
                     .fillMaxHeight()
-                    .padding(top = if (hasWindowControls) 38.dp else 0.dp),
+                    .padding(
+                        top = if (hasWindowControls && !effectiveFullscreen) 38.dp else 0.dp,
+                    ),
         ) {
             when (sidePanelMode) {
                 DesktopSidePanelMode.CONTENT ->
@@ -2327,7 +2343,7 @@ fun DesktopInWindowPlayerScreen(
             val cornerCloseInteractionSource = remember { MutableInteractionSource() }
             val isCornerCloseHovered by cornerCloseInteractionSource.collectIsHoveredAsState()
             AnimatedVisibility(
-                visible = showWindowControls,
+                visible = showWindowControls && !effectiveFullscreen,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(220)),
                 modifier = Modifier.align(Alignment.TopEnd),
@@ -2351,7 +2367,7 @@ fun DesktopInWindowPlayerScreen(
                         shape = RoundedCornerShape(10.dp),
                         color = GlassBackgroundColor,
                         border = GlassBorderStroke,
-                        modifier = Modifier.padding(top = 12.dp, end = 16.dp),
+                        modifier = Modifier.padding(top = 12.dp, end = 12.dp),
                     ) {
                         DesktopWindowControlButtons(
                             isMaximized = isWindowMaximized || effectiveFullscreen,
