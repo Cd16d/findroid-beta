@@ -62,7 +62,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -92,7 +91,8 @@ import dev.jdtech.jellyfin.presentation.film.components.PlaceholderScreen
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
-import java.util.UUID
+import kotlin.uuid.Uuid
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Main downloads screen displaying downloaded movies, shows, active transfers, and storage info.
@@ -102,7 +102,7 @@ import java.util.UUID
  * @param onStorageClick Callback when storage details card is tapped.
  * @param onExploreLibraryClick Callback to navigate to media library when empty.
  * @param onGoOnlineClick Callback when switching back online from offline banner. Defaults to `{}`.
- * @param viewModel ViewModel providing download queue and state. Defaults to [hiltViewModel].
+ * @param viewModel ViewModel providing download queue and state. Defaults to [koinViewModel].
  */
 @Composable
 fun DownloadsScreen(
@@ -111,7 +111,7 @@ fun DownloadsScreen(
     onStorageClick: () -> Unit,
     onExploreLibraryClick: () -> Unit,
     onGoOnlineClick: () -> Unit = {},
-    viewModel: DownloadsViewModel = hiltViewModel(),
+    viewModel: DownloadsViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -149,7 +149,7 @@ fun DownloadsScreen(
     var showToDelete by remember { mutableStateOf<DownloadedShowItem?>(null) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showMoveStorageDialog by remember { mutableStateOf(false) }
-    var itemToMoveId by remember { mutableStateOf<UUID?>(null) }
+    var itemToMoveId by remember { mutableStateOf<Uuid?>(null) }
 
     LaunchedEffect(true) { viewModel.loadItems() }
 

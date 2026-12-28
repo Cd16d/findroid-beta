@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp as floatLerp
 import androidx.core.net.toUri
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
@@ -69,6 +68,7 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 // -------------------------------------------------------------------------------------------------
 // Morphing Shape & Motion
@@ -217,7 +217,7 @@ fun CastPlayerContainer(
     onExpandedChange: (Boolean) -> Unit,
     onDeviceClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: CastPlayerViewModel = hiltViewModel(),
+    viewModel: CastPlayerViewModel = koinViewModel(),
     showNavSuite: Boolean = true,
     isNavRail: Boolean = false,
     isMediumScreen: Boolean = false,

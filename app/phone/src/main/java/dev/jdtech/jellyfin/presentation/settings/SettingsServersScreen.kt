@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
@@ -69,6 +68,7 @@ import dev.jdtech.jellyfin.setup.presentation.servers.SettingsServersEvent
 import dev.jdtech.jellyfin.setup.presentation.servers.SettingsServersState
 import dev.jdtech.jellyfin.setup.presentation.servers.SettingsServersViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SettingsServersScreen(
@@ -79,7 +79,7 @@ fun SettingsServersScreen(
     navigateBack: () -> Unit,
     showBack: Boolean = true,
     onOpenProfilePicker: () -> Unit = {},
-    viewModel: SettingsServersViewModel = hiltViewModel(),
+    viewModel: SettingsServersViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 

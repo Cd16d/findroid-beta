@@ -18,7 +18,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -27,6 +26,7 @@ import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
+import org.koin.compose.viewmodel.koinViewModel
 
 private tailrec fun Context.findViewModelStoreOwner(): ViewModelStoreOwner? =
     when (this) {
@@ -42,9 +42,10 @@ fun CastButton(
     modifier: Modifier = Modifier,
     handleBottomInsets: Boolean = true,
     viewModel: CastPlayerViewModel =
-        hiltViewModel(
-            LocalContext.current.findViewModelStoreOwner()
-                ?: checkNotNull(LocalViewModelStoreOwner.current),
+        koinViewModel(
+            viewModelStoreOwner =
+                LocalContext.current.findViewModelStoreOwner()
+                    ?: checkNotNull(LocalViewModelStoreOwner.current),
         ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

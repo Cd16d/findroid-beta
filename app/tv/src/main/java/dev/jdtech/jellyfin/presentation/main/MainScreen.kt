@@ -48,7 +48,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelStoreOwner
@@ -66,6 +65,7 @@ import dev.jdtech.jellyfin.core.presentation.components.drawHomeAmbientGlow
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyUser
 import dev.jdtech.jellyfin.models.CollectionType
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.SyncPlayViewModel
@@ -84,8 +84,8 @@ import dev.jdtech.jellyfin.presentation.player.components.TvSyncPlayDialog
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
-import java.util.UUID
-import org.jellyfin.sdk.model.api.BaseItemKind
+import kotlin.uuid.Uuid
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Main TV screen component displaying navigation header tabs and section content.
@@ -100,11 +100,11 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 @Composable
 fun MainScreen(
     navigateToSettings: () -> Unit,
-    navigateToLibrary: (libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit,
-    navigateToMovie: (itemId: UUID) -> Unit,
-    navigateToShow: (itemId: UUID) -> Unit,
-    navigateToPlayer: (itemId: UUID, itemKind: BaseItemKind) -> Unit,
-    mainViewModel: MainViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
+    navigateToLibrary: (libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit,
+    navigateToMovie: (itemId: Uuid) -> Unit,
+    navigateToShow: (itemId: Uuid) -> Unit,
+    navigateToPlayer: (itemId: Uuid, itemKind: FindroidItemKind) -> Unit,
+    mainViewModel: MainViewModel? = if (LocalInspectionMode.current) null else koinViewModel(),
 ) {
     if (LocalInspectionMode.current || mainViewModel == null) {
         MainScreenLayout(
@@ -120,7 +120,8 @@ fun MainScreen(
 
     val delegatedUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel =
+        koinViewModel(viewModelStoreOwner = context as ViewModelStoreOwner)
     val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
     val syncPlayUsername by syncPlayViewModel.currentUsername.collectAsStateWithLifecycle()
 
@@ -169,15 +170,15 @@ enum class TabDestination(@param:DrawableRes val icon: Int, @param:StringRes val
 private fun MainScreenLayout(
     uiState: MainViewModel.UiState,
     navigateToSettings: () -> Unit,
-    navigateToLibrary: (libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit,
-    navigateToMovie: (itemId: UUID) -> Unit,
-    navigateToShow: (itemId: UUID) -> Unit,
-    navigateToPlayer: (itemId: UUID, itemKind: BaseItemKind) -> Unit,
+    navigateToLibrary: (libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit,
+    navigateToMovie: (itemId: Uuid) -> Unit,
+    navigateToShow: (itemId: Uuid) -> Unit,
+    navigateToPlayer: (itemId: Uuid, itemKind: FindroidItemKind) -> Unit,
     syncPlayState: SyncPlayState = SyncPlayState(),
     defaultSyncPlayGroupName: String = "",
     onRefreshSyncPlay: () -> Unit = {},
     onCreateSyncPlayGroup: (String) -> Unit = {},
-    onJoinSyncPlayGroup: (UUID) -> Unit = {},
+    onJoinSyncPlayGroup: (Uuid) -> Unit = {},
     onLeaveSyncPlayGroup: () -> Unit = {},
     onRejoinSyncPlayStream: () -> Unit = {},
     onReconnectSyncPlay: () -> Unit = {},

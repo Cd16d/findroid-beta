@@ -73,13 +73,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServerAddress
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.EmeraldGreen
 import dev.jdtech.jellyfin.models.ServerAddress
+import dev.jdtech.jellyfin.models.asString
 import dev.jdtech.jellyfin.network.EndpointCheckStatus
 import dev.jdtech.jellyfin.presentation.settings.components.SettingsActionPill
 import dev.jdtech.jellyfin.presentation.settings.components.SettingsPillAction
@@ -91,9 +91,10 @@ import dev.jdtech.jellyfin.setup.presentation.addresses.SettingsServerNetworkAct
 import dev.jdtech.jellyfin.setup.presentation.addresses.SettingsServerNetworkState
 import dev.jdtech.jellyfin.setup.presentation.addresses.SettingsServerNetworkViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.koin.compose.viewmodel.koinViewModel
 
 private sealed interface NetworkEndpointDialogMode {
     data object EditLocal : NetworkEndpointDialogMode
@@ -107,7 +108,7 @@ private sealed interface NetworkEndpointDialogMode {
 fun SettingsServerNetworkScreen(
     serverId: String,
     navigateBack: () -> Unit,
-    viewModel: SettingsServerNetworkViewModel = hiltViewModel(),
+    viewModel: SettingsServerNetworkViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -141,7 +142,7 @@ private fun SettingsServerNetworkLayout(
     var dialogMode by remember { mutableStateOf<NetworkEndpointDialogMode?>(null) }
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    val itemHeights = remember { mutableStateMapOf<UUID, Int>() }
+    val itemHeights = remember { mutableStateMapOf<Uuid, Int>() }
     val density = LocalDensity.current
     val spacerPx = remember(density) { with(density) { 2.dp.toPx() } }
     val defaultRowHeightPx = remember(density) { with(density) { 64.dp.toPx() } }
@@ -1140,20 +1141,20 @@ private fun EndpointEditDialog(
 private fun SettingsServerNetworkLayoutPreview() {
     val local =
         dummyServerAddress.copy(
-            id = UUID.fromString("00000000-0000-0000-0000-000000000001"),
+            id = Uuid.parse("00000000-0000-0000-0000-000000000001"),
             address = "http://192.168.178.100:8096",
             isLocal = true,
         )
     val ext1 =
         dummyServerAddress.copy(
-            id = UUID.fromString("00000000-0000-0000-0000-000000000002"),
+            id = Uuid.parse("00000000-0000-0000-0000-000000000002"),
             address = "https://jellyfin.example.com",
             isLocal = false,
             priority = 0,
         )
     val ext2 =
         dummyServerAddress.copy(
-            id = UUID.fromString("00000000-0000-0000-0000-000000000003"),
+            id = Uuid.parse("00000000-0000-0000-0000-000000000003"),
             address = "http://100.64.0.10:8096",
             isLocal = false,
             priority = 1,
@@ -1193,7 +1194,7 @@ private fun SettingsServerNetworkLayoutPreview() {
 private fun SettingsServerNetworkOfflinePreview() {
     val ext1 =
         dummyServerAddress.copy(
-            id = UUID.fromString("00000000-0000-0000-0000-000000000002"),
+            id = Uuid.parse("00000000-0000-0000-0000-000000000002"),
             address = "https://jellyfin.example.com",
             isLocal = false,
             priority = 0,

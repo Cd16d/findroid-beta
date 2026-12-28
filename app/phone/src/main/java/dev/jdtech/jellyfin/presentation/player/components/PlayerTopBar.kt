@@ -44,7 +44,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayParticipant
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.jellyfin.sdk.model.api.GroupStateType
 
 private val GlassPillShape = CircleShape
@@ -496,7 +496,7 @@ private fun PlayerTopBarWithSyncPlayPreview() {
                     connectionStatus = SyncPlayConnectionStatus.CONNECTED,
                     activeGroup =
                         SyncPlayGroup(
-                            groupId = UUID.randomUUID(),
+                            groupId = Uuid.random(),
                             groupName = "Movie Night",
                             state = GroupStateType.PLAYING,
                             participants = listOf("Alice", "Bob", "David", "David"),

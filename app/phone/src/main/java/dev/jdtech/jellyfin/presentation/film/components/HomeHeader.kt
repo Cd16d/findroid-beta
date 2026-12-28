@@ -22,15 +22,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -82,7 +84,7 @@ fun HomeHeader(
     isSyncPlayReconnecting: Boolean = false,
     isSyncPlayDisconnected: Boolean = false,
     onSyncPlayClick: () -> Unit = {},
-    showAppLogoInServerPill: Boolean = true,
+    showLeadingAppLogo: Boolean = true,
     centerContent: (@Composable () -> Unit)? = null,
 ) {
     val effectiveLoading = isLoading || isCheckingConnection
@@ -121,65 +123,37 @@ fun HomeHeader(
 
     Row(
         modifier = modifier.fillMaxWidth().height(56.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            onClick = onServerClick,
-            modifier =
-                Modifier.fillMaxHeight()
-                    .then(
-                        if (centerContent != null) {
-                            Modifier.widthIn(max = 260.dp)
-                        } else {
-                            Modifier.weight(1f, fill = false)
-                        },
-                    ),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = MaterialTheme.spacings.medium),
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (showAppLogoInServerPill) {
-                    Icon(
-                        painter = painterResource(CoreR.drawable.ic_logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(32.dp),
-                        tint = Color.Unspecified,
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(CoreR.drawable.ic_server),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Text(
-                    text = serverName,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 1,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.animateContentSize(),
-                )
-            }
+        if (showLeadingAppLogo) {
+            Icon(
+                painter = painterResource(CoreR.drawable.ic_logo),
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+                tint = Color.Unspecified,
+            )
         }
 
         if (centerContent != null) {
             Box(
-                modifier = Modifier.weight(1f).padding(horizontal = MaterialTheme.spacings.medium),
+                modifier =
+                    Modifier.weight(1f)
+                        .padding(
+                            start = if (showLeadingAppLogo) MaterialTheme.spacings.medium else 0.dp,
+                            end = MaterialTheme.spacings.medium,
+                        ),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) { centerContent() }
             }
         } else {
-            Spacer(Modifier.width(MaterialTheme.spacings.medium))
+            Spacer(Modifier.weight(1f).widthIn(min = MaterialTheme.spacings.small))
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             AnimatedVisibility(visible = effectiveError, enter = fadeIn(), exit = fadeOut()) {
                 Surface(
                     onClick = onErrorClick,
@@ -304,6 +278,38 @@ fun HomeHeader(
                                     .background(MaterialTheme.colorScheme.surface, CircleShape)
                                     .padding(2.dp)
                                     .background(dotColor, CircleShape),
+                        )
+                    }
+                }
+            }
+
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                Surface(
+                    onClick = onServerClick,
+                    modifier = Modifier.height(36.dp).widthIn(max = 160.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_server),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = serverName,
+                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.animateContentSize(),
                         )
                     }
                 }
@@ -491,6 +497,25 @@ private fun HomeHeaderSyncPlayReconnectingPreview() {
             onRetryClick = {},
             onUserClick = {},
             onSyncPlayClick = {},
+        )
+    }
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun HomeHeaderTabletNoLeadingLogoPreview() {
+    FindroidTheme(darkTheme = true) {
+        HomeHeader(
+            serverName = "Very Long Home Theater Server Name",
+            userName = "Bob",
+            userImageUrl = null,
+            isLoading = false,
+            isError = false,
+            showLeadingAppLogo = false,
+            onServerClick = {},
+            onErrorClick = {},
+            onRetryClick = {},
+            onUserClick = {},
         )
     }
 }

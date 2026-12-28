@@ -34,6 +34,7 @@ import dev.jdtech.jellyfin.core.presentation.downloader.DownloaderState
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSources
@@ -46,7 +47,6 @@ import dev.jdtech.jellyfin.presentation.download.components.StorageSelectionDial
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,7 +140,7 @@ fun ItemButtonsBar(
     val hasExternalAudio =
         remember(item) {
             (item as? FindroidSources)?.sources?.any { src ->
-                src.mediaStreams.any { it.isExternal && it.type == MediaStreamType.AUDIO }
+                src.mediaStreams.any { it.isExternal && it.type == FindroidMediaStreamType.AUDIO }
             } ?: false
         }
 

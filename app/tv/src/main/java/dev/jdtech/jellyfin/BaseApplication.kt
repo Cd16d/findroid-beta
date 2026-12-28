@@ -13,29 +13,41 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
-import dagger.hilt.android.HiltAndroidApp
+import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
+import dev.jdtech.jellyfin.di.coreModule
+import dev.jdtech.jellyfin.di.tvAppModule
+import dev.jdtech.jellyfin.film.di.filmModule
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.player.core.di.playerCoreModule
 import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
+import dev.jdtech.jellyfin.player.local.di.playerLocalModule
 import dev.jdtech.jellyfin.security.AccountSecurityManager
+import dev.jdtech.jellyfin.settings.di.settingsModule
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
+import dev.jdtech.jellyfin.setup.di.setupModule
 import dev.jdtech.jellyfin.utils.ReleaseTree
-import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
+import org.koin.android.ext.android.inject
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.startKoin
 import timber.log.Timber
 
-@HiltAndroidApp
 class BaseApplication :
     Application(), SingletonImageLoader.Factory, Application.ActivityLifecycleCallbacks {
-    @Inject lateinit var appPreferences: AppPreferences
+    private val appPreferences: AppPreferences by inject()
 
-    @Inject lateinit var okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient by inject()
 
-    @Inject lateinit var serverConnectionManager: ServerConnectionManager
+    private val applicationScope: CoroutineScope by inject(ApplicationScopeQualifier)
 
-    @Inject lateinit var accountSecurityManager: AccountSecurityManager
+    private val serverConnectionManager: ServerConnectionManager by inject()
 
-    @Inject lateinit var jellyfinRemoteReceiver: JellyfinRemoteReceiver
+    private val accountSecurityManager: AccountSecurityManager by inject()
+
+    private val jellyfinRemoteReceiver: JellyfinRemoteReceiver by inject()
 
     private var activeActivityCount = 0
 
@@ -46,20 +58,36 @@ class BaseApplication :
 
     override fun onCreate() {
         super.onCreate()
+        startKoin {
+            androidContext(this@BaseApplication)
+            modules(
+                tvAppModule,
+                settingsModule,
+                coreModule,
+                setupModule,
+                filmModule,
+                playerCoreModule,
+                playerLocalModule,
+            )
+        }
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
         } else {
             Timber.plant(ReleaseTree())
         }
         registerActivityLifecycleCallbacks(this)
-        serverConnectionManager.startMonitoring()
-        jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = true)
+        applicationScope.launch {
+            launch { serverConnectionManager.startMonitoring() }
+            launch {
+                jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = true)
+            }
+        }
     }
 
     override fun onActivityStarted(activity: Activity) {
         if (activeActivityCount == 0) {
             accountSecurityManager.onAppForegrounded()
-            jellyfinRemoteReceiver.onAppForegrounded()
+            applicationScope.launch { jellyfinRemoteReceiver.onAppForegrounded() }
         }
         activeActivityCount++
         isAppInForeground = activeActivityCount > 0

@@ -3,11 +3,10 @@ package dev.jdtech.jellyfin.presentation.account
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.account.InvalidCurrentPasswordException
 import dev.jdtech.jellyfin.account.UserAccountRepository
 import dev.jdtech.jellyfin.cache.UserAvatarStore
+import dev.jdtech.jellyfin.cache.getLocalAvatarFile
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.models.AccountLockTimeout
@@ -20,8 +19,7 @@ import dev.jdtech.jellyfin.presentation.account.security.BiometricHelper
 import dev.jdtech.jellyfin.security.AccountSecurityManager
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
-import javax.inject.Inject
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,11 +49,9 @@ sealed interface AccountManagementEvent {
     data object SignedOutBack : AccountManagementEvent
 }
 
-@HiltViewModel
 class AccountManagementViewModel
-@Inject
 constructor(
-    @ApplicationContext private val context: Context,
+    private val context: Context,
     private val database: ServerDatabaseDao,
     private val userAccountRepository: UserAccountRepository,
     private val accountSecurityManager: AccountSecurityManager,
@@ -71,7 +67,7 @@ constructor(
     val events = eventsChannel.receiveAsFlow()
 
     private var observeJob: Job? = null
-    private var loadedUserId: UUID? = null
+    private var loadedUserId: Uuid? = null
     private var verifiedCurrentPassword: String? = null
 
     init {
@@ -82,7 +78,7 @@ constructor(
         }
     }
 
-    fun load(userId: UUID) {
+    fun load(userId: Uuid) {
         if (loadedUserId == userId && observeJob?.isActive == true) return
         loadedUserId = userId
 

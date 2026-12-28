@@ -46,10 +46,10 @@ import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.models.FindroidMediaStream
+import dev.jdtech.jellyfin.models.FindroidVideoRangeType
 import dev.jdtech.jellyfin.models.asString
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import java.util.Locale
-import org.jellyfin.sdk.model.api.VideoRangeType
 
 /** UI components for download preset selection, quality options, and audio track badges. */
 
@@ -268,7 +268,7 @@ fun PresetCard(
                                     if (originalVideoStream.height != null)
                                         parts.add("${originalVideoStream.height}p")
                                     originalVideoStream.videoRangeType
-                                        ?.takeIf { it != VideoRangeType.SDR }
+                                        ?.takeIf { it != FindroidVideoRangeType.SDR }
                                         ?.let { parts.add(it.name) }
                                     "Video: ${parts.joinToString(" • ")}"
                                 } else {

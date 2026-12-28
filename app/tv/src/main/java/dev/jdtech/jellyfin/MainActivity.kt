@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -29,22 +28,22 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import dagger.hilt.android.AndroidEntryPoint
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
+import dev.jdtech.jellyfin.models.toDomain
 import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
 import dev.jdtech.jellyfin.player.core.remote.RemoteNavigationEvent
 import dev.jdtech.jellyfin.player.core.remote.RemoteUiEvent
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
-import javax.inject.Inject
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.GeneralCommandType
+import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
 
-@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    @Inject lateinit var jellyfinRemoteReceiver: JellyfinRemoteReceiver
+    private val jellyfinRemoteReceiver: JellyfinRemoteReceiver by inject()
 
-    private val viewModel: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by viewModel()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,13 +53,13 @@ class MainActivity : ComponentActivity() {
                 jellyfinRemoteReceiver.navigationEvents.collect { event ->
                     if (event is RemoteNavigationEvent.TvNavigation) {
                         val keyCode =
-                            when (event.command) {
-                                GeneralCommandType.MOVE_UP -> KeyEvent.KEYCODE_DPAD_UP
-                                GeneralCommandType.MOVE_DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
-                                GeneralCommandType.MOVE_LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
-                                GeneralCommandType.MOVE_RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
-                                GeneralCommandType.SELECT -> KeyEvent.KEYCODE_DPAD_CENTER
-                                GeneralCommandType.BACK -> KeyEvent.KEYCODE_BACK
+                            when (event.command.toDomain()) {
+                                FindroidRemoteCommand.MOVE_UP -> KeyEvent.KEYCODE_DPAD_UP
+                                FindroidRemoteCommand.MOVE_DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+                                FindroidRemoteCommand.MOVE_LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+                                FindroidRemoteCommand.MOVE_RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+                                FindroidRemoteCommand.SELECT -> KeyEvent.KEYCODE_DPAD_CENTER
+                                FindroidRemoteCommand.BACK -> KeyEvent.KEYCODE_BACK
                                 else -> null
                             }
                         if (keyCode != null) {

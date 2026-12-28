@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Tracks
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.domain.utils.SleepTimerFormatter
@@ -26,7 +27,6 @@ import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 /**
  * Main quick settings menu displayed in the phone bottom sheet or tablet side panel.
@@ -112,7 +112,7 @@ internal fun PlayerSettingsMenu(
                 val matchedStream =
                     if (subIndex >= 0) {
                         uiState.mediaStreams
-                            .filter { it.type == MediaStreamType.SUBTITLE }
+                            .filter { it.type == FindroidMediaStreamType.SUBTITLE }
                             .getOrNull(subIndex)
                     } else null
                 val track =

@@ -52,7 +52,7 @@ import dev.jdtech.jellyfin.settings.presentation.models.PreferenceCategory
 import dev.jdtech.jellyfin.settings.presentation.models.PreferenceGroup
 import dev.jdtech.jellyfin.settings.presentation.models.PreferenceSwitch
 import dev.jdtech.jellyfin.settings.presentation.settings.SettingsState
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 private val SETTINGS_TRANSITION_SPEC = fadeIn(tween(300)) togetherWith fadeOut(tween(300))
 
@@ -159,7 +159,7 @@ fun SettingsAdaptiveScreen(
         }
         entry<AccountManagementRoute> { key ->
             AccountManagementScreen(
-                userId = UUID.fromString(key.userId),
+                userId = Uuid.parse(key.userId),
                 navigateBack = dropUnlessResumed { popDetail() },
             )
         }

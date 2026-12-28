@@ -55,6 +55,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSidePanelContainer
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -63,7 +64,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 /** Formats subtitle timing offset in seconds with sign and two decimal places. */
 @Composable
@@ -201,7 +201,9 @@ internal fun SubtitleTrackList(
     val uiState by viewModel.uiState.collectAsState()
     val mediaStreams = uiState.mediaStreams
     val subtitleStreams =
-        remember(mediaStreams) { mediaStreams.filter { it.type == MediaStreamType.SUBTITLE } }
+        remember(mediaStreams) {
+            mediaStreams.filter { it.type == FindroidMediaStreamType.SUBTITLE }
+        }
 
     val textGroups =
         remember(tracks) { tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported } }

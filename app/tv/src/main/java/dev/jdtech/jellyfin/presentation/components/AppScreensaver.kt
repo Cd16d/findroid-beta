@@ -63,8 +63,8 @@ fun FindroidItem.toScreensaverSlide(): ScreensaverSlide {
     val rawLogo = images.logo?.uri ?: images.showLogo?.uri
     return ScreensaverSlide(
         title = name,
-        backdropUri = rawBackdrop,
-        logoUri = rawLogo,
+        backdropUri = rawBackdrop?.let(Uri::parse),
+        logoUri = rawLogo?.let(Uri::parse),
     )
 }
 

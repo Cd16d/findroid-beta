@@ -29,7 +29,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -39,6 +38,7 @@ import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServer
 import dev.jdtech.jellyfin.core.presentation.theme.DisabledText
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.presentation.account.TvAccountUnlockOverlay
 import dev.jdtech.jellyfin.presentation.setup.components.UserItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -49,8 +49,8 @@ import dev.jdtech.jellyfin.setup.presentation.users.UsersEvent
 import dev.jdtech.jellyfin.setup.presentation.users.UsersState
 import dev.jdtech.jellyfin.setup.presentation.users.UsersViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
 import kotlin.math.ceil
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun UsersScreen(
@@ -59,7 +59,7 @@ fun UsersScreen(
     onAddClick: () -> Unit,
     onPublicUserClick: (String) -> Unit,
     isStartupPicker: Boolean = false,
-    viewModel: UsersViewModel = hiltViewModel(),
+    viewModel: UsersViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -300,7 +300,7 @@ private fun UsersScreenLayout(
 private val previewUsers =
     listOf("Alice", "Bob", "Charlie", "Diana", "Ethan", "Fiona").map { name ->
         User(
-            id = UUID.nameUUIDFromBytes(name.toByteArray()),
+            id = java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toKotlinUuid(),
             name = name,
             serverId = dummyServer.id,
         )

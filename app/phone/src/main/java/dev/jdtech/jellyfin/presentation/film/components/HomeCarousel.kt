@@ -48,10 +48,10 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.utils.toHeroCardColors
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -390,7 +390,7 @@ private val previewCarouselItems =
             runtimeTicks = 73_200_000_000L,
         ),
         dummyMovie.copy(
-            id = UUID.fromString("11111111-1111-1111-1111-111111111111"),
+            id = Uuid.parse("11111111-1111-1111-1111-111111111111"),
             name = "Blade Runner 2049",
             criticRating = 87f,
             communityRating = 8.0f,
@@ -399,7 +399,7 @@ private val previewCarouselItems =
             runtimeTicks = 98_400_000_000L,
         ),
         dummyMovie.copy(
-            id = UUID.fromString("22222222-2222-2222-2222-222222222222"),
+            id = Uuid.parse("22222222-2222-2222-2222-222222222222"),
             name = "Dune: Part Two",
             criticRating = 92f,
             communityRating = 8.5f,

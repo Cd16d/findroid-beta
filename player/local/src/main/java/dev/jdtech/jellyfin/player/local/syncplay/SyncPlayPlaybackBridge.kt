@@ -6,6 +6,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.player.core.syncplay.SYNCPLAY_TICKS_PER_MS
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCommandEnvelope
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayCorrectionMode
@@ -16,10 +17,10 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimeSync
 import dev.jdtech.jellyfin.player.core.syncplay.toActiveQueueAnchor
 import dev.jdtech.jellyfin.player.core.syncplay.toEpochMilliSystemDefault
 import dev.jdtech.jellyfin.player.local.mpv.MPVPlayer
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,7 +32,7 @@ import org.jellyfin.sdk.model.api.SendCommandType
 import timber.log.Timber
 
 interface SyncPlayPlayerCallbacks {
-    fun loadSyncPlayMediaItem(itemId: UUID, startPositionMs: Long, autoPlay: Boolean)
+    fun loadSyncPlayMediaItem(itemId: Uuid, startPositionMs: Long, autoPlay: Boolean)
 
     fun hasInitializedPlayback(): Boolean
 
@@ -81,7 +82,7 @@ class SyncPlayPlaybackBridge(
     private var isSkipToSyncSeekInFlight: Boolean = false
     private var isUserScrubbing: Boolean = false
     private var hasReportedBuffering: Boolean = false
-    private var awaitingInitialReadyForItem: UUID? = null
+    private var awaitingInitialReadyForItem: Uuid? = null
     private var hasReportedReadyForCurrentWaiting: Boolean = false
     private var lastObservedWaitingSeq: Long = 0L
     private var wasSyncPlayActive: Boolean = false
@@ -89,7 +90,7 @@ class SyncPlayPlaybackBridge(
     private var pausedForBackgroundInSyncPlay: Boolean = false
     private var pausedForAudioFocusLossInSyncPlay: Boolean = false
     private var pendingDebouncedSeekTargetMs: Long? = null
-    private var pendingAutoUnpauseItemId: UUID? = null
+    private var pendingAutoUnpauseItemId: Uuid? = null
 
     private var stateCollectJob: Job? = null
     private var commandCollectJob: Job? = null
@@ -150,7 +151,7 @@ class SyncPlayPlaybackBridge(
         bufferingDebounceJob?.cancel()
     }
 
-    fun prepareForGroupItemAttach(itemId: UUID) {
+    fun prepareForGroupItemAttach(itemId: Uuid) {
         val state = syncPlayManager.state.value
         val activeMedia = state.activeGroupMedia?.takeIf { it.itemId == itemId } ?: return
         currentAnchor =
@@ -658,14 +659,14 @@ class SyncPlayPlaybackBridge(
                     if (activeEntry != null) {
                         currentAnchor =
                             SyncPlayPlaybackAnchor(
-                                playlistItemId = activeEntry.playlistItemId,
+                                playlistItemId = activeEntry.playlistItemId.toKotlinUuid(),
                                 positionMs =
                                     (pendingUpdate.startPositionTicks / SYNCPLAY_TICKS_PER_MS)
                                         .coerceAtLeast(0L),
                                 serverUtcMs = pendingUpdate.lastUpdate.toEpochMilliSystemDefault(),
                                 isPlaying = pendingUpdate.isPlaying,
                             )
-                        awaitingInitialReadyForItem = activeEntry.playlistItemId
+                        awaitingInitialReadyForItem = activeEntry.playlistItemId.toKotlinUuid()
                         lastSyncActionElapsedMs = SystemClock.elapsedRealtime()
                         lastSyncActionGraceMs = POST_SEEK_GRACE_MS
                     }
@@ -862,16 +863,17 @@ class SyncPlayPlaybackBridge(
         val command = envelope.command
         val state = syncPlayManager.state.value
         val activeGroupId = state.activeGroup?.groupId ?: return
-        if (command.groupId != activeGroupId) return
+        if (command.groupId.toKotlinUuid() != activeGroupId) return
 
         val emittedAtMs = command.emittedAt.toEpochMilliSystemDefault()
         val activePlaylistItemId = state.activePlaylistItemId
         if (
             command.command != SendCommandType.STOP &&
                 activePlaylistItemId != null &&
-                command.playlistItemId != activePlaylistItemId
+                command.playlistItemId.toKotlinUuid() != activePlaylistItemId
         ) {
-            val isInQueue = state.queue.any { it.playlistItemId == command.playlistItemId }
+            val isInQueue =
+                state.queue.any { it.playlistItemId == command.playlistItemId.toKotlinUuid() }
             val isOlderThanActiveQueue =
                 lastQueueUpdateServerUtcMs > 0L &&
                     emittedAtMs < lastQueueUpdateServerUtcMs - STALE_COMMAND_TOLERANCE_MS
@@ -914,13 +916,13 @@ class SyncPlayPlaybackBridge(
             SendCommandType.UNPAUSE -> {
                 hasReportedBuffering = false
                 hasReportedReadyForCurrentWaiting = false
-                if (awaitingInitialReadyForItem == command.playlistItemId) {
+                if (awaitingInitialReadyForItem == command.playlistItemId.toKotlinUuid()) {
                     awaitingInitialReadyForItem = null
                 }
                 val anchorPosMs = basePosMs ?: currentPosMs
                 currentAnchor =
                     SyncPlayPlaybackAnchor(
-                        playlistItemId = command.playlistItemId,
+                        playlistItemId = command.playlistItemId.toKotlinUuid(),
                         positionMs = anchorPosMs,
                         serverUtcMs = whenServerMs,
                         isPlaying = true,
@@ -1002,7 +1004,7 @@ class SyncPlayPlaybackBridge(
                 val anchorPosMs = basePosMs ?: currentPosMs
                 currentAnchor =
                     SyncPlayPlaybackAnchor(
-                        playlistItemId = command.playlistItemId,
+                        playlistItemId = command.playlistItemId.toKotlinUuid(),
                         positionMs = anchorPosMs,
                         serverUtcMs = whenServerMs,
                         isPlaying = false,
@@ -1035,7 +1037,7 @@ class SyncPlayPlaybackBridge(
                 val targetPosMs = basePosMs ?: currentPosMs
                 currentAnchor =
                     SyncPlayPlaybackAnchor(
-                        playlistItemId = command.playlistItemId,
+                        playlistItemId = command.playlistItemId.toKotlinUuid(),
                         positionMs = targetPosMs,
                         serverUtcMs = whenServerMs,
                         isPlaying = false,
@@ -1043,7 +1045,7 @@ class SyncPlayPlaybackBridge(
                 if (pausedForBackgroundInSyncPlay || isLocalStreamReloading) return
 
                 player.pause()
-                awaitingInitialReadyForItem = command.playlistItemId
+                awaitingInitialReadyForItem = command.playlistItemId.toKotlinUuid()
                 hasReportedReadyForCurrentWaiting = false
                 lastSyncActionElapsedMs = nowElapsed
                 lastSyncActionGraceMs = POST_SEEK_GRACE_MS

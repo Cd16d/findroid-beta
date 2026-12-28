@@ -22,7 +22,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,9 +59,9 @@ class SyncPlayPlaybackBridgeTest {
     private lateinit var timeSync: SyncPlayTimeSync
     private lateinit var callbacks: SyncPlayPlayerCallbacks
 
-    private val groupId = UUID.randomUUID()
-    private val itemId = UUID.randomUUID()
-    private val playlistItemId = UUID.randomUUID()
+    private val groupId = Uuid.random()
+    private val itemId = Uuid.random()
+    private val playlistItemId = Uuid.random()
 
     @Before
     fun setUp() {
@@ -172,8 +172,8 @@ class SyncPlayPlaybackBridgeTest {
         runCurrent()
 
         val serverNowMs = 1_700_000_000_000L + monoClockMs
-        val item2Id = UUID.randomUUID()
-        val playlistItem2Id = UUID.randomUUID()
+        val item2Id = Uuid.random()
+        val playlistItem2Id = Uuid.random()
         playerPositionMs = 30_000L
 
         // Update state queue to playlistItem2, and switch active media item id on mock player.

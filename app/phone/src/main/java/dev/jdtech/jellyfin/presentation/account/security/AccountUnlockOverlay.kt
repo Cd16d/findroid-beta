@@ -84,7 +84,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
@@ -93,8 +92,9 @@ import dev.jdtech.jellyfin.models.User
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Full-screen or modal dialog unlock challenge for a PIN/biometric-protected account. When
@@ -105,13 +105,13 @@ import kotlin.math.roundToInt
 fun AccountUnlockOverlay(
     user: User,
     isDismissible: Boolean,
-    onUnlocked: (UUID) -> Unit,
-    onAccountRemoved: (UUID) -> Unit,
+    onUnlocked: (Uuid) -> Unit,
+    onAccountRemoved: (Uuid) -> Unit,
     modifier: Modifier = Modifier,
     allowBiometric: Boolean = true,
     useDialog: Boolean = true,
     onDismiss: () -> Unit = {},
-    viewModel: AccountUnlockViewModel = hiltViewModel(),
+    viewModel: AccountUnlockViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()

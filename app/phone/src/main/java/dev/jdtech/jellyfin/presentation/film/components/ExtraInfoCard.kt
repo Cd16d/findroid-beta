@@ -36,7 +36,7 @@ import dev.jdtech.jellyfin.models.VideoMetadata
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.utils.getTranslatablePartName
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 @Composable
 fun ExtraInfoCard(
@@ -199,7 +199,7 @@ private fun ExtraInfoCardMultiPartPreview() {
             additionalParts =
                 listOf(
                     FindroidPart(
-                        id = UUID.randomUUID(),
+                        id = Uuid.random(),
                         name = "Part 2",
                         played = false,
                         favorite = false,

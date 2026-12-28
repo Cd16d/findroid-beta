@@ -56,7 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -76,6 +75,8 @@ import dev.jdtech.jellyfin.film.presentation.home.HomeViewModel
 import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
@@ -90,13 +91,12 @@ import dev.jdtech.jellyfin.presentation.utils.NoOpBringIntoViewSpec
 import dev.jdtech.jellyfin.presentation.utils.TvHorizontalKeyline
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toOptimizedImageUri
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
-import org.jellyfin.sdk.model.api.MediaStreamType
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Home screen component displaying media hero carousel and horizontal content recommendation rows.
@@ -117,11 +117,11 @@ import org.jellyfin.sdk.model.api.MediaStreamType
  */
 @Composable
 fun HomeScreen(
-    navigateToMovie: (itemId: UUID) -> Unit,
-    navigateToShow: (itemId: UUID) -> Unit,
-    navigateToPlayer: (itemId: UUID, itemKind: BaseItemKind) -> Unit,
+    navigateToMovie: (itemId: Uuid) -> Unit,
+    navigateToShow: (itemId: Uuid) -> Unit,
+    navigateToPlayer: (itemId: Uuid, itemKind: FindroidItemKind) -> Unit,
     navigateToLibrary:
-        ((libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit)? =
+        ((libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit)? =
         null,
     isLoading: ((Boolean) -> Unit)? = null,
     onScrollOffsetChanged: ((Boolean) -> Unit)? = null,
@@ -130,7 +130,7 @@ fun HomeScreen(
     autoFocusContent: Boolean = false,
     onInitialFocusRequested: () -> Unit = {},
     onAmbientColorChanged: ((Color) -> Unit)? = null,
-    viewModel: HomeViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
+    viewModel: HomeViewModel? = if (LocalInspectionMode.current) null else koinViewModel(),
 ) {
     if (LocalInspectionMode.current || viewModel == null) {
         HomeScreenLayout(
@@ -185,17 +185,17 @@ fun HomeScreen(
                         is FindroidMovie -> navigateToMovie(item.id)
                         is FindroidShow -> navigateToShow(item.id)
                         is FindroidSeason -> navigateToShow(item.seriesId)
-                        is FindroidEpisode -> navigateToPlayer(item.id, BaseItemKind.EPISODE)
+                        is FindroidEpisode -> navigateToPlayer(item.id, FindroidItemKind.EPISODE)
                         else -> Unit
                     }
                 }
                 is HomeAction.OnPlayClick -> {
                     val itemKind =
                         when (action.item) {
-                            is FindroidShow -> BaseItemKind.SERIES
-                            is FindroidEpisode -> BaseItemKind.EPISODE
-                            is FindroidSeason -> BaseItemKind.SEASON
-                            else -> BaseItemKind.MOVIE
+                            is FindroidShow -> FindroidItemKind.SERIES
+                            is FindroidEpisode -> FindroidItemKind.EPISODE
+                            is FindroidSeason -> FindroidItemKind.SEASON
+                            else -> FindroidItemKind.MOVIE
                         }
                     navigateToPlayer(action.item.id, itemKind)
                 }
@@ -209,10 +209,10 @@ fun HomeScreen(
 @Composable
 private fun HomeScreenLayout(
     state: HomeState,
-    navigateToMovie: (itemId: UUID) -> Unit,
-    navigateToShow: (itemId: UUID) -> Unit,
+    navigateToMovie: (itemId: Uuid) -> Unit,
+    navigateToShow: (itemId: Uuid) -> Unit,
     navigateToLibrary:
-        ((libraryId: UUID, libraryName: String, libraryType: CollectionType) -> Unit)? =
+        ((libraryId: Uuid, libraryName: String, libraryType: CollectionType) -> Unit)? =
         null,
     onScrollOffsetChanged: ((Boolean) -> Unit)? = null,
     contentFocusRequester: FocusRequester? = null,
@@ -220,7 +220,7 @@ private fun HomeScreenLayout(
     autoFocusContent: Boolean = false,
     onInitialFocusRequested: () -> Unit = {},
     onAmbientColorChanged: ((Color) -> Unit)? = null,
-    onLoadShowDetails: (suspend (UUID) -> FindroidShow?)? = null,
+    onLoadShowDetails: (suspend (Uuid) -> FindroidShow?)? = null,
     onAction: (HomeAction) -> Unit,
 ) {
     val itemsPadding = PaddingValues(horizontal = TvHorizontalKeyline)
@@ -653,7 +653,7 @@ private fun HeroPreviewHeader(
         remember(item) {
             item?.sources?.any { source ->
                 source.mediaStreams.any { stream ->
-                    stream.type == MediaStreamType.SUBTITLE &&
+                    stream.type == FindroidMediaStreamType.SUBTITLE &&
                         (stream.isHearingImpaired == true ||
                             stream.codec.contains("608", ignoreCase = true) ||
                             stream.codec.contains("708", ignoreCase = true) ||

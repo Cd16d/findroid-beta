@@ -35,7 +35,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.LocalCastPlayerHeight
@@ -51,6 +50,7 @@ import dev.jdtech.jellyfin.film.presentation.season.SeasonState
 import dev.jdtech.jellyfin.film.presentation.season.SeasonViewModel
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.isDownloaded
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.presentation.CastSessionViewModel
@@ -68,28 +68,29 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import dev.jdtech.jellyfin.utils.download.DownloadStatus
-import java.util.UUID
-import org.jellyfin.sdk.model.api.BaseItemKind
+import kotlin.uuid.Uuid
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun SeasonScreen(
-    seasonId: UUID,
+    seasonId: Uuid,
     navigateBack: () -> Unit,
     navigateHome: () -> Unit,
     navigateToItem: (item: FindroidItem) -> Unit,
-    navigateToSeries: (seriesId: UUID) -> Unit,
+    navigateToSeries: (seriesId: Uuid) -> Unit,
     navigateToDownloadPresets: () -> Unit = {},
-    viewModel: SeasonViewModel = hiltViewModel(),
-    downloaderViewModel: DownloaderViewModel = hiltViewModel(),
+    viewModel: SeasonViewModel = koinViewModel(),
+    downloaderViewModel: DownloaderViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val downloaderState by downloaderViewModel.state.collectAsStateWithLifecycle()
     val queueEntries by downloaderViewModel.queueEntries.collectAsStateWithLifecycle()
 
-    val castSessionViewModel: CastSessionViewModel = hiltViewModel()
+    val castSessionViewModel: CastSessionViewModel = koinViewModel()
     val castConnectionState by castSessionViewModel.connectionState.collectAsStateWithLifecycle()
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(context as ViewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel =
+        koinViewModel(viewModelStoreOwner = context as ViewModelStoreOwner)
     val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(true) { viewModel.loadSeason(seasonId = seasonId) }
@@ -110,7 +111,7 @@ fun SeasonScreen(
                     if (castConnectionState == CastConnectionState.CONNECTED) {
                         castSessionViewModel.playItem(
                             seasonId,
-                            BaseItemKind.SEASON.serialName,
+                            FindroidItemKind.SEASON.serialName,
                             action.startFromBeginning,
                         )
                     } else if (syncPlayState.isActive && state.episodes.isNotEmpty()) {
@@ -128,13 +129,13 @@ fun SeasonScreen(
                         )
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", targetEpisode.id.toString())
-                        intent.putExtra("itemKind", BaseItemKind.EPISODE.serialName)
+                        intent.putExtra("itemKind", FindroidItemKind.EPISODE.serialName)
                         intent.putExtra("startFromBeginning", action.startFromBeginning)
                         context.startActivity(intent)
                     } else {
                         val intent = Intent(context, PlayerActivity::class.java)
                         intent.putExtra("itemId", seasonId.toString())
-                        intent.putExtra("itemKind", BaseItemKind.SEASON.serialName)
+                        intent.putExtra("itemKind", FindroidItemKind.SEASON.serialName)
                         intent.putExtra("startFromBeginning", action.startFromBeginning)
                         context.startActivity(intent)
                     }

@@ -1,0 +1,73 @@
+package dev.jdtech.jellyfin.film.presentation.collection
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.jdtech.jellyfin.core.Constants
+import dev.jdtech.jellyfin.models.CollectionSection
+import dev.jdtech.jellyfin.models.FindroidEpisode
+import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.models.SortBy
+import dev.jdtech.jellyfin.models.UiText
+import dev.jdtech.jellyfin.models.UiTextKey
+import dev.jdtech.jellyfin.repository.JellyfinRepository
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class CollectionViewModel constructor(private val repository: JellyfinRepository) : ViewModel() {
+    private val _state = MutableStateFlow(CollectionState())
+    val state = _state.asStateFlow()
+
+    fun loadItems(parentId: Uuid) {
+        viewModelScope.launch {
+            _state.emit(_state.value.copy(isLoading = true, error = null))
+
+            try {
+                val items = repository.getItems(parentId = parentId, sortBy = SortBy.RELEASE_DATE)
+
+                val sections = mutableListOf<CollectionSection>()
+
+                withContext(Dispatchers.Default) {
+                    CollectionSection(
+                            Constants.FAVORITE_TYPE_MOVIES,
+                            UiText.StringKey(UiTextKey.MOVIES_LABEL),
+                            items.filterIsInstance<FindroidMovie>(),
+                        )
+                        .let {
+                            if (it.items.isNotEmpty()) {
+                                sections.add(it)
+                            }
+                        }
+                    CollectionSection(
+                            Constants.FAVORITE_TYPE_SHOWS,
+                            UiText.StringKey(UiTextKey.SHOWS_LABEL),
+                            items.filterIsInstance<FindroidShow>(),
+                        )
+                        .let {
+                            if (it.items.isNotEmpty()) {
+                                sections.add(it)
+                            }
+                        }
+                    CollectionSection(
+                            Constants.FAVORITE_TYPE_EPISODES,
+                            UiText.StringKey(UiTextKey.EPISODES_LABEL),
+                            items.filterIsInstance<FindroidEpisode>(),
+                        )
+                        .let {
+                            if (it.items.isNotEmpty()) {
+                                sections.add(it)
+                            }
+                        }
+                }
+
+                _state.emit(_state.value.copy(isLoading = false, sections = sections))
+            } catch (e: Exception) {
+                _state.emit(_state.value.copy(isLoading = false, error = e))
+            }
+        }
+    }
+}

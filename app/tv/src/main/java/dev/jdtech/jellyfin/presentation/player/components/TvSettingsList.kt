@@ -47,6 +47,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSidePanelContainer
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
 import dev.jdtech.jellyfin.player.core.domain.utils.SleepTimerFormatter
@@ -54,7 +55,6 @@ import dev.jdtech.jellyfin.player.core.domain.utils.TrackFormatter
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 /** Scaled switch component for player navigation items with fixed 39dp x 24dp layout bounds. */
 @Composable
@@ -187,7 +187,7 @@ internal fun SettingsList(
             if (selectedIndex >= 0) {
                 val matchedStream =
                     uiState.mediaStreams
-                        .filter { it.type == MediaStreamType.SUBTITLE }
+                        .filter { it.type == FindroidMediaStreamType.SUBTITLE }
                         .getOrNull(selectedIndex)
                 val track =
                     TrackFormatter.mergeWithStream(

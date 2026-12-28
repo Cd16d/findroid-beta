@@ -35,7 +35,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.jellyfin.sdk.model.api.GroupStateType
 
 /**
@@ -52,7 +52,7 @@ fun SyncPlayBottomSheet(
     onDismissRequest: () -> Unit,
     onRefresh: () -> Unit,
     onCreateGroup: (String) -> Unit,
-    onJoinGroup: (UUID) -> Unit,
+    onJoinGroup: (Uuid) -> Unit,
     onLeaveGroup: () -> Unit,
     onRejoinStream: () -> Unit,
     onClearError: () -> Unit,
@@ -99,7 +99,7 @@ private fun SyncPlayBottomSheetLayout(
     isCastConnected: Boolean,
     onRefresh: () -> Unit,
     onCreateGroup: (String) -> Unit,
-    onJoinGroup: (UUID) -> Unit,
+    onJoinGroup: (Uuid) -> Unit,
     onLeaveGroup: () -> Unit,
     onRejoinStream: () -> Unit,
     onClearError: () -> Unit,
@@ -190,7 +190,7 @@ private fun SyncPlayBottomSheetActivePreview() {
                         connectionStatus = SyncPlayConnectionStatus.CONNECTED,
                         activeGroup =
                             SyncPlayGroup(
-                                groupId = UUID.randomUUID(),
+                                groupId = Uuid.random(),
                                 groupName = "Movie Night",
                                 state = GroupStateType.PLAYING,
                                 participants = listOf("Alice", "David"),

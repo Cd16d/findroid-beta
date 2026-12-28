@@ -37,7 +37,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayGroup
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayNotification
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import org.jellyfin.sdk.model.api.GroupStateType
@@ -171,7 +171,7 @@ private fun SyncPlayStatusBannerWaitingPreview() {
                     connectionStatus = SyncPlayConnectionStatus.CONNECTED,
                     activeGroup =
                         SyncPlayGroup(
-                            groupId = UUID.randomUUID(),
+                            groupId = Uuid.random(),
                             groupName = "Movie Night",
                             state = GroupStateType.WAITING,
                             participants = listOf("Alice", "Bob"),
@@ -191,7 +191,7 @@ private fun SyncPlayStatusBannerReconnectingPreview() {
                     connectionStatus = SyncPlayConnectionStatus.RECONNECTING,
                     activeGroup =
                         SyncPlayGroup(
-                            groupId = UUID.randomUUID(),
+                            groupId = Uuid.random(),
                             groupName = "Movie Night",
                             state = GroupStateType.PLAYING,
                             participants = listOf("Alice", "Bob"),
@@ -211,7 +211,7 @@ private fun SyncPlayStatusBannerDisconnectedPreview() {
                     connectionStatus = SyncPlayConnectionStatus.DISCONNECTED,
                     activeGroup =
                         SyncPlayGroup(
-                            groupId = UUID.randomUUID(),
+                            groupId = Uuid.random(),
                             groupName = "Movie Night",
                             state = GroupStateType.PLAYING,
                             participants = listOf("Alice", "Bob"),

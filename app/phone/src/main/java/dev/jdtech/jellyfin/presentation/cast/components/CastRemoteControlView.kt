@@ -58,6 +58,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.player.cast.models.CastPlaybackStatus
 import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.cast.models.Device
@@ -71,16 +72,15 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
-import org.jellyfin.sdk.model.api.GeneralCommandType
 
 private enum class DpadDirection(
     val rotationDeg: Float,
-    val command: GeneralCommandType,
+    val command: FindroidRemoteCommand,
 ) {
-    UP(rotationDeg = -90f, command = GeneralCommandType.MOVE_UP),
-    RIGHT(rotationDeg = 0f, command = GeneralCommandType.MOVE_RIGHT),
-    DOWN(rotationDeg = 90f, command = GeneralCommandType.MOVE_DOWN),
-    LEFT(rotationDeg = 180f, command = GeneralCommandType.MOVE_LEFT),
+    UP(rotationDeg = -90f, command = FindroidRemoteCommand.MOVE_UP),
+    RIGHT(rotationDeg = 0f, command = FindroidRemoteCommand.MOVE_RIGHT),
+    DOWN(rotationDeg = 90f, command = FindroidRemoteCommand.MOVE_DOWN),
+    LEFT(rotationDeg = 180f, command = FindroidRemoteCommand.MOVE_LEFT),
 }
 
 private const val INNER_RADIUS_RATIO = 0.47f
@@ -97,7 +97,7 @@ private const val INNER_CORNER_RATIO = 0.075f
 @Composable
 fun CastRemoteControlView(
     uiState: CastPlayerViewModel.UiState,
-    onSendCommand: (GeneralCommandType) -> Unit,
+    onSendCommand: (FindroidRemoteCommand) -> Unit,
     modifier: Modifier = Modifier,
     themeColors: MiniPlayerThemeColors? = null,
 ) {
@@ -141,9 +141,9 @@ fun CastRemoteControlView(
 @Composable
 internal fun RemoteDpadControl(
     dpadSize: Dp,
-    supportedCommands: Set<GeneralCommandType>,
+    supportedCommands: Set<FindroidRemoteCommand>,
     supportsRemoteNavigation: Boolean,
-    onSendCommand: (GeneralCommandType) -> Unit,
+    onSendCommand: (FindroidRemoteCommand) -> Unit,
     themeColors: MiniPlayerThemeColors?,
     modifier: Modifier = Modifier,
 ) {
@@ -171,13 +171,13 @@ internal fun RemoteDpadControl(
             label = "remoteCenterScale",
         )
 
-    fun isCommandEnabled(command: GeneralCommandType): Boolean =
+    fun isCommandEnabled(command: FindroidRemoteCommand): Boolean =
         supportsRemoteNavigation || command in supportedCommands
 
-    val upEnabled = isCommandEnabled(GeneralCommandType.MOVE_UP)
-    val rightEnabled = isCommandEnabled(GeneralCommandType.MOVE_RIGHT)
-    val downEnabled = isCommandEnabled(GeneralCommandType.MOVE_DOWN)
-    val leftEnabled = isCommandEnabled(GeneralCommandType.MOVE_LEFT)
+    val upEnabled = isCommandEnabled(FindroidRemoteCommand.MOVE_UP)
+    val rightEnabled = isCommandEnabled(FindroidRemoteCommand.MOVE_RIGHT)
+    val downEnabled = isCommandEnabled(FindroidRemoteCommand.MOVE_DOWN)
+    val leftEnabled = isCommandEnabled(FindroidRemoteCommand.MOVE_LEFT)
 
     val wedgeColors =
         mapOf(
@@ -363,34 +363,34 @@ internal fun RemoteDpadControl(
         DpadSemanticTarget(
             description = upDescription,
             enabled = upEnabled,
-            onClick = { onSendCommand(GeneralCommandType.MOVE_UP) },
+            onClick = { onSendCommand(FindroidRemoteCommand.MOVE_UP) },
             modifier = Modifier.align(Alignment.TopCenter).size(semanticHitSize),
         )
         DpadSemanticTarget(
             description = downDescription,
             enabled = downEnabled,
-            onClick = { onSendCommand(GeneralCommandType.MOVE_DOWN) },
+            onClick = { onSendCommand(FindroidRemoteCommand.MOVE_DOWN) },
             modifier = Modifier.align(Alignment.BottomCenter).size(semanticHitSize),
         )
         DpadSemanticTarget(
             description = leftDescription,
             enabled = leftEnabled,
-            onClick = { onSendCommand(GeneralCommandType.MOVE_LEFT) },
+            onClick = { onSendCommand(FindroidRemoteCommand.MOVE_LEFT) },
             modifier = Modifier.align(Alignment.CenterStart).size(semanticHitSize),
         )
         DpadSemanticTarget(
             description = rightDescription,
             enabled = rightEnabled,
-            onClick = { onSendCommand(GeneralCommandType.MOVE_RIGHT) },
+            onClick = { onSendCommand(FindroidRemoteCommand.MOVE_RIGHT) },
             modifier = Modifier.align(Alignment.CenterEnd).size(semanticHitSize),
         )
 
         Surface(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onSendCommand(GeneralCommandType.SELECT)
+                onSendCommand(FindroidRemoteCommand.SELECT)
             },
-            enabled = isCommandEnabled(GeneralCommandType.SELECT),
+            enabled = isCommandEnabled(FindroidRemoteCommand.SELECT),
             interactionSource = centerInteractionSource,
             shape = CircleShape,
             color = accentColor,
@@ -544,9 +544,9 @@ private fun buildAnnularSectorPath(
 
 @Composable
 internal fun RemoteNavigationBar(
-    supportedCommands: Set<GeneralCommandType>,
+    supportedCommands: Set<FindroidRemoteCommand>,
     supportsRemoteNavigation: Boolean,
-    onSendCommand: (GeneralCommandType) -> Unit,
+    onSendCommand: (FindroidRemoteCommand) -> Unit,
     themeColors: MiniPlayerThemeColors?,
     modifier: Modifier = Modifier,
 ) {
@@ -564,12 +564,12 @@ internal fun RemoteNavigationBar(
         ConnectedRemoteActionButton(
             iconRes = CoreR.drawable.ic_settings,
             contentDescriptionRes = CoreR.string.remote_settings,
-            enabled = GeneralCommandType.GO_TO_SETTINGS in supportedCommands,
+            enabled = FindroidRemoteCommand.GO_TO_SETTINGS in supportedCommands,
             isLeading = true,
             isTrailing = false,
             containerColor = containerColor,
             contentColor = contentColor,
-            onClick = { onSendCommand(GeneralCommandType.GO_TO_SETTINGS) },
+            onClick = { onSendCommand(FindroidRemoteCommand.GO_TO_SETTINGS) },
         )
 
         Spacer(modifier = Modifier.width(3.dp))
@@ -577,12 +577,12 @@ internal fun RemoteNavigationBar(
         ConnectedRemoteActionButton(
             iconRes = CoreR.drawable.ic_home,
             contentDescriptionRes = CoreR.string.remote_home,
-            enabled = GeneralCommandType.GO_HOME in supportedCommands,
+            enabled = FindroidRemoteCommand.GO_HOME in supportedCommands,
             isLeading = false,
             isTrailing = false,
             containerColor = containerColor,
             contentColor = contentColor,
-            onClick = { onSendCommand(GeneralCommandType.GO_HOME) },
+            onClick = { onSendCommand(FindroidRemoteCommand.GO_HOME) },
         )
 
         Spacer(modifier = Modifier.width(3.dp))
@@ -590,12 +590,12 @@ internal fun RemoteNavigationBar(
         ConnectedRemoteActionButton(
             iconRes = CoreR.drawable.ic_arrow_left,
             contentDescriptionRes = CoreR.string.remote_back,
-            enabled = supportsRemoteNavigation || GeneralCommandType.BACK in supportedCommands,
+            enabled = supportsRemoteNavigation || FindroidRemoteCommand.BACK in supportedCommands,
             isLeading = false,
             isTrailing = true,
             containerColor = containerColor,
             contentColor = contentColor,
-            onClick = { onSendCommand(GeneralCommandType.BACK) },
+            onClick = { onSendCommand(FindroidRemoteCommand.BACK) },
         )
     }
 }
@@ -662,15 +662,15 @@ private fun mockTvRemoteUiState(): CastPlayerViewModel.UiState =
                 clientName = "Findroid TV",
                 supportedCommands =
                     setOf(
-                        GeneralCommandType.MOVE_UP,
-                        GeneralCommandType.MOVE_DOWN,
-                        GeneralCommandType.MOVE_LEFT,
-                        GeneralCommandType.MOVE_RIGHT,
-                        GeneralCommandType.SELECT,
-                        GeneralCommandType.BACK,
-                        GeneralCommandType.GO_HOME,
-                        GeneralCommandType.GO_TO_SETTINGS,
-                        GeneralCommandType.SET_VOLUME,
+                        FindroidRemoteCommand.MOVE_UP,
+                        FindroidRemoteCommand.MOVE_DOWN,
+                        FindroidRemoteCommand.MOVE_LEFT,
+                        FindroidRemoteCommand.MOVE_RIGHT,
+                        FindroidRemoteCommand.SELECT,
+                        FindroidRemoteCommand.BACK,
+                        FindroidRemoteCommand.GO_HOME,
+                        FindroidRemoteCommand.GO_TO_SETTINGS,
+                        FindroidRemoteCommand.SET_VOLUME,
                     ),
             ),
         playerState =

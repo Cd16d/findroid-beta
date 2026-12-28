@@ -2,9 +2,11 @@ package dev.jdtech.jellyfin.player.cast
 
 import android.content.Context
 import android.os.SystemClock
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.api.JellyfinWebSocketState
+import dev.jdtech.jellyfin.models.toDomain
+import dev.jdtech.jellyfin.models.toJavaUuid
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.models.CastMediaItem
@@ -17,11 +19,9 @@ import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.DeviceUtils
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -55,11 +55,9 @@ import timber.log.Timber
  * Discovers active remote-controllable Jellyfin sessions and orchestrates remote playback and
  * navigation commands via Jellyfin's REST + WebSocket Sessions API.
  */
-@Singleton
 class JellyfinSessionController
-@Inject
 constructor(
-    @param:ApplicationContext private val context: Context,
+    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val playlistManager: PlaylistManager,
     private val serverConnectionManager: ServerConnectionManager,
@@ -93,7 +91,7 @@ constructor(
 
     @Volatile private var isSheetVisible: Boolean = false
     @Volatile private var connectedSessionId: String? = null
-    @Volatile private var hydratedItemId: UUID? = null
+    @Volatile private var hydratedItemId: Uuid? = null
     @Volatile private var lastSessionsMessageElapsedMs: Long = 0L
     @Volatile private var lastSeekElapsedMs: Long = 0L
     @Volatile private var lastVolumeChangeElapsedMs: Long = 0L
@@ -205,7 +203,7 @@ constructor(
         updateSubscriptionState()
     }
 
-    fun playItem(itemId: UUID, itemKind: String, startFromBeginning: Boolean) {
+    fun playItem(itemId: Uuid, itemKind: String, startFromBeginning: Boolean) {
         val sessionId = connectedSessionId ?: return
         playJob?.cancel()
         playJob = scope.launch {
@@ -220,7 +218,7 @@ constructor(
                             ?: BaseItemKind.VIDEO
                     playlistManager.getInitialItem(
                         itemId = itemId,
-                        itemKind = kind,
+                        itemKind = kind.toDomain(),
                         mediaSourceIndex = null,
                         startFromBeginning = startFromBeginning,
                     )
@@ -235,7 +233,7 @@ constructor(
                     jellyfinApi.sessionApi.play(
                         sessionId = sessionId,
                         playCommand = PlayCommand.PLAY_NOW,
-                        itemIds = listOf(targetItemId),
+                        itemIds = listOf(targetItemId.toJavaUuid()),
                         startPositionTicks = startPositionTicks,
                     )
                 }
@@ -308,7 +306,7 @@ constructor(
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.SET_VOLUME,
-                            controllingUserId = userId,
+                            controllingUserId = userId.toJavaUuid(),
                             arguments = mapOf("Volume" to percent.toString()),
                         ),
                 )
@@ -354,7 +352,7 @@ constructor(
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.SET_AUDIO_STREAM_INDEX,
-                            controllingUserId = userId,
+                            controllingUserId = userId.toJavaUuid(),
                             arguments = mapOf("Index" to track.id.toString()),
                         ),
                 )
@@ -386,7 +384,7 @@ constructor(
                     data =
                         GeneralCommand(
                             name = GeneralCommandType.SET_SUBTITLE_STREAM_INDEX,
-                            controllingUserId = userId,
+                            controllingUserId = userId.toJavaUuid(),
                             arguments = mapOf("Index" to index.toString()),
                         ),
                 )
@@ -597,7 +595,7 @@ constructor(
             deviceName = deviceLabel,
             clientName = clientLabel,
             subtitle = subtitle,
-            supportedCommands = supportedCommands.toSet(),
+            supportedCommands = supportedCommands.map { it.toDomain() }.toSet(),
         )
     }
 
@@ -691,14 +689,14 @@ constructor(
         val serverAudioIndex = playState?.audioStreamIndex
         val serverSubtitleIndex = playState?.subtitleStreamIndex
 
-        if (hydratedItemId != itemId) {
-            hydratedItemId = itemId
+        if (hydratedItemId != itemId.toKotlinUuid()) {
+            hydratedItemId = itemId.toKotlinUuid()
             lastAudioChangeElapsedMs = 0L
             pendingAudioStreamIndex = null
             lastSubtitleChangeElapsedMs = 0L
             pendingSubtitleStreamIndex = null
             hydrateNowPlayingItem(
-                itemId = itemId,
+                itemId = itemId.toKotlinUuid(),
                 dto = nowPlaying,
                 audioIndex = serverAudioIndex,
                 subtitleIndex = serverSubtitleIndex,
@@ -746,20 +744,20 @@ constructor(
                 CastPlaybackInfoMapper.fromStreams(
                     context = context,
                     playerBackend = clientName,
-                    playMethod = playMethod,
+                    playMethod = playMethod.toDomain(),
                     container = nowPlaying.container,
                     sizeBytes = null,
                     sourceBitrate = null,
                     transcodingUrl = null,
                     streams = streams,
                     selectedAudioStreamIndex = effectivePlaybackAudioIndex,
-                    transcodingInfo = session.transcodingInfo,
+                    transcodingInfo = session.transcodingInfo?.toDomain(),
                 )
         }
     }
 
     private fun hydrateNowPlayingItem(
-        itemId: UUID,
+        itemId: Uuid,
         dto: BaseItemDto,
         audioIndex: Int?,
         subtitleIndex: Int?,
@@ -777,7 +775,7 @@ constructor(
                     withContext(ioDispatcher) {
                         playlistManager.getInitialItem(
                             itemId = itemId,
-                            itemKind = itemKind,
+                            itemKind = itemKind.toDomain(),
                             mediaSourceIndex = null,
                             startFromBeginning = false,
                         )
@@ -788,7 +786,7 @@ constructor(
                         ?: withContext(ioDispatcher) {
                                 runCatching {
                                     jellyfinApi.libraryApi
-                                        .getItem(itemId, jellyfinApi.userId)
+                                        .getItem(itemId.toJavaUuid(), jellyfinApi.javaUserId)
                                         .content
                                         .mediaStreams
                                 }
@@ -954,7 +952,7 @@ constructor(
             val sessions =
                 withContext(ioDispatcher) {
                     jellyfinApi.sessionApi
-                        .getSessions(controllableByUserId = jellyfinApi.userId)
+                        .getSessions(controllableByUserId = jellyfinApi.javaUserId)
                         .content
                 }
             handleSessionsSnapshot(sessions)
@@ -1000,7 +998,7 @@ constructor(
 
             try {
                 val devices =
-                    jellyfinApi.deviceApi.getDevices(userId = jellyfinApi.userId).content.items
+                    jellyfinApi.deviceApi.getDevices(userId = jellyfinApi.javaUserId).content.items
                 for (device in devices) {
                     if (device.accessToken == currentToken) {
                         device.id.normalizeIdentifier()?.let { normalizedDeviceId ->
@@ -1027,7 +1025,7 @@ constructor(
         matchedOwnSessions: List<SessionInfoDto>,
         ownRemoteEndPoints: Set<String>,
         allOwnNames: Set<String>,
-        ownUserId: UUID?,
+        ownUserId: Uuid?,
         ownClientName: String,
         ownAppVersion: String,
     ): Boolean {
@@ -1039,7 +1037,7 @@ constructor(
         val isTvNavCapable = REMOTE_NAV_REQUIRED_COMMANDS.all { it in sessionCommands }
         if (isTvNavCapable) return false
 
-        val sameUser = ownUserId == null || session.userId == ownUserId
+        val sameUser = ownUserId == null || session.userId?.toKotlinUuid() == ownUserId
         val sessionClient = session.client?.trim().orEmpty()
         val sameClient =
             ownClientName.isNotEmpty() && sessionClient.equals(ownClientName, ignoreCase = true)

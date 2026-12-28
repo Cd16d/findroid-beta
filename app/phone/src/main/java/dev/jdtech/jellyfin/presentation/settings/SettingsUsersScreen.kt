@@ -47,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,7 +66,8 @@ import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUserEntry
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUsersState
 import dev.jdtech.jellyfin.setup.presentation.users.SettingsUsersViewModel
-import java.util.UUID
+import kotlin.uuid.Uuid
+import org.koin.compose.viewmodel.koinViewModel
 
 private sealed interface PendingUserUnlockAction {
     val user: User
@@ -84,9 +84,9 @@ fun SettingsUsersScreen(
     serverId: String?,
     onAddUserClick: () -> Unit,
     onPublicUserClick: (username: String) -> Unit,
-    onManageUserClick: (userId: UUID) -> Unit,
+    onManageUserClick: (userId: Uuid) -> Unit,
     navigateBack: () -> Unit,
-    viewModel: SettingsUsersViewModel = hiltViewModel(),
+    viewModel: SettingsUsersViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current

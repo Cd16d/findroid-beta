@@ -1,8 +1,8 @@
 package dev.jdtech.jellyfin.player.cast.models
 
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
 import dev.jdtech.jellyfin.player.core.domain.models.Track
-import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
 
 enum class CastConnectionState {
@@ -33,7 +33,7 @@ open class Device(
     val source: DeviceSource = DeviceSource.GOOGLE_CAST,
     val subtitle: String? = null,
     val clientName: String? = null,
-    val supportedCommands: Set<GeneralCommandType> = emptySet(),
+    val supportedCommands: Set<FindroidRemoteCommand> = emptySet(),
 ) {
     val supportsRemoteNavigation: Boolean
         get() =
@@ -71,12 +71,12 @@ open class Device(
     companion object {
         private val REMOTE_NAV_REQUIRED_COMMANDS =
             setOf(
-                GeneralCommandType.MOVE_UP,
-                GeneralCommandType.MOVE_DOWN,
-                GeneralCommandType.MOVE_LEFT,
-                GeneralCommandType.MOVE_RIGHT,
-                GeneralCommandType.SELECT,
-                GeneralCommandType.BACK,
+                FindroidRemoteCommand.MOVE_UP,
+                FindroidRemoteCommand.MOVE_DOWN,
+                FindroidRemoteCommand.MOVE_LEFT,
+                FindroidRemoteCommand.MOVE_RIGHT,
+                FindroidRemoteCommand.SELECT,
+                FindroidRemoteCommand.BACK,
             )
     }
 }
@@ -87,7 +87,7 @@ class JellyfinSessionDevice(
     deviceName: String,
     clientName: String,
     subtitle: String?,
-    supportedCommands: Set<GeneralCommandType>,
+    supportedCommands: Set<FindroidRemoteCommand>,
 ) :
     Device(
         id = "$ID_PREFIX$sessionId",

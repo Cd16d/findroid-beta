@@ -83,7 +83,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,7 +116,11 @@ import dev.jdtech.jellyfin.core.presentation.theme.PlayerOverlayBackground
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSurface
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSurfaceFocused
 import dev.jdtech.jellyfin.models.FindroidEpisode
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSegment
+import dev.jdtech.jellyfin.models.toDomain
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
@@ -151,14 +154,14 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
 import dev.jdtech.jellyfin.utils.toBlurHashPainter
 import dev.jdtech.jellyfin.utils.toOptimizedImageUri
-import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.GroupStateType
+import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 import timber.log.Timber
 
 // Base horizontal padding for the Season Episodes row aligned with player controls (24.dp)
@@ -179,18 +182,18 @@ private fun VideoSize.toAspectRatio(): Float =
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
-    itemId: UUID,
+    itemId: Uuid,
     itemKind: String,
     startFromBeginning: Boolean,
     initialPositionOverrideMs: Long? = null,
     initialMediaSourceId: String? = null,
     initialAudioStreamIndex: Int? = null,
     initialSubtitleStreamIndex: Int? = null,
-    onNavigateToShow: ((UUID) -> Unit)? = null,
+    onNavigateToShow: ((Uuid) -> Unit)? = null,
     onBack: () -> Unit = {},
 ) {
-    val viewModel = hiltViewModel<PlayerViewModel>()
-    val remoteControlViewModel = hiltViewModel<RemoteControlViewModel>()
+    val viewModel = koinViewModel<PlayerViewModel>()
+    val remoteControlViewModel = koinViewModel<RemoteControlViewModel>()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val syncPlayState by viewModel.syncPlayState.collectAsStateWithLifecycle()
 
@@ -214,7 +217,7 @@ fun PlayerScreen(
             session =
                 try {
                     MediaSession.Builder(context, viewModel.mediaSessionPlayer)
-                        .setId("findroid_tv_${UUID.randomUUID()}")
+                        .setId("findroid_tv_${Uuid.random()}")
                         .build()
                 } catch (e: Exception) {
                     Timber.e(e, "Error creating MediaSession")
@@ -250,7 +253,7 @@ fun PlayerScreen(
         }
     }
 
-    val prefs = remember(context) { AppPreferences(context) }
+    val prefs = koinInject<AppPreferences>()
     val isAmbientModeEnabled by
         remember(prefs) { prefs.observe(prefs.playerAmbientMode) }
             .collectAsStateWithLifecycle(initialValue = prefs.getValue(prefs.playerAmbientMode))
@@ -263,7 +266,7 @@ fun PlayerScreen(
         remoteControlViewModel.navigationEvents.collect { event ->
             if (
                 event is RemoteNavigationEvent.TvNavigation &&
-                    event.command == GeneralCommandType.TOGGLE_OSD
+                    event.command.toDomain() == FindroidRemoteCommand.TOGGLE_OSD
             ) {
                 if (videoPlayerState.controlsVisible) {
                     videoPlayerState.hideControls()
@@ -381,7 +384,7 @@ fun PlayerScreen(
 
     val isMovie =
         remember(itemKind) {
-            itemKind.equals(BaseItemKind.MOVIE.serialName, ignoreCase = true) ||
+            itemKind.equals(FindroidItemKind.MOVIE.serialName, ignoreCase = true) ||
                 itemKind.equals("Movie", ignoreCase = true)
         }
     val hasEpisodesShelf = uiState.seasonEpisodes.isNotEmpty() && !isMovie
@@ -688,6 +691,14 @@ fun PlayerScreen(
             val ambientWidth = targetWidth + 600.dp
             val ambientHeight = targetHeight + 600.dp
 
+            val videoFrameRate =
+                remember(uiState.mediaStreams) {
+                    uiState.mediaStreams
+                        .firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
+                        ?.frameRate
+                        ?.takeIf { it > 0f }
+                }
+
             AmbientPlayerBackground(
                 playerView = capturedPlayerView,
                 isPlaying = isPlaying,
@@ -701,6 +712,7 @@ fun PlayerScreen(
                 isHdrContent = uiState.isHdrContent,
                 isHdrPq = uiState.isHdrPq,
                 isExternalCodecSurface = !viewModel.isMpv,
+                videoFrameRate = videoFrameRate,
                 modifier = Modifier.requiredSize(ambientWidth, ambientHeight),
             )
 
@@ -987,9 +999,9 @@ fun VideoPlayerControls(
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
     seasonEpisodes: List<FindroidEpisode> = emptyList(),
-    currentEpisodeId: UUID? = null,
-    seriesId: UUID? = null,
-    onNavigateToShow: ((UUID) -> Unit)? = null,
+    currentEpisodeId: Uuid? = null,
+    seriesId: Uuid? = null,
+    onNavigateToShow: ((Uuid) -> Unit)? = null,
     isMovie: Boolean = false,
     onPlayEpisode: (FindroidEpisode) -> Unit = {},
     segment: FindroidSegment? = null,

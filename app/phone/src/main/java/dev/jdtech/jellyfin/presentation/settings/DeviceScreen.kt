@@ -39,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
@@ -49,12 +48,13 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.settings.R as SettingsR
 import dev.jdtech.jellyfin.utils.CodecInfo
 import dev.jdtech.jellyfin.utils.DeviceCodecsOverview
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun DeviceScreen(
     navigateBack: () -> Unit,
     showBack: Boolean = true,
-    viewModel: DeviceViewModel = hiltViewModel(),
+    viewModel: DeviceViewModel = koinViewModel(),
 ) {
     val deviceName by viewModel.deviceName.collectAsStateWithLifecycle()
 

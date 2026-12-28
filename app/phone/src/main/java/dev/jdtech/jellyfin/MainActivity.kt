@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,29 +14,27 @@ import androidx.core.view.ViewCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.color.DynamicColors
-import dagger.Lazy
-import dagger.hilt.android.AndroidEntryPoint
 import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.player.cast.CastSessionManager
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.viewmodels.MainViewModel
-import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
 
-@AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
-    private val viewModel: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by viewModel()
 
-    @Inject lateinit var castSessionManager: Lazy<CastSessionManager>
+    private val castSessionManager: CastSessionManager by inject()
 
-    @Inject lateinit var homeCacheStore: HomeCacheStore
+    private val homeCacheStore: HomeCacheStore by inject()
 
-    @Inject lateinit var appPreferences: AppPreferences
+    private val appPreferences: AppPreferences by inject()
 
     @Volatile private var castInitStarted = false
 
@@ -131,7 +128,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch(Dispatchers.IO) {
-            val manager = castSessionManager.get()
+            val manager = castSessionManager
             withContext(Dispatchers.Main) {
                 castInitStarted = true
                 manager.init()
@@ -167,7 +164,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
 
         if (castInitStarted) {
-            castSessionManager.get().release()
+            castSessionManager.release()
         }
     }
 

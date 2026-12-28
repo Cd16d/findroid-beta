@@ -18,7 +18,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,8 +30,11 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.User
+import dev.jdtech.jellyfin.models.toDomain
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
 import dev.jdtech.jellyfin.player.core.presentation.remote.RemoteControlViewModel
@@ -60,10 +62,9 @@ import dev.jdtech.jellyfin.presentation.setup.users.UsersScreen
 import dev.jdtech.jellyfin.presentation.setup.welcome.WelcomeScreen
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionViewModel
 import dev.jdtech.jellyfin.viewmodels.ScreensaverViewModel
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.GeneralCommandType
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun NavigationRoot(
@@ -73,7 +74,7 @@ fun NavigationRoot(
     showProfilePicker: Boolean = false,
     lockedActiveUser: User? = null,
     canSwitchProfileFromLock: Boolean = false,
-    onActiveUserUnlocked: (UUID) -> Unit = {},
+    onActiveUserUnlocked: (Uuid) -> Unit = {},
     onDismissProfilePicker: () -> Unit = {},
     onRequestProfilePicker: () -> Unit = {},
 ) {
@@ -126,7 +127,7 @@ fun NavigationRoot(
     val currentRoute = backStack.lastOrNull()
     val isPlayerScreen = currentRoute is PlayerRoute
 
-    val screensaverViewModel: ScreensaverViewModel = hiltViewModel()
+    val screensaverViewModel: ScreensaverViewModel = koinViewModel()
     val screensaverSlides by screensaverViewModel.slides.collectAsStateWithLifecycle()
     val isScreensaverEnabled by
         screensaverViewModel.isScreensaverEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -179,13 +180,13 @@ fun NavigationRoot(
         }
     }
 
-    val permissionViewModel: PermissionViewModel = hiltViewModel()
+    val permissionViewModel: PermissionViewModel = koinViewModel()
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
     val permissionApplicable = permissionState.currentRequest != null
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel()
-    val remoteControlViewModel: RemoteControlViewModel = hiltViewModel()
+    val syncPlayViewModel: SyncPlayViewModel = koinViewModel()
+    val remoteControlViewModel: RemoteControlViewModel = koinViewModel()
     LaunchedEffect(syncPlayViewModel, setupComplete, lifecycleOwner) {
         if (!setupComplete) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -227,13 +228,13 @@ fun NavigationRoot(
                         }
                     }
                     is RemoteNavigationEvent.TvNavigation -> {
-                        when (event.command) {
-                            GeneralCommandType.GO_HOME -> {
+                        when (event.command.toDomain()) {
+                            FindroidRemoteCommand.GO_HOME -> {
                                 lastInteractionTime = System.currentTimeMillis()
                                 isScreensaverVisible = false
                                 navigateToMain()
                             }
-                            GeneralCommandType.GO_TO_SETTINGS -> {
+                            FindroidRemoteCommand.GO_TO_SETTINGS -> {
                                 lastInteractionTime = System.currentTimeMillis()
                                 isScreensaverVisible = false
                                 navigateOrReuse(SettingsRoute)
@@ -429,7 +430,8 @@ private fun EntryProviderScope<NavKey>.tvEntries(
                 resumedAction { itemId, itemKind ->
                     if (
                         syncPlayViewModel.state.value.isActive &&
-                            (itemKind == BaseItemKind.MOVIE || itemKind == BaseItemKind.EPISODE)
+                            (itemKind == FindroidItemKind.MOVIE ||
+                                itemKind == FindroidItemKind.EPISODE)
                     ) {
                         syncPlayViewModel.startPlayback(itemId = itemId)
                     }
@@ -441,7 +443,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     }
     entry<LibraryRoute> { key ->
         LibraryScreen(
-            libraryId = UUID.fromString(key.libraryId),
+            libraryId = Uuid.parse(key.libraryId),
             libraryName = key.libraryName,
             libraryType = key.libraryType,
             navigateToLibrary =
@@ -460,7 +462,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     }
     entry<MovieRoute> { key ->
         MovieScreen(
-            movieId = UUID.fromString(key.itemId),
+            movieId = Uuid.parse(key.itemId),
             navigateToPlayer =
                 resumedAction { itemId ->
                     if (syncPlayViewModel.state.value.isActive) {
@@ -469,7 +471,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
                     navigate(
                         PlayerRoute(
                             itemId = itemId.toString(),
-                            itemKind = BaseItemKind.MOVIE.serialName,
+                            itemKind = FindroidItemKind.MOVIE.serialName,
                         ),
                     )
                 },
@@ -477,7 +479,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     }
     entry<ShowRoute> { key ->
         ShowScreen(
-            showId = UUID.fromString(key.itemId),
+            showId = Uuid.parse(key.itemId),
             navigateToItem =
                 resumedAction { item ->
                     when (item) {
@@ -490,7 +492,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
                     navigate(
                         PlayerRoute(
                             itemId = itemId.toString(),
-                            itemKind = BaseItemKind.SERIES.serialName,
+                            itemKind = FindroidItemKind.SERIES.serialName,
                         ),
                     )
                 },
@@ -498,7 +500,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     }
     entry<SeasonRoute> { key ->
         SeasonScreen(
-            seasonId = UUID.fromString(key.seasonId),
+            seasonId = Uuid.parse(key.seasonId),
             navigateToPlayer =
                 resumedAction { itemId ->
                     if (syncPlayViewModel.state.value.isActive) {
@@ -507,7 +509,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
                     navigate(
                         PlayerRoute(
                             itemId = itemId.toString(),
-                            itemKind = BaseItemKind.EPISODE.serialName,
+                            itemKind = FindroidItemKind.EPISODE.serialName,
                         ),
                     )
                 },
@@ -515,7 +517,7 @@ private fun EntryProviderScope<NavKey>.tvEntries(
     }
     entry<PlayerRoute> { key ->
         PlayerScreen(
-            itemId = UUID.fromString(key.itemId),
+            itemId = Uuid.parse(key.itemId),
             itemKind = key.itemKind,
             startFromBeginning = key.startPositionMs == 0L,
             initialPositionOverrideMs = key.startPositionMs,

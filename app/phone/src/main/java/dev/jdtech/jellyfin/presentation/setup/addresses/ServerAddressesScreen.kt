@@ -38,7 +38,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyServerAddress
@@ -50,12 +49,13 @@ import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.presentation.addresses.ServerAddressesAction
 import dev.jdtech.jellyfin.setup.presentation.addresses.ServerAddressesState
 import dev.jdtech.jellyfin.setup.presentation.addresses.ServerAddressesViewModel
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun ServerAddressesScreen(
     serverId: String,
     navigateBack: () -> Unit,
-    viewModel: ServerAddressesViewModel = hiltViewModel(),
+    viewModel: ServerAddressesViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 

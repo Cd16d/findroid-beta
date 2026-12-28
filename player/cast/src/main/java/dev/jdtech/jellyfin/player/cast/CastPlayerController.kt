@@ -1,13 +1,13 @@
 package dev.jdtech.jellyfin.player.cast
 
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.player.cast.models.CastMediaItem
 import dev.jdtech.jellyfin.player.cast.models.CastPlayerState
 import dev.jdtech.jellyfin.player.core.domain.models.PlaybackInfoData
 import dev.jdtech.jellyfin.player.core.domain.models.Track
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.StateFlow
-import org.jellyfin.sdk.model.UUID
-import org.jellyfin.sdk.model.api.GeneralCommandType
 
 interface CastPlayerController {
     val currentItem: StateFlow<CastMediaItem?>
@@ -17,7 +17,7 @@ interface CastPlayerController {
     val isSpeedTesting: StateFlow<Boolean>
     val autoResolvedQualityLabel: StateFlow<String?>
 
-    fun playItem(itemId: UUID, itemKind: String, startFromBeginning: Boolean)
+    fun playItem(itemId: Uuid, itemKind: String, startFromBeginning: Boolean)
 
     fun play()
 
@@ -33,7 +33,7 @@ interface CastPlayerController {
 
     fun toggleMute()
 
-    fun setAudioTrack(track: Track?, itemId: UUID?)
+    fun setAudioTrack(track: Track?, itemId: Uuid?)
 
     fun setSubtitleTrack(track: Track?)
 
@@ -41,7 +41,7 @@ interface CastPlayerController {
 
     fun refreshAutoQuality()
 
-    fun sendRemoteCommand(command: GeneralCommandType)
+    fun sendRemoteCommand(command: FindroidRemoteCommand)
 
     fun stop()
 }

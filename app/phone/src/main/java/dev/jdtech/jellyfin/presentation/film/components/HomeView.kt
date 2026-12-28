@@ -33,7 +33,7 @@ import dev.jdtech.jellyfin.models.HomeItem
 import dev.jdtech.jellyfin.models.View
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 /**
  * Horizontal row component rendering a media library view section with a title and view-all button.
@@ -111,7 +111,7 @@ private fun HomeViewPreview() {
                 HomeItem.ViewItem(
                     view =
                         View(
-                            id = UUID.randomUUID(),
+                            id = Uuid.random(),
                             name = "Movies",
                             items = listOf(dummyMovie),
                             type = CollectionType.Movies,

@@ -18,6 +18,11 @@ Ldev/jdtech/jellyfin/film/presentation/home/**;
 Ldev/jdtech/jellyfin/cache/**;
 Ldev/jdtech/jellyfin/repository/JellyfinRepositoryImpl**;
 Ldev/jdtech/jellyfin/database/ServerDatabase**;
+Ldev/jdtech/jellyfin/di/**;
+Ldev/jdtech/jellyfin/security/**;
+Ldev/jdtech/jellyfin/core/presentation/**;
+Ldev/jdtech/jellyfin/settings/domain/AppPreferences**;
+Ldev/jdtech/jellyfin/network/ServerConnectionManager**;
 
 # Hot startup and home scroll methods
 HSPLdev/jdtech/jellyfin/BaseApplication;->**(**)**
@@ -31,11 +36,25 @@ HSPLdev/jdtech/jellyfin/film/presentation/home/**;->**(**)**
 HSPLdev/jdtech/jellyfin/cache/**;->**(**)**
 HSPLdev/jdtech/jellyfin/repository/JellyfinRepositoryImpl;->**(**)**
 HSPLdev/jdtech/jellyfin/database/**;->**(**)**
+HSPLdev/jdtech/jellyfin/di/**;->**(**)**
+HSPLdev/jdtech/jellyfin/security/**;->**(**)**
+HSPLdev/jdtech/jellyfin/core/presentation/**;->**(**)**
+HSPLdev/jdtech/jellyfin/settings/domain/AppPreferences**;->**(**)**
+HSPLdev/jdtech/jellyfin/network/ServerConnectionManager**;->**(**)**
 
 # Critical third-party and Jetpack startup/UI paths
 HSPLandroidx/compose/runtime/**;->**(**)**
 HSPLandroidx/compose/ui/**;->**(**)**
 HSPLandroidx/compose/foundation/lazy/**;->**(**)**
 HSPLandroidx/tv/material3/**;->**(**)**
+HSPLandroidx/navigation3/**;->**(**)**
+HSPLandroidx/room3/**;->**(**)**
+HSPLandroidx/sqlite/**;->**(**)**
+HSPLandroidx/datastore/**;->**(**)**
+HSPLandroidx/lifecycle/**;->**(**)**
+HSPLorg/koin/**;->**(**)**
+HSPLkotlinx/coroutines/**;->**(**)**
+HSPLkotlinx/serialization/**;->**(**)**
+HSPLorg/jellyfin/sdk/**;->**(**)**
 HSPLcoil3/**;->**(**)**
 HSPLokhttp3/**;->**(**)**

@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -66,15 +66,17 @@ import dev.jdtech.jellyfin.setup.presentation.users.ProfilePickerState
 import dev.jdtech.jellyfin.setup.presentation.users.ProfilePickerUser
 import dev.jdtech.jellyfin.setup.presentation.users.ProfilePickerViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
-import java.util.UUID
 import kotlin.math.ceil
+import kotlin.uuid.Uuid
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun ProfilePickerScreen(
-    onProfileSelected: (UUID) -> Unit,
+    onProfileSelected: (Uuid) -> Unit,
     onManageClick: () -> Unit,
     onNavigateToLogin: () -> Unit,
-    viewModel: ProfilePickerViewModel = hiltViewModel(),
+    onAddAccountClick: () -> Unit = onNavigateToLogin,
+    viewModel: ProfilePickerViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -104,6 +106,7 @@ fun ProfilePickerScreen(
             state = state,
             onUserClick = viewModel::selectUser,
             onManageClick = onManageClick,
+            onAddAccountClick = onAddAccountClick,
             onSwitchServer = viewModel::switchServer,
         )
 
@@ -131,8 +134,9 @@ fun ProfilePickerScreen(
 @Composable
 fun ProfilePickerScreenLayout(
     state: ProfilePickerState,
-    onUserClick: (UUID) -> Unit,
+    onUserClick: (Uuid) -> Unit,
     onManageClick: () -> Unit,
+    onAddAccountClick: () -> Unit,
     onSwitchServer: (String) -> Unit,
 ) {
     var showServerSheet by remember { mutableStateOf(false) }
@@ -164,6 +168,15 @@ fun ProfilePickerScreenLayout(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
+                Icon(
+                    painter = painterResource(CoreR.drawable.ic_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(if (isPhonePortrait) 48.dp else 56.dp),
+                    tint = Color.Unspecified,
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 Text(
                     text = stringResource(SetupR.string.whos_watching),
                     style =
@@ -173,8 +186,32 @@ fun ProfilePickerScreenLayout(
                     textAlign = TextAlign.Center,
                 )
 
-                if (state.serverName.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                if (state.hasMultipleServers) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { showServerSheet = true },
+                        shape = CircleShape,
+                    ) {
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_server),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = state.serverName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_chevron_down),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else if (state.serverName.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = state.serverName,
                         style = MaterialTheme.typography.bodyMedium,
@@ -261,7 +298,7 @@ fun ProfilePickerScreenLayout(
                         shape = CircleShape,
                     ) {
                         Icon(
-                            painter = painterResource(CoreR.drawable.ic_edit),
+                            painter = painterResource(CoreR.drawable.ic_user_settings),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -269,19 +306,17 @@ fun ProfilePickerScreenLayout(
                         Text(text = stringResource(SetupR.string.manage_profiles))
                     }
 
-                    if (state.hasMultipleServers) {
-                        OutlinedButton(
-                            onClick = { showServerSheet = true },
-                            shape = CircleShape,
-                        ) {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_arrow_left_right),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(text = stringResource(SetupR.string.switch_server_btn))
-                        }
+                    OutlinedButton(
+                        onClick = onAddAccountClick,
+                        shape = CircleShape,
+                    ) {
+                        Icon(
+                            painter = painterResource(CoreR.drawable.ic_plus),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(SetupR.string.add_account))
                     }
                 }
             }
@@ -382,7 +417,12 @@ private fun previewUsers(count: Int, lockedIndex: Int? = null): List<ProfilePick
     return (0 until count).map { index ->
         val name = names.getOrElse(index) { "User ${index + 1}" }
         ProfilePickerUser(
-            user = User(id = UUID(0L, index.toLong() + 1L), name = name, serverId = "server-1"),
+            user =
+                User(
+                    id = Uuid.fromLongs(0L, index.toLong() + 1L),
+                    name = name,
+                    serverId = "server-1",
+                ),
             avatarModel = null,
             isLocked = index == lockedIndex,
             isCurrentUser = index == 0,
@@ -421,6 +461,7 @@ private fun ProfilePickerPhoneFourUsersMultiServerPreview() {
                 ),
             onUserClick = {},
             onManageClick = {},
+            onAddAccountClick = {},
             onSwitchServer = {},
         )
     }
@@ -441,6 +482,7 @@ private fun ProfilePickerPhoneThreeUsersSingleServerPreview() {
                 ),
             onUserClick = {},
             onManageClick = {},
+            onAddAccountClick = {},
             onSwitchServer = {},
         )
     }
@@ -461,6 +503,7 @@ private fun ProfilePickerTabletFourUsersPreview() {
                 ),
             onUserClick = {},
             onManageClick = {},
+            onAddAccountClick = {},
             onSwitchServer = {},
         )
     }
@@ -481,6 +524,7 @@ private fun ProfilePickerTabletFiveUsersPreview() {
                 ),
             onUserClick = {},
             onManageClick = {},
+            onAddAccountClick = {},
             onSwitchServer = {},
         )
     }

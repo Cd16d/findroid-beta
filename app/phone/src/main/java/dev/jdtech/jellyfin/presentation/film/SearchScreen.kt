@@ -70,7 +70,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
@@ -86,6 +85,7 @@ import dev.jdtech.jellyfin.film.presentation.search.SearchState
 import dev.jdtech.jellyfin.film.presentation.search.SearchViewModel
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidItemKind
 import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.presentation.components.LocalAppChromeState
@@ -102,19 +102,20 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
-import org.jellyfin.sdk.model.api.BaseItemKind
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Main search screen using Material 3 Expressive contained search bar design and horizontal filter
  * chips with a Filter Bottom Sheet. Uses horizontal Paging 3 lazy loading per section.
  *
  * @param onItemClick Callback when a search result item is clicked.
- * @param viewModel ViewModel backing the search screen state. Defaults to [hiltViewModel].
+ * @param viewModel ViewModel backing the search screen state. Defaults to [koinViewModel].
  */
 @Composable
 fun SearchScreen(
     onItemClick: (FindroidItem) -> Unit,
-    viewModel: SearchViewModel = hiltViewModel(LocalContext.current as ViewModelStoreOwner),
+    viewModel: SearchViewModel =
+        koinViewModel(viewModelStoreOwner = LocalContext.current as ViewModelStoreOwner),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val movies = viewModel.moviesPagingFlow.collectAsLazyPagingItems()
@@ -623,7 +624,7 @@ private fun isSeasonSection(
 ): Boolean {
     val yearRange = state.selectedYearRange
     return (shows.itemCount > 0 && shows[0] is FindroidSeason) ||
-        state.selectedContentTypes.contains(BaseItemKind.SEASON) ||
+        state.selectedContentTypes.contains(FindroidItemKind.SEASON) ||
         (state.selectedContentTypes.isEmpty() &&
             (yearRange != null &&
                 yearRange.start.roundToInt() == yearRange.endInclusive.roundToInt()))

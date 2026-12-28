@@ -5,7 +5,6 @@ import android.app.Application
 import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -23,59 +22,79 @@ import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.google.android.material.color.DynamicColors
-import dagger.hilt.android.HiltAndroidApp
 import dev.jdtech.jellyfin.cache.HomeCacheStore
 import dev.jdtech.jellyfin.cache.UserAvatarStore
-import dev.jdtech.jellyfin.di.ApplicationScope
+import dev.jdtech.jellyfin.di.ApplicationScopeQualifier
+import dev.jdtech.jellyfin.di.coreModule
+import dev.jdtech.jellyfin.di.phoneAppModule
+import dev.jdtech.jellyfin.film.di.filmModule
 import dev.jdtech.jellyfin.network.ServerConnectionManager
+import dev.jdtech.jellyfin.player.cast.di.castModule
+import dev.jdtech.jellyfin.player.core.di.playerCoreModule
 import dev.jdtech.jellyfin.player.core.remote.JellyfinRemoteReceiver
+import dev.jdtech.jellyfin.player.local.di.playerLocalModule
 import dev.jdtech.jellyfin.security.AccountSecurityManager
+import dev.jdtech.jellyfin.settings.di.settingsModule
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants
+import dev.jdtech.jellyfin.setup.di.setupModule
 import dev.jdtech.jellyfin.utils.NetworkPrewarmer
 import dev.jdtech.jellyfin.utils.ReleaseTree
 import dev.jdtech.jellyfin.work.MpvCleanupWorker
 import dev.jdtech.jellyfin.work.SyncWorker
-import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
+import org.koin.android.ext.android.inject
+import org.koin.android.ext.koin.androidContext
+import org.koin.androidx.workmanager.factory.KoinWorkerFactory
+import org.koin.core.context.startKoin
 import timber.log.Timber
 
-@HiltAndroidApp
 class BaseApplication :
     Application(),
     Configuration.Provider,
     SingletonImageLoader.Factory,
     Application.ActivityLifecycleCallbacks {
-    @Inject lateinit var appPreferences: AppPreferences
+    private val appPreferences: AppPreferences by inject()
 
-    @Inject lateinit var workerFactory: HiltWorkerFactory
+    private val okHttpClient: OkHttpClient by inject()
 
-    @Inject lateinit var okHttpClient: OkHttpClient
+    private val applicationScope: CoroutineScope by inject(ApplicationScopeQualifier)
 
-    @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
+    private val networkPrewarmer: NetworkPrewarmer by inject()
 
-    @Inject lateinit var networkPrewarmer: NetworkPrewarmer
+    private val homeCacheStore: HomeCacheStore by inject()
 
-    @Inject lateinit var homeCacheStore: HomeCacheStore
+    private val userAvatarStore: UserAvatarStore by inject()
 
-    @Inject lateinit var userAvatarStore: UserAvatarStore
+    private val serverConnectionManager: ServerConnectionManager by inject()
 
-    @Inject lateinit var serverConnectionManager: ServerConnectionManager
+    private val accountSecurityManager: AccountSecurityManager by inject()
 
-    @Inject lateinit var accountSecurityManager: AccountSecurityManager
-
-    @Inject lateinit var jellyfinRemoteReceiver: JellyfinRemoteReceiver
+    private val jellyfinRemoteReceiver: JellyfinRemoteReceiver by inject()
 
     private var startedActivities = 0
 
     override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
+        get() = Configuration.Builder().setWorkerFactory(KoinWorkerFactory()).build()
 
     override fun onCreate() {
         super.onCreate()
+        startKoin {
+            androidContext(this@BaseApplication)
+            modules(
+                phoneAppModule,
+                settingsModule,
+                coreModule,
+                setupModule,
+                filmModule,
+                playerCoreModule,
+                castModule,
+                playerLocalModule,
+            )
+        }
         registerActivityLifecycleCallbacks(this)
 
         if (BuildConfig.DEBUG) {
@@ -99,11 +118,13 @@ class BaseApplication :
             DynamicColors.applyToActivitiesIfAvailable(this)
         }
 
-        serverConnectionManager.startMonitoring()
-        jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = false)
-
-        // Pre-warm cache, avatars, DNS/TLS sockets, and background WorkManager outside main thread
+        // Pre-warm connection monitor, remote receiver, cache, avatars, DNS/TLS sockets, and
+        // background WorkManager outside the main thread.
         applicationScope.launch {
+            launch { serverConnectionManager.startMonitoring() }
+            launch {
+                jellyfinRemoteReceiver.configureDeviceCapabilities(supportsTvNavigation = false)
+            }
             launch { homeCacheStore.preloadActiveUserCache() }
             launch { userAvatarStore.preloadActiveServerAvatars() }
             launch { networkPrewarmer.prewarm() }
@@ -148,7 +169,7 @@ class BaseApplication :
     override fun onActivityStarted(activity: Activity) {
         if (startedActivities == 0) {
             accountSecurityManager.onAppForegrounded()
-            jellyfinRemoteReceiver.onAppForegrounded()
+            applicationScope.launch { jellyfinRemoteReceiver.onAppForegrounded() }
         }
         startedActivities++
     }

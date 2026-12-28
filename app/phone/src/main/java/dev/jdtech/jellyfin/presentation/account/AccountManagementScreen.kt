@@ -73,7 +73,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.SteppedSliderTrack
@@ -93,10 +92,11 @@ import dev.jdtech.jellyfin.presentation.utils.plus
 import dev.jdtech.jellyfin.presentation.utils.rememberBottomSheetSafePadding
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import java.io.File
-import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 private enum class PendingPinVerification {
     CHANGE_PIN,
@@ -106,9 +106,9 @@ private enum class PendingPinVerification {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountManagementScreen(
-    userId: UUID,
+    userId: Uuid,
     navigateBack: () -> Unit,
-    viewModel: AccountManagementViewModel = hiltViewModel(),
+    viewModel: AccountManagementViewModel = koinViewModel(),
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current

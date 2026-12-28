@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -101,6 +100,7 @@ import dev.jdtech.jellyfin.PlayerActivity
 import dev.jdtech.jellyfin.core.presentation.components.AmbientPlayerBackground
 import dev.jdtech.jellyfin.core.presentation.components.computeAmbientBorderAlpha
 import dev.jdtech.jellyfin.isControlsLocked
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.VolumeKeyEvent
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerSidePanelType
@@ -128,16 +128,18 @@ import dev.jdtech.jellyfin.presentation.player.components.rememberVideoPlayerSta
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.Constants.PlayerResizeMode
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 
 private fun VideoSize.toAspectRatio(): Float =
     if (height > 0 && width > 0) {
@@ -226,7 +228,7 @@ internal fun calculatePipSourceRect(
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
-    itemId: UUID,
+    itemId: Uuid,
     itemKind: String,
     startFromBeginning: Boolean,
     onBack: () -> Unit,
@@ -245,12 +247,12 @@ fun PlayerScreen(
     onPlayerViewAvailable: (PlayerView) -> Unit = {},
     onPipSourceRectHintChanged: (AndroidRect) -> Unit = {},
     appPreferences: AppPreferences? = null,
-    viewModel: PlayerViewModel = hiltViewModel(),
+    viewModel: PlayerViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val syncPlayState by viewModel.syncPlayState.collectAsState()
     val context = LocalContext.current
-    val prefs = appPreferences ?: remember(context) { AppPreferences(context) }
+    val prefs = appPreferences ?: koinInject()
     val defaultResizeModePref by
         remember(prefs) { prefs.observe(prefs.playerDefaultResizeMode) }
             .collectAsState(initial = prefs.getValue(prefs.playerDefaultResizeMode))
@@ -897,6 +899,13 @@ fun PlayerScreen(
                                 },
                         contentAlignment = Alignment.Center,
                     ) {
+                        val videoFrameRate =
+                            remember(uiState.mediaStreams) {
+                                uiState.mediaStreams
+                                    .firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
+                                    ?.frameRate
+                                    ?.takeIf { it > 0f }
+                            }
                         AmbientPlayerBackground(
                             playerView = capturedPlayerView,
                             isPlaying = isPlaying,
@@ -910,6 +919,7 @@ fun PlayerScreen(
                             isHdrContent = uiState.isHdrContent,
                             isHdrPq = uiState.isHdrPq,
                             isExternalCodecSurface = !viewModel.isMpv,
+                            videoFrameRate = videoFrameRate,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1368,7 +1378,10 @@ fun PlayerScreen(
                                             var isHorizontalDrag = false
                                             var isPinchGesture = false
                                             var totalZoom = 1f
-                                            var startPosition = viewModel.player.currentPosition
+                                            var startPosition =
+                                                viewModel.player.currentPosition.takeIf {
+                                                    it >= 0L
+                                                } ?: currentPosition.coerceAtLeast(0L)
                                             var continuousVolume = 0f
                                             var continuousBrightness = 0f
                                             var lastSetVolumeInt = -1
@@ -1408,11 +1421,13 @@ fun PlayerScreen(
                                                     if (pressedChanges.isEmpty()) {
                                                         quickSpeedJob?.cancel()
                                                         if (quickSpeedTriggered) {
+                                                            quickSpeedTriggered = false
                                                             isQuickSpeedActive = false
                                                             viewModel.player.playbackParameters =
                                                                 PlaybackParameters(originalSpeed)
                                                         }
                                                         if (isHorizontalDrag) {
+                                                            isHorizontalDrag = false
                                                             currentHaptics.gestureEnd()
                                                             currentPosition = gestureScrubPositionMs
                                                             viewModel.onUserSeekTo(
@@ -1422,6 +1437,7 @@ fun PlayerScreen(
                                                             gestureScrubDeltaMs = 0L
                                                         }
                                                         if (isVerticalDrag) {
+                                                            isVerticalDrag = false
                                                             isVerticalGestureActive = false
                                                         }
                                                         break
@@ -1430,6 +1446,7 @@ fun PlayerScreen(
                                                     if (pressedChanges.size >= 2) {
                                                         quickSpeedJob?.cancel()
                                                         if (quickSpeedTriggered) {
+                                                            quickSpeedTriggered = false
                                                             isQuickSpeedActive = false
                                                             viewModel.player.playbackParameters =
                                                                 PlaybackParameters(originalSpeed)
@@ -1494,6 +1511,7 @@ fun PlayerScreen(
                                                             ) {
                                                                 quickSpeedJob?.cancel()
                                                                 if (quickSpeedTriggered) {
+                                                                    quickSpeedTriggered = false
                                                                     isQuickSpeedActive = false
                                                                     viewModel.player
                                                                         .playbackParameters =
@@ -1569,6 +1587,7 @@ fun PlayerScreen(
                                                             ) {
                                                                 quickSpeedJob?.cancel()
                                                                 if (quickSpeedTriggered) {
+                                                                    quickSpeedTriggered = false
                                                                     isQuickSpeedActive = false
                                                                     viewModel.player
                                                                         .playbackParameters =
@@ -1580,6 +1599,13 @@ fun PlayerScreen(
                                                                 currentHaptics.gestureStart()
                                                                 startPosition =
                                                                     viewModel.player.currentPosition
+                                                                        .takeIf { it >= 0L }
+                                                                        ?: currentPosition
+                                                                            .coerceAtLeast(0L)
+                                                                totalDragX = 0f
+                                                                gestureScrubPositionMs =
+                                                                    startPosition
+                                                                gestureScrubDeltaMs = 0L
                                                                 isGestureScrubbing = true
                                                             }
                                                         }
@@ -1688,22 +1714,41 @@ fun PlayerScreen(
                                                             }
                                                         } else if (isHorizontalDrag) {
                                                             dragChange.consume()
-                                                            val duration = playerDuration
+                                                            val duration =
+                                                                viewModel.player.duration.takeIf {
+                                                                    it > 0L
+                                                                } ?: currentDuration
                                                             val deltaMs =
                                                                 (totalDragX / size.width * 120_000L)
                                                                     .toLong()
                                                             val targetPos =
-                                                                (startPosition + deltaMs).coerceIn(
-                                                                    0L,
-                                                                    duration,
-                                                                )
+                                                                if (duration > 0L) {
+                                                                    (startPosition + deltaMs)
+                                                                        .coerceIn(0L, duration)
+                                                                } else {
+                                                                    (startPosition + deltaMs)
+                                                                        .coerceAtLeast(0L)
+                                                                }
                                                             gestureScrubPositionMs = targetPos
-                                                            gestureScrubDeltaMs = deltaMs
+                                                            gestureScrubDeltaMs =
+                                                                targetPos - startPosition
                                                         }
                                                     }
                                                 }
                                             } finally {
                                                 quickSpeedJob?.cancel()
+                                                if (quickSpeedTriggered) {
+                                                    isQuickSpeedActive = false
+                                                    viewModel.player.playbackParameters =
+                                                        PlaybackParameters(originalSpeed)
+                                                }
+                                                if (isHorizontalDrag) {
+                                                    isGestureScrubbing = false
+                                                    gestureScrubDeltaMs = 0L
+                                                }
+                                                if (isVerticalDrag) {
+                                                    isVerticalGestureActive = false
+                                                }
                                             }
                                         }
                                     }

@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.parcelize)
-    alias(libs.plugins.ksp)
 }
 
 java { toolchain { languageVersion = Versions.JAVA } }
@@ -40,8 +39,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     api(libs.androidx.mediarouter)
 
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
+    implementation(libs.koin.android)
+    implementation(libs.koin.core)
     implementation(libs.jellyfin.core)
     implementation(libs.timber)
 

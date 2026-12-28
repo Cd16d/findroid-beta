@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.R as CoreR
@@ -58,6 +57,7 @@ import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.toBlurHashColor
+import org.koin.compose.viewmodel.koinViewModel
 
 @Immutable
 data class MiniPlayerThemeColors(
@@ -300,7 +300,7 @@ fun rememberMiniPlayerThemeColors(
 fun CastMiniPlayer(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: CastPlayerViewModel = hiltViewModel(),
+    viewModel: CastPlayerViewModel = koinViewModel(),
     handleBottomInsets: Boolean = true,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

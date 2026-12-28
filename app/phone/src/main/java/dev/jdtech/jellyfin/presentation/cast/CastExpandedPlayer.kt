@@ -45,12 +45,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.player.cast.models.Device
 import dev.jdtech.jellyfin.player.cast.models.DeviceSource
@@ -71,7 +71,7 @@ import dev.jdtech.jellyfin.presentation.cast.components.RemoteNavigationBar
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import kotlinx.coroutines.flow.distinctUntilChanged
-import org.jellyfin.sdk.model.api.GeneralCommandType
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Main Composable for the expanded Google Cast player sheet/panel.
@@ -81,7 +81,7 @@ import org.jellyfin.sdk.model.api.GeneralCommandType
  * @param modifier Modifier applied to the outer layout. Defaults to [Modifier].
  * @param onDismissStarted Callback when bottom sheet dismiss animation starts.
  * @param onDismissCanceled Callback when bottom sheet dismiss animation is canceled.
- * @param viewModel ViewModel backing the Cast player state. Defaults to hiltViewModel().
+ * @param viewModel ViewModel backing the Cast player state. Defaults to koinViewModel().
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,7 +91,7 @@ fun CastExpandedPlayer(
     modifier: Modifier = Modifier,
     onDismissStarted: () -> Unit = {},
     onDismissCanceled: () -> Unit = {},
-    viewModel: CastPlayerViewModel = hiltViewModel(),
+    viewModel: CastPlayerViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val windowAdaptiveInfo = currentWindowAdaptiveInfo()
@@ -213,7 +213,7 @@ data class CastPlayerActions(
     val onDragCollapseEnd: ((Float) -> Unit)? = null,
     val onSetVideoQuality: (VideoQualityOption) -> Unit = {},
     val onRefreshAutoQuality: () -> Unit = {},
-    val onSendRemoteCommand: (GeneralCommandType) -> Unit = {},
+    val onSendRemoteCommand: (FindroidRemoteCommand) -> Unit = {},
     val onStopPlayback: () -> Unit = {},
     val onDisconnect: () -> Unit = {},
 )
@@ -691,16 +691,16 @@ private fun mockUiStateTvRemote() =
                 clientName = "Findroid TV",
                 supportedCommands =
                     setOf(
-                        GeneralCommandType.MOVE_UP,
-                        GeneralCommandType.MOVE_DOWN,
-                        GeneralCommandType.MOVE_LEFT,
-                        GeneralCommandType.MOVE_RIGHT,
-                        GeneralCommandType.SELECT,
-                        GeneralCommandType.BACK,
-                        GeneralCommandType.GO_HOME,
-                        GeneralCommandType.GO_TO_SETTINGS,
-                        GeneralCommandType.SET_VOLUME,
-                        GeneralCommandType.TOGGLE_MUTE,
+                        FindroidRemoteCommand.MOVE_UP,
+                        FindroidRemoteCommand.MOVE_DOWN,
+                        FindroidRemoteCommand.MOVE_LEFT,
+                        FindroidRemoteCommand.MOVE_RIGHT,
+                        FindroidRemoteCommand.SELECT,
+                        FindroidRemoteCommand.BACK,
+                        FindroidRemoteCommand.GO_HOME,
+                        FindroidRemoteCommand.GO_TO_SETTINGS,
+                        FindroidRemoteCommand.SET_VOLUME,
+                        FindroidRemoteCommand.TOGGLE_MUTE,
                     ),
             ),
         fileLoaded = false,

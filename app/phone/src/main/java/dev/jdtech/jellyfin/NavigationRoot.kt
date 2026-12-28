@@ -59,7 +59,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelStoreOwner
@@ -150,10 +149,11 @@ import dev.jdtech.jellyfin.settings.R as SettingsR
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionAction
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionViewModel
 import dev.jdtech.jellyfin.utils.toHeroCardColors
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import org.koin.compose.viewmodel.koinViewModel
 
 private val TOP_LEVEL_ROUTES = setOf(HomeRoute, MediaRoute, SearchRoute, DownloadsRoute)
 private val GLOBAL_TRANSITION_SPEC = fadeIn(tween(300)) togetherWith fadeOut(tween(300))
@@ -200,8 +200,8 @@ fun NavigationRoot(
     hasCurrentUser: Boolean,
     showProfilePicker: Boolean = false,
     lockedActiveUser: User? = null,
-    onActiveUserUnlocked: (UUID) -> Unit = {},
-    onDismissProfilePicker: (UUID?) -> Unit = {},
+    onActiveUserUnlocked: (Uuid) -> Unit = {},
+    onDismissProfilePicker: (Uuid?) -> Unit = {},
     onRequestProfilePicker: () -> Unit = {},
 ) {
     val setupComplete = hasServers && hasCurrentServer && hasCurrentUser
@@ -268,7 +268,7 @@ fun NavigationRoot(
     }
 
     // The activity-scoped permission ViewModel is shared by the interstitial and the setup screen.
-    val permissionViewModel: PermissionViewModel = hiltViewModel()
+    val permissionViewModel: PermissionViewModel = koinViewModel()
     val permissionState by permissionViewModel.state.collectAsStateWithLifecycle()
 
     if (setupComplete || showPickerMode) {
@@ -334,7 +334,7 @@ private fun ProfilePickerNavigation(
     backStack: NavBackStack<NavKey>,
     navigator: Navigator,
     entryDecorators: List<NavEntryDecorator<NavKey>>,
-    onDismissProfilePicker: (UUID?) -> Unit,
+    onDismissProfilePicker: (Uuid?) -> Unit,
     onNavigateToLogin: () -> Unit,
 ) {
     val goBack: () -> Unit = {
@@ -352,6 +352,7 @@ private fun ProfilePickerNavigation(
                 },
                 onManageClick = dropUnlessResumed { backStack.add(SettingsUsersRoute()) },
                 onNavigateToLogin = onNavigateToLogin,
+                onAddAccountClick = dropUnlessResumed { backStack.add(LoginRoute()) },
             )
         }
         entry<SettingsUsersRoute> { key ->
@@ -369,7 +370,7 @@ private fun ProfilePickerNavigation(
         }
         entry<AccountManagementRoute> { key ->
             AccountManagementScreen(
-                userId = UUID.fromString(key.userId),
+                userId = Uuid.parse(key.userId),
                 navigateBack = dropUnlessResumed { goBack() },
             )
         }
@@ -412,11 +413,14 @@ private fun MainNavigation(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val viewModelStoreOwner = context as ViewModelStoreOwner
-    val homeViewModel: HomeViewModel = hiltViewModel(viewModelStoreOwner)
-    val searchViewModel: SearchViewModel = hiltViewModel(viewModelStoreOwner)
-    val syncPlayViewModel: SyncPlayViewModel = hiltViewModel(viewModelStoreOwner)
-    val remoteControlViewModel: RemoteControlViewModel = hiltViewModel(viewModelStoreOwner)
-    val castSessionViewModel: CastSessionViewModel = hiltViewModel(viewModelStoreOwner)
+    val homeViewModel: HomeViewModel = koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val searchViewModel: SearchViewModel = koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val syncPlayViewModel: SyncPlayViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val remoteControlViewModel: RemoteControlViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
+    val castSessionViewModel: CastSessionViewModel =
+        koinViewModel(viewModelStoreOwner = viewModelStoreOwner)
     val homeState by homeViewModel.state.collectAsStateWithLifecycle()
     val syncPlayState by syncPlayViewModel.state.collectAsStateWithLifecycle()
     val syncPlayUsername by syncPlayViewModel.currentUsername.collectAsStateWithLifecycle()
@@ -1028,7 +1032,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<ShowDownloadsRoute> { key ->
         ShowDownloadsScreen(
-            showId = UUID.fromString(key.showId),
+            showId = Uuid.parse(key.showId),
             showTitle = key.showTitle,
             onEpisodeClick =
                 resumedAction { episode ->
@@ -1039,7 +1043,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<LibraryRoute> { key ->
         LibraryScreen(
-            libraryId = UUID.fromString(key.libraryId),
+            libraryId = Uuid.parse(key.libraryId),
             libraryName = key.libraryName,
             libraryType = key.libraryType,
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
@@ -1048,7 +1052,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<CollectionRoute> { key ->
         CollectionScreen(
-            collectionId = UUID.fromString(key.collectionId),
+            collectionId = Uuid.parse(key.collectionId),
             collectionName = key.collectionName,
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
             navigateBack = dropUnlessResumed { navigator.goBack() },
@@ -1063,7 +1067,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<MovieRoute> { key ->
         MovieScreen(
-            movieId = UUID.fromString(key.movieId),
+            movieId = Uuid.parse(key.movieId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
             navigateHome = dropUnlessResumed { navigator.navigateHome() },
             navigateToPerson =
@@ -1076,7 +1080,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<ShowRoute> { key ->
         ShowScreen(
-            showId = UUID.fromString(key.showId),
+            showId = Uuid.parse(key.showId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
             navigateHome = dropUnlessResumed { navigator.navigateHome() },
             navigateToItem =
@@ -1094,7 +1098,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<SeasonRoute> { key ->
         SeasonScreen(
-            seasonId = UUID.fromString(key.seasonId),
+            seasonId = Uuid.parse(key.seasonId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
             navigateHome = dropUnlessResumed { navigator.navigateHome() },
             navigateToItem =
@@ -1114,7 +1118,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<EpisodeRoute> { key ->
         EpisodeScreen(
-            episodeId = UUID.fromString(key.episodeId),
+            episodeId = Uuid.parse(key.episodeId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
             navigateHome = dropUnlessResumed { navigator.navigateHome() },
             navigateToPerson =
@@ -1131,7 +1135,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<PersonRoute> { key ->
         PersonScreen(
-            personId = UUID.fromString(key.personId),
+            personId = Uuid.parse(key.personId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
             navigateHome = dropUnlessResumed { navigator.navigateHome() },
             navigateToItem =
@@ -1221,7 +1225,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     }
     entry<AccountManagementRoute> { key ->
         AccountManagementScreen(
-            userId = UUID.fromString(key.userId),
+            userId = Uuid.parse(key.userId),
             navigateBack = dropUnlessResumed { navigator.goBack() },
         )
     }

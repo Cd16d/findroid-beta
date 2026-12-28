@@ -15,8 +15,11 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.jdtech.jellyfin.api.JellyfinApi
+import dev.jdtech.jellyfin.models.FindroidItemKind
+import dev.jdtech.jellyfin.models.FindroidPlayMethod
+import dev.jdtech.jellyfin.models.toJavaUuid
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.player.cast.devices.Chromecast
 import dev.jdtech.jellyfin.player.cast.devices.ChromecastH265
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
@@ -36,8 +39,7 @@ import dev.jdtech.jellyfin.player.core.domain.utils.StreamUtils
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.getTranslatablePartName
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,13 +54,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CodecType
 import org.jellyfin.sdk.model.api.DeviceProfile
 import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStreamType
-import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
 import org.jellyfin.sdk.model.api.ProfileCondition
@@ -68,11 +68,9 @@ import org.jellyfin.sdk.model.serializer.toUUID
 import org.json.JSONObject
 import timber.log.Timber
 
-@Singleton
 class CastPlayerControllerImpl
-@Inject
 constructor(
-    @param:ApplicationContext private val context: Context,
+    private val context: Context,
     private val jellyfinApi: JellyfinApi,
     private val sessionManager: GoogleCastSessionDelegate,
     private val playbackManager: PlaybackManager,
@@ -135,10 +133,10 @@ constructor(
     @Volatile private var isSessionRestored = false
     @Volatile private var isReporting = false
     @Volatile private var lastActiveItemId: Int = MediaQueueItem.INVALID_ITEM_ID
-    @Volatile private var lastActiveItemUuid: UUID? = null
+    @Volatile private var lastActiveItemUuid: Uuid? = null
 
     @Volatile private var measuredSpeedBps: Int? = null
-    @Volatile private var playMethod: PlayMethod = PlayMethod.DIRECT_PLAY
+    @Volatile private var playMethod: FindroidPlayMethod = FindroidPlayMethod.DIRECT_PLAY
     @Volatile private var audioStreamIndex: Int? = null
     @Volatile private var subtitleStreamIndex: Int? = null
 
@@ -151,8 +149,8 @@ constructor(
         val videoHeight: Int?,
     )
 
-    private val itemCache = ConcurrentHashMap<UUID, CastMediaItem>()
-    private val itemDuration = ConcurrentHashMap<UUID, Long>()
+    private val itemCache = ConcurrentHashMap<Uuid, CastMediaItem>()
+    private val itemDuration = ConcurrentHashMap<Uuid, Long>()
 
     private val remoteMediaClientCallback =
         object : RemoteMediaClient.Callback() {
@@ -176,12 +174,12 @@ constructor(
                         return
                     }
 
-                val cachedItem = itemCache[itemId]
+                val cachedItem = itemCache[itemId.toKotlinUuid()]
                 if (cachedItem != null) {
                     _currentItem.value = cachedItem
                     updatePlaybackInfoData(cachedItem)
-                    itemDuration[itemId] = client.streamDuration
-                    manageQueue(itemId)
+                    itemDuration[itemId.toKotlinUuid()] = client.streamDuration
+                    manageQueue(itemId.toKotlinUuid())
                 } else {
                     val playbackInfoStr =
                         client.currentItem?.media?.customData?.optString("playbackInfo")
@@ -212,7 +210,7 @@ constructor(
                         val previousItemIdStr = previousItem?.media?.customData?.optString("itemId")
                         val previousUuid =
                             try {
-                                previousItemIdStr?.toUUID()
+                                previousItemIdStr?.toUUID()?.toKotlinUuid()
                             } catch (_: Exception) {
                                 null
                             } ?: lastActiveItemUuid
@@ -230,7 +228,7 @@ constructor(
                     val currentItemIdStr = currentItem?.media?.customData?.optString("itemId")
                     lastActiveItemUuid =
                         try {
-                            currentItemIdStr?.toUUID()
+                            currentItemIdStr?.toUUID()?.toKotlinUuid()
                         } catch (_: Exception) {
                             null
                         }
@@ -536,7 +534,7 @@ constructor(
         }
     }
 
-    private fun stopReporting(itemId: UUID? = null) {
+    private fun stopReporting(itemId: Uuid? = null) {
         if (!isReporting) return
 
         val targetItemId = itemId ?: _currentItem.value?.item?.itemId
@@ -627,7 +625,7 @@ constructor(
                 } catch (_: Exception) {
                     null
                 }
-            if (uuid != null && !itemCache.containsKey(uuid)) {
+            if (uuid != null && !itemCache.containsKey(uuid.toKotlinUuid())) {
                 restoreRemoteItem(
                     itemIdStr = itemIdStr,
                     playbackInfo = playbackInfo,
@@ -640,7 +638,7 @@ constructor(
 
         currentQueueItem?.media?.customData?.optString("itemId")?.let { idStr ->
             try {
-                val uuid = idStr.toUUID()
+                val uuid = idStr.toUUID().toKotlinUuid()
                 Timber.d("Managing queue")
                 manageQueue(uuid)
             } catch (e: Exception) {
@@ -660,16 +658,18 @@ constructor(
     ) {
         scope.launch {
             try {
-                val itemId = UUID.fromString(itemIdStr)
+                val itemId = Uuid.parse(itemIdStr)
                 val userId = jellyfinApi.userId
                 val findroidItem =
                     withContext(ioDispatcher) {
-                        jellyfinApi.libraryApi.getItem(itemId, userId).content
+                        jellyfinApi.libraryApi
+                            .getItem(itemId.toJavaUuid(), userId?.toJavaUuid())
+                            .content
                     }
                 val itemKind =
                     when (findroidItem.type) {
-                        BaseItemKind.MOVIE -> BaseItemKind.MOVIE
-                        BaseItemKind.EPISODE -> BaseItemKind.EPISODE
+                        BaseItemKind.MOVIE -> FindroidItemKind.MOVIE
+                        BaseItemKind.EPISODE -> FindroidItemKind.EPISODE
                         else -> return@launch
                     }
                 val playerItem =
@@ -778,9 +778,9 @@ constructor(
             try {
                 jellyfinApi.mediaInfoApi
                     .getPostedPlaybackInfo(
-                        item.itemId,
+                        item.itemId.toJavaUuid(),
                         PlaybackInfoDto(
-                            userId = userId,
+                            userId = userId?.toJavaUuid(),
                             mediaSourceId = item.mediaSourceId,
                             deviceProfile = profile,
                             maxStreamingBitrate = requestMaxStreamingBitrate,
@@ -1061,7 +1061,7 @@ constructor(
         return Triple(castTracks, subtitles, audio)
     }
 
-    override fun playItem(itemId: UUID, itemKind: String, startFromBeginning: Boolean) {
+    override fun playItem(itemId: Uuid, itemKind: String, startFromBeginning: Boolean) {
         stopReporting()
 
         audioStreamIndex = null
@@ -1076,7 +1076,7 @@ constructor(
             val initialItem =
                 playlistManager.getInitialItem(
                     itemId = itemId,
-                    itemKind = BaseItemKind.fromName(itemKind),
+                    itemKind = FindroidItemKind.fromName(itemKind),
                     mediaSourceIndex = null,
                     startFromBeginning = startFromBeginning,
                 )
@@ -1130,7 +1130,7 @@ constructor(
         }
     }
 
-    private fun manageQueue(itemId: UUID) {
+    private fun manageQueue(itemId: Uuid) {
         queueJob?.cancel()
         queueJob = scope.launch {
             val status = remoteMediaClient?.mediaStatus ?: return@launch
@@ -1339,7 +1339,7 @@ constructor(
         }
     }
 
-    override fun setAudioTrack(track: Track?, itemId: UUID?) {
+    override fun setAudioTrack(track: Track?, itemId: Uuid?) {
         if (itemId == null || track == null) return
         if (audioStreamIndex == track.id) return
         audioStreamIndex = track.id
@@ -1373,7 +1373,7 @@ constructor(
         }
     }
 
-    private fun reloadCurrentStream(itemId: UUID, logMessage: String) {
+    private fun reloadCurrentStream(itemId: Uuid, logMessage: String) {
         audioTrackJob?.cancel()
         audioTrackJob = scope.launch {
             val client = remoteMediaClient ?: return@launch

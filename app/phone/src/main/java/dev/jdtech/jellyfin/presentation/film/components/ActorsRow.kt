@@ -20,7 +20,7 @@ import dev.jdtech.jellyfin.core.presentation.dummy.dummyPerson
 import dev.jdtech.jellyfin.models.FindroidItemPerson
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 /**
  * Horizontal scrolling list row displaying cast and crew members.
@@ -32,7 +32,7 @@ import java.util.UUID
 @Composable
 fun ActorsRow(
     actors: List<FindroidItemPerson>,
-    onActorClick: (personId: UUID) -> Unit,
+    onActorClick: (personId: Uuid) -> Unit,
     contentPadding: PaddingValues,
 ) {
     Column(modifier = Modifier.padding(contentPadding)) {

@@ -2,13 +2,10 @@ package dev.jdtech.jellyfin.player.cast
 
 import androidx.mediarouter.media.MediaRouter
 import dev.jdtech.jellyfin.api.JellyfinApi
-import dev.jdtech.jellyfin.di.ApplicationScope
 import dev.jdtech.jellyfin.network.ServerConnectionManager
 import dev.jdtech.jellyfin.player.cast.models.CastConnectionState
 import dev.jdtech.jellyfin.player.cast.models.Device
 import dev.jdtech.jellyfin.player.cast.models.JellyfinSessionDevice
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,15 +19,13 @@ import kotlinx.coroutines.launch
  * Coordinates both Jellyfin remote sessions (available on all builds/protocols) and Google Cast
  * devices (available on proprietary builds with HTTPS) behind [CastSessionManager].
  */
-@Singleton
 class UnifiedCastSessionManager
-@Inject
 constructor(
     private val googleCastDelegate: GoogleCastSessionDelegate,
     private val jellyfinSessionController: JellyfinSessionController,
     private val jellyfinApi: JellyfinApi,
     private val serverConnectionManager: ServerConnectionManager,
-    @param:ApplicationScope private val appScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) : CastSessionManager {
 
     override val isSupported: Boolean

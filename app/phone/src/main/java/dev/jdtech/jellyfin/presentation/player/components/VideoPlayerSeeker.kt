@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,13 +28,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerOverlayBackground
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.player.core.R as PlayerR
@@ -101,14 +98,8 @@ fun VideoPlayerSeeker(
             getSectionTitle(displayedProgressMs, chapters, segments, context)
         }
 
-    val episodesLabel = stringResource(id = PlayerR.string.episodes)
-    val chaptersLabel = stringResource(id = PlayerR.string.chapters)
-    val displayedSectionTitle =
-        when {
-            !sectionTitle.isNullOrBlank() -> sectionTitle
-            isSeries -> episodesLabel
-            else -> chaptersLabel
-        }
+    val infoLabel = stringResource(id = PlayerR.string.player_tab_info)
+    val displayedSectionTitle = if (!sectionTitle.isNullOrBlank()) sectionTitle else infoLabel
     val canOpenChapters = onOpenChapters != null
 
     val remainingMs =
@@ -328,42 +319,14 @@ private fun SeekerChaptersPill(
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painter = painterResource(id = CoreR.drawable.ic_info),
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = Color.White.copy(alpha = 0.9f),
-            )
-            SeekerDotSeparator()
-            Icon(
-                painter = painterResource(id = CoreR.drawable.ic_chapters),
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = Color.White.copy(alpha = 0.9f),
-            )
-            SeekerDotSeparator()
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (onClick != null) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (onClick != null) Color.White else Color.White.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (onClick != null) {
-                Icon(
-                    painter = painterResource(id = CoreR.drawable.ic_arrow_right),
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = Color.White.copy(alpha = 0.85f),
-                )
-            }
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (onClick != null) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (onClick != null) Color.White else Color.White.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

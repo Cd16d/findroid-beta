@@ -28,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -46,6 +45,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.LocalVolumeKeyEvents
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.core.presentation.components.ExpressiveSliderTrack
+import dev.jdtech.jellyfin.models.FindroidRemoteCommand
 import dev.jdtech.jellyfin.player.cast.presentation.CastPlayerViewModel
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.Track
@@ -55,7 +56,6 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import org.jellyfin.sdk.model.api.GeneralCommandType
 
 /**
  * Audio track, subtitle track, and volume control bar for expanded Google Cast player.
@@ -200,7 +200,7 @@ fun CastTrackVolumeControls(
             uiState.isGoogleCast ||
                 (uiState.fileLoaded &&
                     (uiState.supportedRemoteCommands.isEmpty() ||
-                        GeneralCommandType.SET_VOLUME in uiState.supportedRemoteCommands))
+                        FindroidRemoteCommand.SET_VOLUME in uiState.supportedRemoteCommands))
 
         VolumeSlider(
             volume = volume,
@@ -333,34 +333,29 @@ fun VolumeSlider(
                     if (enabled) it else it.copy(alpha = 0.38f)
                 }
 
-            SliderDefaults.Track(
+            ExpressiveSliderTrack(
                 sliderState = sliderState,
-                modifier =
-                    Modifier.height(VolumeSliderDefaults.TrackHeight).drawWithContent {
-                        drawContent()
-                        val yOffset = size.height / 2 - iconSize.toSize().height / 2
-                        val fraction = sliderState.value.coerceIn(0f, 1f)
-                        val thumbGapPx = VolumeSliderDefaults.ThumbTrackGapSize.toPx()
-                        val activeTrackEnd = size.width * fraction - thumbGapPx
-                        val inactiveTrackStart = activeTrackEnd + thumbGapPx * 2
-                        val inactiveTrackWidth = size.width - inactiveTrackStart
-
-                        drawVolumeIcon(
-                            icon = currentIcon,
-                            iconSize = iconSize,
-                            iconPadding = VolumeSliderDefaults.IconPadding,
-                            yOffset = yOffset,
-                            activeTrackWidth = activeTrackEnd,
-                            inactiveTrackStart = inactiveTrackStart,
-                            inactiveTrackWidth = inactiveTrackWidth,
-                            activeIconColor = activeIconColor,
-                            inactiveIconColor = inactiveIconColor,
-                        )
-                    },
-                colors = colors,
                 enabled = enabled,
+                colors = colors,
+                trackHeight = VolumeSliderDefaults.TrackHeight,
                 thumbTrackGapSize = VolumeSliderDefaults.ThumbTrackGapSize,
-                drawStopIndicator = null,
+                drawStopIndicator = false,
+                onDrawOverlay = { activeTrackEnd, inactiveTrackStart ->
+                    val yOffset = size.height / 2f - iconSize.toSize().height / 2f
+                    val inactiveTrackWidth = (size.width - inactiveTrackStart).coerceAtLeast(0f)
+
+                    drawVolumeIcon(
+                        icon = currentIcon,
+                        iconSize = iconSize,
+                        iconPadding = VolumeSliderDefaults.IconPadding,
+                        yOffset = yOffset,
+                        activeTrackWidth = activeTrackEnd,
+                        inactiveTrackStart = inactiveTrackStart,
+                        inactiveTrackWidth = inactiveTrackWidth,
+                        activeIconColor = activeIconColor,
+                        inactiveIconColor = inactiveIconColor,
+                    )
+                },
             )
         },
     )

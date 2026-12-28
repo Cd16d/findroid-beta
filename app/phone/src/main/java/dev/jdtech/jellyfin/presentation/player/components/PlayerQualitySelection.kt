@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.SteppedSliderTrack
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
+import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.domain.models.ResolutionTier
 import dev.jdtech.jellyfin.player.core.domain.models.VideoQualityOption
@@ -50,7 +51,6 @@ import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.components.SelectableTrackItem
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import kotlin.math.roundToInt
-import org.jellyfin.sdk.model.api.MediaStreamType
 
 /**
  * Video quality selection list for phone bottom sheet.
@@ -66,7 +66,7 @@ internal fun PhoneQualityList(
     val uiState by viewModel.uiState.collectAsState()
     val videoStream =
         remember(uiState.mediaStreams) {
-            uiState.mediaStreams.firstOrNull { it.type == MediaStreamType.VIDEO }
+            uiState.mediaStreams.firstOrNull { it.type == FindroidMediaStreamType.VIDEO }
         }
     val availableTiers =
         remember(videoStream) {

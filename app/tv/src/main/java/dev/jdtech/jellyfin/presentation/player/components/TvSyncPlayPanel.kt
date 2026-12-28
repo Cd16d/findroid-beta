@@ -51,6 +51,8 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.components.UserAvatar
 import dev.jdtech.jellyfin.core.presentation.theme.CentralShapes
 import dev.jdtech.jellyfin.core.presentation.theme.PlayerTvSidePanelContainer
+import dev.jdtech.jellyfin.models.toJavaUuid
+import dev.jdtech.jellyfin.models.toKotlinUuid
 import dev.jdtech.jellyfin.player.core.R as PlayerR
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.displayText
 import dev.jdtech.jellyfin.player.core.presentation.syncplay.formatExtraTimeOffset
@@ -66,7 +68,7 @@ import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayState
 import dev.jdtech.jellyfin.player.core.syncplay.SyncPlayTimingConfig
 import dev.jdtech.jellyfin.player.core.syncplay.groupSyncPlayParticipants
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import java.util.UUID
+import kotlin.uuid.Uuid
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupStateType
@@ -83,7 +85,7 @@ fun TvSyncPlayDialog(
     onDismiss: () -> Unit,
     onRefresh: () -> Unit,
     onCreateGroup: (String) -> Unit,
-    onJoinGroup: (UUID) -> Unit,
+    onJoinGroup: (Uuid) -> Unit,
     onLeaveGroup: () -> Unit,
     modifier: Modifier = Modifier,
     onRejoinStream: () -> Unit = {},
@@ -161,7 +163,7 @@ fun TvSyncPlayPanel(
     initialFocusRequester: FocusRequester = remember { FocusRequester() },
     onRefresh: () -> Unit = {},
     onCreateGroup: (String) -> Unit = {},
-    onJoinGroup: (UUID) -> Unit = {},
+    onJoinGroup: (Uuid) -> Unit = {},
     onLeaveGroup: () -> Unit = {},
     onRejoinStream: () -> Unit = {},
     onReconnect: () -> Unit = {},
@@ -200,7 +202,7 @@ private fun TvSyncPlayLobbyContent(
     initialFocusRequester: FocusRequester,
     onRefresh: () -> Unit,
     onCreateGroup: (String) -> Unit,
-    onJoinGroup: (UUID) -> Unit,
+    onJoinGroup: (Uuid) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -297,7 +299,7 @@ private fun TvSyncPlayLobbyContent(
                                 participantsLabel,
                             ),
                         iconRes = CoreR.drawable.ic_syncplay,
-                        onClick = { onJoinGroup(group.groupId) },
+                        onClick = { onJoinGroup(group.groupId.toKotlinUuid()) },
                         enabled = state.canJoinGroup && !state.isBusy,
                     )
                 }
@@ -727,7 +729,7 @@ private fun TvSyncPlayPanelLobbyPreview() {
                         availableGroups =
                             listOf(
                                 GroupInfoDto(
-                                    groupId = UUID.randomUUID(),
+                                    groupId = Uuid.random().toJavaUuid(),
                                     groupName = "Living Room",
                                     state = GroupStateType.PLAYING,
                                     participants = listOf("Alice", "Bob"),
@@ -755,7 +757,7 @@ private fun TvSyncPlayPanelActivePreview() {
                         currentUsername = "David",
                         activeGroup =
                             SyncPlayGroup(
-                                groupId = UUID.randomUUID(),
+                                groupId = Uuid.random(),
                                 groupName = "Living Room",
                                 state = GroupStateType.PLAYING,
                                 participants = listOf("Alice", "David"),
@@ -788,7 +790,7 @@ private fun TvSyncPlayPanelHomeNowPlayingPreview() {
                         currentUsername = "David",
                         activeGroup =
                             SyncPlayGroup(
-                                groupId = UUID.randomUUID(),
+                                groupId = Uuid.random(),
                                 groupName = "Living Room",
                                 state = GroupStateType.PLAYING,
                                 participants = listOf("Alice", "David", "David"),
@@ -804,8 +806,8 @@ private fun TvSyncPlayPanelHomeNowPlayingPreview() {
                             ),
                         activeGroupMedia =
                             SyncPlayActiveGroupMedia(
-                                itemId = UUID.randomUUID(),
-                                playlistItemId = UUID.randomUUID(),
+                                itemId = Uuid.random(),
+                                playlistItemId = Uuid.random(),
                                 itemTitle = "Blade Runner 2049",
                                 year = 2017,
                                 isGroupPlaying = true,
@@ -829,15 +831,15 @@ private fun TvSyncPlayDialogPreview() {
                     connectionStatus = SyncPlayConnectionStatus.CONNECTED,
                     activeGroup =
                         SyncPlayGroup(
-                            groupId = UUID.randomUUID(),
+                            groupId = Uuid.random(),
                             groupName = "Living Room",
                             state = GroupStateType.PLAYING,
                             participants = listOf("Alice", "David"),
                         ),
                     activeGroupMedia =
                         SyncPlayActiveGroupMedia(
-                            itemId = UUID.randomUUID(),
-                            playlistItemId = UUID.randomUUID(),
+                            itemId = Uuid.random(),
+                            playlistItemId = Uuid.random(),
                             itemTitle = "Blade Runner 2049",
                             year = 2017,
                             isGroupPlaying = true,
@@ -866,7 +868,7 @@ private fun TvSyncPlayPanelReconnectingPreview() {
                         currentUsername = "David",
                         activeGroup =
                             SyncPlayGroup(
-                                groupId = UUID.randomUUID(),
+                                groupId = Uuid.random(),
                                 groupName = "Living Room",
                                 state = GroupStateType.WAITING,
                                 participants = listOf("Alice", "David"),

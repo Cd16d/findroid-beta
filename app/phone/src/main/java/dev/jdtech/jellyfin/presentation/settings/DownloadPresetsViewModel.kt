@@ -1,11 +1,9 @@
 package dev.jdtech.jellyfin.presentation.settings
 
 import androidx.lifecycle.ViewModel
-import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.models.DownloadQualityPreset
 import dev.jdtech.jellyfin.models.DownloadQualityPresets
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
-import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -19,8 +17,7 @@ sealed interface DownloadPresetsAction {
     data object ResetToDefaults : DownloadPresetsAction
 }
 
-@HiltViewModel
-class DownloadPresetsViewModel @Inject constructor(private val appPreferences: AppPreferences) :
+class DownloadPresetsViewModel constructor(private val appPreferences: AppPreferences) :
     ViewModel() {
     private val _presets = MutableStateFlow<List<DownloadQualityPreset>>(emptyList())
     val presets = _presets.asStateFlow()
