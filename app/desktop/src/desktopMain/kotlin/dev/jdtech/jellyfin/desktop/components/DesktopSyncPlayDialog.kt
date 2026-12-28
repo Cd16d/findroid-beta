@@ -38,7 +38,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -47,7 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,9 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
@@ -845,8 +841,7 @@ private fun SyncPlayNowPlayingCard(
         remember(media.imageBlurHash) {
             media.imageBlurHash.toBlurHashPainter(width = 64, height = 36, punch = 1.25f)
         }
-    val optimizedModel =
-        media.imageUrl.toOptimizedImageModel(widthDp = 240.dp, heightDp = 135.dp)
+    val optimizedModel = media.imageUrl.toOptimizedImageModel(widthDp = 240.dp, heightDp = 135.dp)
 
     Surface(
         shape = CentralShapes.GroupSingle,
@@ -1056,7 +1051,8 @@ private fun DesktopCenteredOffsetSliderSection(
                 state = sliderState,
                 onValueChange = { f ->
                     val raw = minValueMs + (f.coerceIn(0f, 1f) * span)
-                    val snapped = ((raw / stepMs).roundToLong() * stepMs).coerceIn(minValueMs, maxValueMs)
+                    val snapped =
+                        ((raw / stepMs).roundToLong() * stepMs).coerceIn(minValueMs, maxValueMs)
                     sliderState.value = ((snapped - minValueMs).toFloat() / span).coerceIn(0f, 1f)
                     onValueChange(snapped)
                 },
@@ -1120,7 +1116,13 @@ private fun DesktopCenteredOffsetSliderSection(
                             drawPath(path, color)
                         }
 
-                        drawRoundedBar(inactiveColor, 0f, minOf(centerLeft, gapStart), fullR, smallR)
+                        drawRoundedBar(
+                            inactiveColor,
+                            0f,
+                            minOf(centerLeft, gapStart),
+                            fullR,
+                            smallR,
+                        )
                         if (thumbX >= centerX) {
                             drawRoundedBar(activeColor, centerRight, gapStart, smallR, smallR)
                         } else {
