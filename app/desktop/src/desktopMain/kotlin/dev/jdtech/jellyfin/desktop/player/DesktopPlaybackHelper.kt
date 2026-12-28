@@ -11,7 +11,9 @@ import dev.jdtech.jellyfin.models.FindroidMediaStreamType
 import dev.jdtech.jellyfin.models.FindroidPlayMethod
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
+import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
+import dev.jdtech.jellyfin.models.FindroidSources
 import dev.jdtech.jellyfin.models.FindroidTrickplayInfo
 import dev.jdtech.jellyfin.models.JvmDeviceProfile
 import dev.jdtech.jellyfin.platform.LogSanitizer
@@ -20,6 +22,7 @@ import dev.jdtech.jellyfin.player.core.controller.MediaPlaybackRequest
 import dev.jdtech.jellyfin.player.core.controller.PlayerChapterInfo
 import dev.jdtech.jellyfin.player.core.controller.PlayerSegmentInfo
 import dev.jdtech.jellyfin.repository.JellyfinRepository
+import java.io.File
 import java.util.Locale
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
@@ -442,6 +445,16 @@ fun formatPlayerTitleAndSubtitle(item: FindroidItem): Pair<String, String?> =
     }
 
 /**
+ * Returns the first [FindroidSourceType.LOCAL] source whose file exists and is non-empty on disk.
+ */
+internal fun findValidLocalSource(sources: List<FindroidSource>): FindroidSource? =
+    sources.firstOrNull { source ->
+        source.type == FindroidSourceType.LOCAL &&
+            source.path.isNotBlank() &&
+            File(source.path).let { it.isFile && it.length() > 0L }
+    }
+
+/**
  * Resolves a [MediaPlaybackRequest] for [item] honoring preferred audio/subtitle languages and
  * either Direct Play (`ORIGINAL` / `AUTO`) or HLS transcoding (`1080p` / `720p` / `480p` / `360p`).
  */
@@ -466,25 +479,41 @@ suspend fun resolvePlaybackRequest(
             null
         }
 
-    // First fetch default sources so we can inspect media streams for preferred language indexes.
-    val initialSources = runCatching {
-        repository.getMediaSources(item.id, includePath = true)
-    }
-        .onFailure {
-            Logger.e(PLAYBACK_HELPER_TAG, "Failed to load media sources for item=${item.id}", it)
-        }
-        .getOrDefault(emptyList())
-    val baseSource =
-        (if (!mediaSourceIdOverride.isNullOrBlank()) {
-            initialSources.firstOrNull { it.id == mediaSourceIdOverride }
+    // Prefer already-downloaded local files on disk before querying the server.
+    val preloadedLocalSource =
+        if (!isTranscodeRequest && mediaSourceIdOverride.isNullOrBlank()) {
+            findValidLocalSource((item as? FindroidSources)?.sources.orEmpty())
         } else {
             null
-        })
-            ?: initialSources.firstOrNull()
-            ?: run {
-                Logger.w(PLAYBACK_HELPER_TAG, "No media sources returned for item=${item.id}")
-                return null
+        }
+
+    val baseSource =
+        if (preloadedLocalSource != null) {
+            preloadedLocalSource
+        } else {
+            val initialSources = runCatching {
+                repository.getMediaSources(item.id, includePath = true)
             }
+                .onFailure {
+                    Logger.e(
+                        PLAYBACK_HELPER_TAG,
+                        "Failed to load media sources for item=${item.id}",
+                        it,
+                    )
+                }
+                .getOrDefault(emptyList())
+            (if (!mediaSourceIdOverride.isNullOrBlank()) {
+                initialSources.firstOrNull { it.id == mediaSourceIdOverride }
+            } else {
+                null
+            })
+                ?: (if (!isTranscodeRequest) findValidLocalSource(initialSources) else null)
+                ?: initialSources.firstOrNull()
+                ?: run {
+                    Logger.w(PLAYBACK_HELPER_TAG, "No media sources returned for item=${item.id}")
+                    return null
+                }
+        }
 
     val isLocalFile = !isTranscodeRequest && baseSource.type == FindroidSourceType.LOCAL
     val preferredAudioIdx =

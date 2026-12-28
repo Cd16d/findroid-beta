@@ -15,7 +15,9 @@ import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.models.FindroidTrickplayInfo
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
+import java.io.File
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.model.api.MediaStreamProtocol
@@ -500,6 +502,242 @@ class DesktopPlaybackHelperTest {
             )
         assertEquals("El Dorado" to null, formatPlayerTitleAndSubtitle(movie))
     }
+
+    @Test
+    fun `resolvePlaybackRequest prefers preloaded valid local source without network getMediaSources`() =
+        runTest {
+            val tempFile = File.createTempFile("findroid-local-test-", ".mkv")
+            try {
+                tempFile.writeBytes(byteArrayOf(1, 2, 3, 4))
+                val itemId = Uuid.random()
+                val localSource =
+                    FindroidSource(
+                        id = "local-1",
+                        name = "Downloaded",
+                        type = FindroidSourceType.LOCAL,
+                        path = tempFile.absolutePath,
+                        size = tempFile.length(),
+                        mediaStreams = emptyList(),
+                    )
+                val movie =
+                    FindroidMovie(
+                        id = itemId,
+                        name = "Offline Movie",
+                        originalTitle = null,
+                        overview = "",
+                        sources = listOf(localSource),
+                        played = false,
+                        favorite = false,
+                        canPlay = true,
+                        canDownload = true,
+                        runtimeTicks = 0L,
+                        playbackPositionTicks = 0L,
+                        premiereDate = null,
+                        people = emptyList(),
+                        genres = emptyList(),
+                        communityRating = null,
+                        officialRating = null,
+                        status = "",
+                        productionYear = 2024,
+                        endDate = null,
+                        trailer = null,
+                        images = FindroidImages(),
+                        chapters = emptyList(),
+                        trickplayInfo = null,
+                        providerIds = emptyMap(),
+                    )
+                val repo = mockk<JellyfinRepository>(relaxed = true)
+                coEvery { repo.getSegments(itemId) } returns emptyList()
+
+                val req =
+                    resolvePlaybackRequest(
+                        repository = repo,
+                        item = movie,
+                        quality = DesktopVideoQualityOption.ORIGINAL,
+                        maxBitrateKbps = 0,
+                        preferredAudioLang = null,
+                        preferredSubtitleLang = null,
+                        startPositionMs = 0L,
+                        backdropUrl = null,
+                        chapterFallbackFormatter = { "Chapter $it" },
+                    )
+                assertNotNull(req)
+                assertTrue(req!!.isLocalFile)
+                assertEquals(tempFile.absolutePath, req.streamUrl)
+                coVerify(exactly = 0) {
+                    repo.getMediaSources(any(), any(), any(), any(), any(), any(), any(), any())
+                }
+            } finally {
+                tempFile.delete()
+            }
+        }
+
+    @Test
+    fun `resolvePlaybackRequest prefers valid local source appended after remote source for ORIGINAL`() =
+        runTest {
+            val tempFile = File.createTempFile("findroid-local-append-", ".mkv")
+            try {
+                tempFile.writeBytes(byteArrayOf(5, 6, 7, 8))
+                val itemId = Uuid.random()
+                val remoteSource =
+                    FindroidSource(
+                        id = "remote-1",
+                        name = "Remote",
+                        type = FindroidSourceType.REMOTE,
+                        path = "https://example.invalid/stream.mkv",
+                        size = 100L,
+                        mediaStreams = emptyList(),
+                    )
+                val localSource =
+                    FindroidSource(
+                        id = "local-2",
+                        name = "Downloaded",
+                        type = FindroidSourceType.LOCAL,
+                        path = tempFile.absolutePath,
+                        size = tempFile.length(),
+                        mediaStreams = emptyList(),
+                    )
+                val movie =
+                    FindroidMovie(
+                        id = itemId,
+                        name = "Hybrid Movie",
+                        originalTitle = null,
+                        overview = "",
+                        sources = emptyList(),
+                        played = false,
+                        favorite = false,
+                        canPlay = true,
+                        canDownload = true,
+                        runtimeTicks = 0L,
+                        playbackPositionTicks = 0L,
+                        premiereDate = null,
+                        people = emptyList(),
+                        genres = emptyList(),
+                        communityRating = null,
+                        officialRating = null,
+                        status = "",
+                        productionYear = 2024,
+                        endDate = null,
+                        trailer = null,
+                        images = FindroidImages(),
+                        chapters = emptyList(),
+                        trickplayInfo = null,
+                        providerIds = emptyMap(),
+                    )
+                val repo = mockk<JellyfinRepository>(relaxed = true)
+                coEvery { repo.getMediaSources(itemId, includePath = true) } returns
+                    listOf(remoteSource, localSource)
+                coEvery { repo.getSegments(itemId) } returns emptyList()
+
+                val req =
+                    resolvePlaybackRequest(
+                        repository = repo,
+                        item = movie,
+                        quality = DesktopVideoQualityOption.ORIGINAL,
+                        maxBitrateKbps = 0,
+                        preferredAudioLang = null,
+                        preferredSubtitleLang = null,
+                        startPositionMs = 0L,
+                        backdropUrl = null,
+                        chapterFallbackFormatter = { "Chapter $it" },
+                    )
+                assertNotNull(req)
+                assertTrue(req!!.isLocalFile)
+                assertEquals(tempFile.absolutePath, req.streamUrl)
+            } finally {
+                tempFile.delete()
+            }
+        }
+
+    @Test
+    fun `resolvePlaybackRequest keeps remote transcode when quality is 720p even if local file exists`() =
+        runTest {
+            val tempFile = File.createTempFile("findroid-local-transcode-", ".mkv")
+            try {
+                tempFile.writeBytes(byteArrayOf(9, 10, 11, 12))
+                val itemId = Uuid.random()
+                val localSource =
+                    FindroidSource(
+                        id = "local-3",
+                        name = "Downloaded",
+                        type = FindroidSourceType.LOCAL,
+                        path = tempFile.absolutePath,
+                        size = tempFile.length(),
+                        mediaStreams = emptyList(),
+                    )
+                val remoteSource =
+                    FindroidSource(
+                        id = "remote-3",
+                        name = "Remote",
+                        type = FindroidSourceType.REMOTE,
+                        path = "https://example.invalid/720p.m3u8",
+                        transcodingUrl = "https://example.invalid/720p.m3u8",
+                        size = 500L,
+                        mediaStreams = emptyList(),
+                    )
+                val movie =
+                    FindroidMovie(
+                        id = itemId,
+                        name = "Transcode Movie",
+                        originalTitle = null,
+                        overview = "",
+                        sources = listOf(localSource),
+                        played = false,
+                        favorite = false,
+                        canPlay = true,
+                        canDownload = true,
+                        runtimeTicks = 0L,
+                        playbackPositionTicks = 0L,
+                        premiereDate = null,
+                        people = emptyList(),
+                        genres = emptyList(),
+                        communityRating = null,
+                        officialRating = null,
+                        status = "",
+                        productionYear = 2024,
+                        endDate = null,
+                        trailer = null,
+                        images = FindroidImages(),
+                        chapters = emptyList(),
+                        trickplayInfo = null,
+                        providerIds = emptyMap(),
+                    )
+                val repo = mockk<JellyfinRepository>(relaxed = true)
+                coEvery { repo.getMediaSources(itemId, includePath = true) } returns
+                    listOf(remoteSource, localSource)
+                coEvery {
+                    repo.getMediaSources(
+                        itemId = itemId,
+                        includePath = true,
+                        maxStreamingBitrate = any(),
+                        audioStreamIndex = any(),
+                        subtitleStreamIndex = any(),
+                        mediaSourceId = "remote-3",
+                        deviceProfile = any(),
+                        enableDirectPlay = false,
+                    )
+                } returns listOf(remoteSource)
+                coEvery { repo.getSegments(itemId) } returns emptyList()
+
+                val req =
+                    resolvePlaybackRequest(
+                        repository = repo,
+                        item = movie,
+                        quality = DesktopVideoQualityOption.Q_720P,
+                        maxBitrateKbps = 0,
+                        preferredAudioLang = null,
+                        preferredSubtitleLang = null,
+                        startPositionMs = 0L,
+                        backdropUrl = null,
+                        chapterFallbackFormatter = { "Chapter $it" },
+                    )
+                assertNotNull(req)
+                assertEquals(false, req!!.isLocalFile)
+                assertEquals("https://example.invalid/720p.m3u8", req.streamUrl)
+            } finally {
+                tempFile.delete()
+            }
+        }
 
     private fun stream(
         index: Int,
