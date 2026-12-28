@@ -94,8 +94,8 @@ import dev.jdtech.jellyfin.desktop.resources.downloads_status_downloading
 import dev.jdtech.jellyfin.desktop.resources.downloads_status_downloading_pct
 import dev.jdtech.jellyfin.desktop.resources.downloads_status_paused_short
 import dev.jdtech.jellyfin.desktop.resources.episode_code
-import dev.jdtech.jellyfin.desktop.resources.ic_cast
 import dev.jdtech.jellyfin.desktop.resources.ic_check
+import dev.jdtech.jellyfin.desktop.resources.ic_devices
 import dev.jdtech.jellyfin.desktop.resources.ic_dolby
 import dev.jdtech.jellyfin.desktop.resources.ic_download
 import dev.jdtech.jellyfin.desktop.resources.ic_eye_off
@@ -1254,7 +1254,7 @@ private fun DetailBackdropHeader(
                     if (hasRemoteDevice) {
                         FilledTonalButton(onClick = onPlayRemote, shape = CircleShape) {
                             Icon(
-                                painter = painterResource(Res.drawable.ic_cast),
+                                painter = painterResource(Res.drawable.ic_devices),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )

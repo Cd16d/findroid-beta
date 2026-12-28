@@ -2066,7 +2066,7 @@ fun DesktopRemoteMessageBanner(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                painter = painterResource(Res.drawable.ic_cast),
+                painter = painterResource(Res.drawable.ic_devices),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
             )

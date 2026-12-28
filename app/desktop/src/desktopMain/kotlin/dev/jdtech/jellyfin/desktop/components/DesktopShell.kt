@@ -64,9 +64,9 @@ import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.account_menu_open
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.ic_arrow_left
-import dev.jdtech.jellyfin.desktop.resources.ic_cast
 import dev.jdtech.jellyfin.desktop.resources.ic_chevron_left
 import dev.jdtech.jellyfin.desktop.resources.ic_chevron_right
+import dev.jdtech.jellyfin.desktop.resources.ic_devices
 import dev.jdtech.jellyfin.desktop.resources.ic_download
 import dev.jdtech.jellyfin.desktop.resources.ic_heart
 import dev.jdtech.jellyfin.desktop.resources.ic_home
@@ -483,7 +483,7 @@ fun DesktopShell(
                                 },
                             )
                         DesktopTitleBarActionButton(
-                            iconRes = Res.drawable.ic_cast,
+                            iconRes = Res.drawable.ic_devices,
                             contentDescription = stringResource(Res.string.remote_devices),
                             tooltipText = remoteTooltip,
                             isActive = isRemoteConnected,
