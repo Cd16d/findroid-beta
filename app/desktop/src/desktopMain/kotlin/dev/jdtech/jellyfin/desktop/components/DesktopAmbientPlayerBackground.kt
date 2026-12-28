@@ -3,7 +3,6 @@ package dev.jdtech.jellyfin.desktop.components
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,21 +17,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_DEFAULT_ALPHA
+import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_GRID_HEIGHT
+import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_GRID_WIDTH
+import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_MORPH_TIME_CONSTANT_SECONDS
+import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_PIXEL_COUNT
+import dev.jdtech.jellyfin.core.presentation.components.AMBIENT_SAMPLE_INTERVAL_MS
+import dev.jdtech.jellyfin.core.presentation.components.SharedAmbientCanvasBox
+import dev.jdtech.jellyfin.core.presentation.components.applyAmbientSeparableBlur
+import dev.jdtech.jellyfin.core.presentation.components.computeAmbientBorderAlpha
+import dev.jdtech.jellyfin.core.presentation.components.hasAmbientBlackBars
 import dev.jdtech.jellyfin.core.presentation.theme.SharedFindroidTheme
 import dev.jdtech.jellyfin.player.desktop.DesktopMpvPlayerController
 import kotlin.math.exp
@@ -49,21 +47,14 @@ import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
 
-private const val AMBIENT_GRID_WIDTH = 16
-private const val AMBIENT_GRID_HEIGHT = 9
-private const val AMBIENT_PIXEL_COUNT = AMBIENT_GRID_WIDTH * AMBIENT_GRID_HEIGHT
-private const val AMBIENT_SAMPLE_INTERVAL_MS = 250L
-private const val AMBIENT_MORPH_TIME_CONSTANT_SEC = 1.0f
 private const val AMBIENT_MIN_FRAME_INTERVAL_NANOS = 33_000_000L
 
 /**
  * Maps a linear side-panel transition progress (`0f` fullscreen .. `1f` shrunk) to a smooth
  * black-border strength matching Android's `computeAmbientBorderAlpha`.
  */
-fun computeDesktopAmbientBorderAlpha(panelProgress: Float): Float {
-    val p = panelProgress.coerceIn(0f, 1f)
-    return 1f - (1f - p) * (1f - p)
-}
+fun computeDesktopAmbientBorderAlpha(panelProgress: Float): Float =
+    computeAmbientBorderAlpha(panelProgress)
 
 /**
  * Returns `true` when ambient glow regions are visible around the video surface (letterbox /
@@ -76,21 +67,15 @@ fun hasDesktopAmbientBlackBars(
     isFitMode: Boolean,
     isShrunkOrAnimating: Boolean,
     toleranceDp: Float = 1f,
-): Boolean {
-    if (isShrunkOrAnimating) return true
-    if (!isFitMode || videoAspectRatio <= 0f || containerWidthDp <= 0f || containerHeightDp <= 0f) {
-        return false
-    }
-    val containerRatio = containerWidthDp / containerHeightDp
-    val (fittedWidth, fittedHeight) =
-        if (containerRatio > videoAspectRatio) {
-            (containerHeightDp * videoAspectRatio) to containerHeightDp
-        } else {
-            containerWidthDp to (containerWidthDp / videoAspectRatio)
-        }
-    return fittedWidth < containerWidthDp - toleranceDp ||
-        fittedHeight < containerHeightDp - toleranceDp
-}
+): Boolean =
+    hasAmbientBlackBars(
+        containerWidthDp = containerWidthDp,
+        containerHeightDp = containerHeightDp,
+        videoAspectRatio = videoAspectRatio,
+        isFitMode = isFitMode,
+        isShrunkOrAnimating = isShrunkOrAnimating,
+        toleranceDp = toleranceDp,
+    )
 
 /**
  * Downsamples a live `libmpv` BGRA software frame into a packed `0xFFRRGGBB` grid array (`gridW *
@@ -157,56 +142,9 @@ fun sampleBgraFrameToGrid(
     return true
 }
 
-/** Two-pass separable box blur matching Android's `applyFastSeparableBlur`. */
-private fun applySeparableBoxBlur(
-    src: IntArray,
-    dst: IntArray,
-    temp: IntArray,
-) {
-    var input = src
-    repeat(2) { pass ->
-        for (y in 0 until AMBIENT_GRID_HEIGHT) {
-            val rowOffset = y * AMBIENT_GRID_WIDTH
-            for (x in 0 until AMBIENT_GRID_WIDTH) {
-                val x0 = (x - 1).coerceAtLeast(0)
-                val x2 = (x + 1).coerceAtMost(AMBIENT_GRID_WIDTH - 1)
-                val c0 = input[rowOffset + x0]
-                val c1 = input[rowOffset + x]
-                val c2 = input[rowOffset + x2]
-                val r =
-                    (((c0 ushr 16) and 0xFF) + ((c1 ushr 16) and 0xFF) + ((c2 ushr 16) and 0xFF)) /
-                        3
-                val g =
-                    (((c0 ushr 8) and 0xFF) + ((c1 ushr 8) and 0xFF) + ((c2 ushr 8) and 0xFF)) / 3
-                val b = ((c0 and 0xFF) + (c1 and 0xFF) + (c2 and 0xFF)) / 3
-                temp[rowOffset + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-            }
-        }
-        for (x in 0 until AMBIENT_GRID_WIDTH) {
-            for (y in 0 until AMBIENT_GRID_HEIGHT) {
-                val y0 = (y - 1).coerceAtLeast(0)
-                val y2 = (y + 1).coerceAtMost(AMBIENT_GRID_HEIGHT - 1)
-                val c0 = temp[y0 * AMBIENT_GRID_WIDTH + x]
-                val c1 = temp[y * AMBIENT_GRID_WIDTH + x]
-                val c2 = temp[y2 * AMBIENT_GRID_WIDTH + x]
-                val r =
-                    (((c0 ushr 16) and 0xFF) + ((c1 ushr 16) and 0xFF) + ((c2 ushr 16) and 0xFF)) /
-                        3
-                val g =
-                    (((c0 ushr 8) and 0xFF) + ((c1 ushr 8) and 0xFF) + ((c2 ushr 8) and 0xFF)) / 3
-                val b = ((c0 and 0xFF) + (c1 and 0xFF) + (c2 and 0xFF)) / 3
-                dst[y * AMBIENT_GRID_WIDTH + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-            }
-        }
-        if (pass == 0) {
-            input = dst
-        }
-    }
-}
-
 /**
  * Live Desktop Ambient Mode background sampling `libmpv` video frames into a `16x9` blurred color
- * grid, smoothly morphing at 60fps, and rendering Android's 9-slice edge extrusion.
+ * grid, smoothly morphing, and delegating rendering to the shared KMP [SharedAmbientCanvasBox].
  */
 @Composable
 fun DesktopAmbientPlayerBackground(
@@ -216,7 +154,7 @@ fun DesktopAmbientPlayerBackground(
     blackBorderAlpha: Float,
     videoMargin: Dp,
     modifier: Modifier = Modifier,
-    ambientAlpha: Float = 0.72f,
+    ambientAlpha: Float = AMBIENT_DEFAULT_ALPHA,
 ) {
     val enabledAlpha by
         animateFloatAsState(
@@ -279,7 +217,12 @@ fun DesktopAmbientPlayerBackground(
                                 dstRgbOut = rawGrid,
                             )
                         if (sampled) {
-                            applySeparableBoxBlur(rawGrid, blurredGrid, tempGrid)
+                            applyAmbientSeparableBlur(
+                                src = rawGrid,
+                                dst = blurredGrid,
+                                temp = tempGrid,
+                                passes = 1,
+                            )
                         }
                         sampled
                     }
@@ -344,7 +287,7 @@ fun DesktopAmbientPlayerBackground(
                 }
                 lastFrameNanos = nowNanos
                 val dtSec = (dtNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
-                val alphaFactor = 1f - exp(-dtSec / AMBIENT_MORPH_TIME_CONSTANT_SEC)
+                val alphaFactor = 1f - exp(-dtSec / AMBIENT_MORPH_TIME_CONSTANT_SECONDS)
 
                 var changed = false
                 for (i in 0 until AMBIENT_PIXEL_COUNT) {
@@ -384,206 +327,58 @@ fun DesktopAmbientPlayerBackground(
         }
     }
 
-    DesktopAmbientCanvasBox(
+    SharedAmbientCanvasBox(
         bitmap = if (hasFirstFrame) displayBitmap else null,
         enabledAlpha = enabledAlpha,
         frameRevision = frameRevision,
         blackBorderAlpha = currentBlackBorderAlpha,
         videoMargin = videoMargin,
         modifier = modifier,
+        applyPlatformBlur = true,
     )
 }
 
 @Composable
-private fun DesktopAmbientCanvasBox(
-    bitmap: ImageBitmap?,
-    enabledAlpha: Float,
-    frameRevision: Long,
-    blackBorderAlpha: Float,
-    videoMargin: Dp,
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier = modifier) {
-        if (bitmap != null) {
-            Canvas(
-                modifier =
-                    Modifier.matchParentSize()
-                        .alpha(enabledAlpha)
-                        .blur(24.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
-            ) {
-                val rev = frameRevision
-                if (rev >= 0L) {
-                    drawDesktopAmbientNineSlice(
-                        image = bitmap,
-                        videoMarginPx = videoMargin.toPx(),
-                        blackBorderAlpha = blackBorderAlpha,
-                    )
-                }
-            }
+private fun rememberDesktopAmbientPreviewBitmap() = remember {
+    val bytes = ByteArray(AMBIENT_PIXEL_COUNT * 4)
+    for (y in 0 until AMBIENT_GRID_HEIGHT) {
+        for (x in 0 until AMBIENT_GRID_WIDTH) {
+            val i = (y * AMBIENT_GRID_WIDTH + x) * 4
+            bytes[i] = (40 + x * 12).coerceIn(0, 255).toByte()
+            bytes[i + 1] = (80 + y * 15).coerceIn(0, 255).toByte()
+            bytes[i + 2] = (180 - x * 6).coerceIn(0, 255).toByte()
+            bytes[i + 3] = 0xFF.toByte()
         }
     }
+    val info =
+        ImageInfo(
+            AMBIENT_GRID_WIDTH,
+            AMBIENT_GRID_HEIGHT,
+            ColorType.RGBA_8888,
+            ColorAlphaType.OPAQUE,
+        )
+    SkiaBitmap()
+        .apply {
+            allocPixels(info)
+            installPixels(info, bytes, AMBIENT_GRID_WIDTH * 4)
+            notifyPixelsChanged()
+        }
+        .asComposeImageBitmap()
 }
 
-/** 9-slice edge extrusion matching Android's `drawAmbientCanvasContent`. */
-private fun DrawScope.drawDesktopAmbientNineSlice(
-    image: ImageBitmap,
-    videoMarginPx: Float,
-    blackBorderAlpha: Float,
-) {
-    val dstW = size.width.roundToInt().coerceAtLeast(1)
-    val dstH = size.height.roundToInt().coerceAtLeast(1)
-    val mX = videoMarginPx.roundToInt().coerceIn(0, dstW / 2)
-    val mY = videoMarginPx.roundToInt().coerceIn(0, dstH / 2)
-    val innerW = (dstW - mX * 2).coerceAtLeast(1)
-    val innerH = (dstH - mY * 2).coerceAtLeast(1)
-    val srcW = image.width
-    val srcH = image.height
-
-    val rightEdgeX = mX + innerW
-    val rightMarginW = (dstW - rightEdgeX).coerceAtLeast(0)
-    val bottomEdgeY = mY + innerH
-    val bottomMarginH = (dstH - bottomEdgeY).coerceAtLeast(0)
-
-    // 1. Center video projection
-    drawImage(
-        image = image,
-        srcOffset = IntOffset.Zero,
-        srcSize = IntSize(srcW, srcH),
-        dstOffset = IntOffset(mX, mY),
-        dstSize = IntSize(innerW, innerH),
-        filterQuality = FilterQuality.High,
-    )
-
-    // 2. Top edge
-    if (mY > 0) {
-        drawImage(
-            image = image,
-            srcOffset = IntOffset(0, 0),
-            srcSize = IntSize(srcW, 1),
-            dstOffset = IntOffset(mX, 0),
-            dstSize = IntSize(innerW, mY),
-            filterQuality = FilterQuality.High,
-        )
-    }
-    // 3. Bottom edge
-    if (bottomMarginH > 0) {
-        drawImage(
-            image = image,
-            srcOffset = IntOffset(0, srcH - 1),
-            srcSize = IntSize(srcW, 1),
-            dstOffset = IntOffset(mX, bottomEdgeY),
-            dstSize = IntSize(innerW, bottomMarginH),
-            filterQuality = FilterQuality.High,
-        )
-    }
-    // 4. Left edge
-    if (mX > 0) {
-        drawImage(
-            image = image,
-            srcOffset = IntOffset(0, 0),
-            srcSize = IntSize(1, srcH),
-            dstOffset = IntOffset(0, mY),
-            dstSize = IntSize(mX, innerH),
-            filterQuality = FilterQuality.High,
-        )
-    }
-    // 5. Right edge
-    if (rightMarginW > 0) {
-        drawImage(
-            image = image,
-            srcOffset = IntOffset(srcW - 1, 0),
-            srcSize = IntSize(1, srcH),
-            dstOffset = IntOffset(rightEdgeX, mY),
-            dstSize = IntSize(rightMarginW, innerH),
-            filterQuality = FilterQuality.High,
-        )
-    }
-    // 6-9. Corners
-    if (mX > 0 && mY > 0) {
-        drawImage(image, IntOffset(0, 0), IntSize(1, 1), IntOffset(0, 0), IntSize(mX, mY))
-    }
-    if (rightMarginW > 0 && mY > 0) {
-        drawImage(
-            image,
-            IntOffset(srcW - 1, 0),
-            IntSize(1, 1),
-            IntOffset(rightEdgeX, 0),
-            IntSize(rightMarginW, mY),
-        )
-    }
-    if (mX > 0 && bottomMarginH > 0) {
-        drawImage(
-            image,
-            IntOffset(0, srcH - 1),
-            IntSize(1, 1),
-            IntOffset(0, bottomEdgeY),
-            IntSize(mX, bottomMarginH),
-        )
-    }
-    if (rightMarginW > 0 && bottomMarginH > 0) {
-        drawImage(
-            image,
-            IntOffset(srcW - 1, srcH - 1),
-            IntSize(1, 1),
-            IntOffset(rightEdgeX, bottomEdgeY),
-            IntSize(rightMarginW, bottomMarginH),
-        )
-    }
-
-    // Linear 4-edge fade matching Android's drawAmbientCanvasContent
-    val borderAlpha = blackBorderAlpha.coerceIn(0f, 1f)
-    if (borderAlpha > 0.001f) {
-        val borderColor = Color.Black.copy(alpha = borderAlpha)
-        if (mY > 0) {
-            val marginYF = mY.toFloat()
-            drawRect(
-                brush =
-                    Brush.verticalGradient(
-                        colors = listOf(borderColor, Color.Transparent),
-                        startY = 0f,
-                        endY = marginYF,
-                    ),
-                topLeft = Offset.Zero,
-                size = Size(size.width, marginYF),
-            )
-        }
-        if (bottomMarginH > 0) {
-            val bottomYF = bottomEdgeY.toFloat()
-            drawRect(
-                brush =
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, borderColor),
-                        startY = bottomYF,
-                        endY = size.height,
-                    ),
-                topLeft = Offset(0f, bottomYF),
-                size = Size(size.width, (size.height - bottomYF).coerceAtLeast(0f)),
-            )
-        }
-        if (mX > 0) {
-            val marginXF = mX.toFloat()
-            drawRect(
-                brush =
-                    Brush.horizontalGradient(
-                        colors = listOf(borderColor, Color.Transparent),
-                        startX = 0f,
-                        endX = marginXF,
-                    ),
-                topLeft = Offset.Zero,
-                size = Size(marginXF, size.height),
-            )
-        }
-        if (rightMarginW > 0) {
-            val rightXF = rightEdgeX.toFloat()
-            drawRect(
-                brush =
-                    Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, borderColor),
-                        startX = rightXF,
-                        endX = size.width,
-                    ),
-                topLeft = Offset(rightXF, 0f),
-                size = Size((size.width - rightXF).coerceAtLeast(0f), size.height),
+@Preview
+@Composable
+private fun DesktopAmbientPlayerBackgroundFullscreenPreview() {
+    val sampleBitmap = rememberDesktopAmbientPreviewBitmap()
+    SharedFindroidTheme(darkTheme = true) {
+        Box(modifier = Modifier.size(640.dp, 360.dp).background(Color.Black)) {
+            SharedAmbientCanvasBox(
+                bitmap = sampleBitmap,
+                enabledAlpha = AMBIENT_DEFAULT_ALPHA,
+                frameRevision = 1L,
+                blackBorderAlpha = 0f,
+                videoMargin = 0.dp,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -591,40 +386,15 @@ private fun DrawScope.drawDesktopAmbientNineSlice(
 
 @Preview
 @Composable
-private fun DesktopAmbientPlayerBackgroundPreview() {
-    val sampleBitmap = remember {
-        val bytes = ByteArray(AMBIENT_PIXEL_COUNT * 4)
-        for (y in 0 until AMBIENT_GRID_HEIGHT) {
-            for (x in 0 until AMBIENT_GRID_WIDTH) {
-                val i = (y * AMBIENT_GRID_WIDTH + x) * 4
-                bytes[i] = (40 + x * 12).coerceIn(0, 255).toByte()
-                bytes[i + 1] = (80 + y * 15).coerceIn(0, 255).toByte()
-                bytes[i + 2] = (180 - x * 6).coerceIn(0, 255).toByte()
-                bytes[i + 3] = 0xFF.toByte()
-            }
-        }
-        val info =
-            ImageInfo(
-                AMBIENT_GRID_WIDTH,
-                AMBIENT_GRID_HEIGHT,
-                ColorType.RGBA_8888,
-                ColorAlphaType.OPAQUE,
-            )
-        SkiaBitmap()
-            .apply {
-                allocPixels(info)
-                installPixels(info, bytes, AMBIENT_GRID_WIDTH * 4)
-                notifyPixelsChanged()
-            }
-            .asComposeImageBitmap()
-    }
+private fun DesktopAmbientPlayerBackgroundShrunkPreview() {
+    val sampleBitmap = rememberDesktopAmbientPreviewBitmap()
     SharedFindroidTheme(darkTheme = true) {
         Box(modifier = Modifier.size(640.dp, 360.dp).background(Color.Black)) {
-            DesktopAmbientCanvasBox(
+            SharedAmbientCanvasBox(
                 bitmap = sampleBitmap,
-                enabledAlpha = 0.72f,
+                enabledAlpha = AMBIENT_DEFAULT_ALPHA,
                 frameRevision = 1L,
-                blackBorderAlpha = 0.8f,
+                blackBorderAlpha = 1f,
                 videoMargin = 64.dp,
                 modifier = Modifier.fillMaxSize(),
             )

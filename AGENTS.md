@@ -32,6 +32,9 @@ Findroid is organized as a modular Android project:
    - Ensure coroutines, Flow, and Hilt dependency injection patterns are followed correctly.
    - **Mandatory Compose Previews**: Always provide `@Preview` functions whenever creating or refactoring UI components, sheets, cards, dialogs, or screens to ensure visual testability, design fidelity, and rapid inspection in Android Studio.
 5. Modify the app's Room database schema (`ServerDatabase.kt` in `:data`) thoughtfully when a feature genuinely benefits from relational persistence and single-source-of-truth integrity (rather than duplicating entity metadata into SharedPreferences/JSON). Whenever updating the schema, always configure proper Room migrations or auto-migrations (`@ColumnInfo(defaultValue = ...)` + `AutoMigration` or explicit `Migration`) and verify exported schema JSON files.
+6. **Cross-Platform Parity (Android, Desktop & Future Platforms)**:
+   - Any change made to one platform target—especially visual/UI adjustments, rendering behavior, animations, layout refinements, or user-facing features—MUST be mirrored across all other supported targets (e.g., changes on Android `:app:phone`/`:app:tv` must be reflected on Desktop `:app:desktop`, and vice versa, as well as any future KMP targets).
+   - Whenever possible, extract shared UI components, rendering logic, and math into common KMP modules (such as `:core:ui` `commonMain`) so all platforms remain visually and behaviorally identical from a single source of truth.
 
 ## AI-only guidelines
 

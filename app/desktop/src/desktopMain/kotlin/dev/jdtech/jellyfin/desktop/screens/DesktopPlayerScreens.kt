@@ -1609,7 +1609,6 @@ fun DesktopInWindowPlayerScreen(
                         enabled = isAmbientActive,
                         blackBorderAlpha = computeDesktopAmbientBorderAlpha(panelProgress),
                         videoMargin = ambientVideoMargin,
-                        ambientAlpha = 0.72f,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
