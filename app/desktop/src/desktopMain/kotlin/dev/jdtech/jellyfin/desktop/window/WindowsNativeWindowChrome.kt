@@ -62,9 +62,9 @@ private const val SWP_FRAMECHANGED = 0x0020
 // Monitor lookup flag
 private const val MONITOR_DEFAULTTONEAREST = 2
 
-// Minimum logical window dimensions (matches DesktopWindowChrome.kt)
-private const val MIN_LOGICAL_WIDTH = 960
-private const val MIN_LOGICAL_HEIGHT = 600
+// Minimum logical window dimensions (matches DesktopWindowChrome.kt; enables half-screen snap)
+private const val MIN_LOGICAL_WIDTH = 640
+private const val MIN_LOGICAL_HEIGHT = 480
 
 private interface User32Ext : StdCallLibrary {
     fun interface WndProcCallback : StdCallLibrary.StdCallCallback {

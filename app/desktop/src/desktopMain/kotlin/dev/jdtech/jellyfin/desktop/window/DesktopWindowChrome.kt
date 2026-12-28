@@ -45,8 +45,8 @@ import kotlin.math.roundToInt
 private const val WINDOW_LOG_TAG = "DesktopWindow"
 private const val DEFAULT_FLOATING_WIDTH = 1360
 private const val DEFAULT_FLOATING_HEIGHT = 840
-private const val MIN_WINDOW_WIDTH = 960
-private const val MIN_WINDOW_HEIGHT = 600
+private const val MIN_WINDOW_WIDTH = 640
+private const val MIN_WINDOW_HEIGHT = 480
 
 // Windows 11 DWM attributes & values
 private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20

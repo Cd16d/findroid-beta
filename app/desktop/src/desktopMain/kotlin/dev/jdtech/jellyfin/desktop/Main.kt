@@ -1017,7 +1017,7 @@ private fun ApplicationScope.DesktopRoot() {
             }
 
             DisposableEffect(window, windowController) {
-                window.minimumSize = Dimension(960, 600)
+                window.minimumSize = Dimension(640, 480)
                 if (window.isDisplayable) {
                     WindowsNativeWindowChrome.install(window) { windowController.isFullscreen }
                 }
