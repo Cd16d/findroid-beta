@@ -27,8 +27,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -44,9 +44,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.ui.tooling.preview.Preview
+import org.jetbrains.skia.Bitmap as SkiaBitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
-import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.ImageInfo
 
 private const val AMBIENT_GRID_WIDTH = 16
@@ -54,7 +54,7 @@ private const val AMBIENT_GRID_HEIGHT = 9
 private const val AMBIENT_PIXEL_COUNT = AMBIENT_GRID_WIDTH * AMBIENT_GRID_HEIGHT
 private const val AMBIENT_SAMPLE_INTERVAL_MS = 250L
 private const val AMBIENT_MORPH_TIME_CONSTANT_SEC = 1.0f
-private const val AMBIENT_MIN_FRAME_INTERVAL_NANOS = 16_000_000L
+private const val AMBIENT_MIN_FRAME_INTERVAL_NANOS = 33_000_000L
 
 /**
  * Maps a linear side-panel transition progress (`0f` fullscreen .. `1f` shrunk) to a smooth
@@ -233,6 +233,16 @@ fun DesktopAmbientPlayerBackground(
     val blurredGrid = remember { IntArray(AMBIENT_PIXEL_COUNT) }
     val tempGrid = remember { IntArray(AMBIENT_PIXEL_COUNT) }
     val rgbaBytes = remember { ByteArray(AMBIENT_PIXEL_COUNT * 4) }
+    val ambientImageInfo = remember {
+        ImageInfo(
+            AMBIENT_GRID_WIDTH,
+            AMBIENT_GRID_HEIGHT,
+            ColorType.RGBA_8888,
+            ColorAlphaType.OPAQUE,
+        )
+    }
+    val skiaBitmap = remember { SkiaBitmap().apply { allocPixels(ambientImageInfo) } }
+    val displayBitmap = remember(skiaBitmap) { skiaBitmap.asComposeImageBitmap() }
 
     val targetR = remember { FloatArray(AMBIENT_PIXEL_COUNT) }
     val targetG = remember { FloatArray(AMBIENT_PIXEL_COUNT) }
@@ -244,7 +254,6 @@ fun DesktopAmbientPlayerBackground(
 
     var hasFirstFrame by remember { mutableStateOf(false) }
     var lastSampledFrameId by remember { mutableLongStateOf(-1L) }
-    var displayBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var frameRevision by remember { mutableLongStateOf(0L) }
     val morphWake = remember { Channel<Unit>(Channel.CONFLATED) }
 
@@ -293,18 +302,12 @@ fun DesktopAmbientPlayerBackground(
                             rgbaBytes[i * 4 + 2] = b.roundToInt().toByte()
                             rgbaBytes[i * 4 + 3] = 0xFF.toByte()
                         }
-                        displayBitmap =
-                            SkiaImage.makeRaster(
-                                    ImageInfo(
-                                        AMBIENT_GRID_WIDTH,
-                                        AMBIENT_GRID_HEIGHT,
-                                        ColorType.RGBA_8888,
-                                        ColorAlphaType.OPAQUE,
-                                    ),
-                                    rgbaBytes,
-                                    AMBIENT_GRID_WIDTH * 4,
-                                )
-                                .use { it.toComposeImageBitmap() }
+                        skiaBitmap.installPixels(
+                            ambientImageInfo,
+                            rgbaBytes,
+                            AMBIENT_GRID_WIDTH * 4,
+                        )
+                        skiaBitmap.notifyPixelsChanged()
                         hasFirstFrame = true
                         frameRevision++
                     } else {
@@ -365,18 +368,12 @@ fun DesktopAmbientPlayerBackground(
                 }
                 if (changed) {
                     stillMorphing = true
-                    displayBitmap =
-                        SkiaImage.makeRaster(
-                                ImageInfo(
-                                    AMBIENT_GRID_WIDTH,
-                                    AMBIENT_GRID_HEIGHT,
-                                    ColorType.RGBA_8888,
-                                    ColorAlphaType.OPAQUE,
-                                ),
-                                rgbaBytes,
-                                AMBIENT_GRID_WIDTH * 4,
-                            )
-                            .use { it.toComposeImageBitmap() }
+                    skiaBitmap.installPixels(
+                        ambientImageInfo,
+                        rgbaBytes,
+                        AMBIENT_GRID_WIDTH * 4,
+                    )
+                    skiaBitmap.notifyPixelsChanged()
                     frameRevision++
                 }
             }
@@ -388,7 +385,7 @@ fun DesktopAmbientPlayerBackground(
     }
 
     DesktopAmbientCanvasBox(
-        bitmap = displayBitmap,
+        bitmap = if (hasFirstFrame) displayBitmap else null,
         enabledAlpha = enabledAlpha,
         frameRevision = frameRevision,
         blackBorderAlpha = currentBlackBorderAlpha,
@@ -412,7 +409,7 @@ private fun DesktopAmbientCanvasBox(
                 modifier =
                     Modifier.matchParentSize()
                         .alpha(enabledAlpha)
-                        .blur(64.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+                        .blur(24.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
             ) {
                 val rev = frameRevision
                 if (rev >= 0L) {
@@ -454,7 +451,7 @@ private fun DrawScope.drawDesktopAmbientNineSlice(
         srcSize = IntSize(srcW, srcH),
         dstOffset = IntOffset(mX, mY),
         dstSize = IntSize(innerW, innerH),
-        filterQuality = FilterQuality.Medium,
+        filterQuality = FilterQuality.High,
     )
 
     // 2. Top edge
@@ -465,7 +462,7 @@ private fun DrawScope.drawDesktopAmbientNineSlice(
             srcSize = IntSize(srcW, 1),
             dstOffset = IntOffset(mX, 0),
             dstSize = IntSize(innerW, mY),
-            filterQuality = FilterQuality.Medium,
+            filterQuality = FilterQuality.High,
         )
     }
     // 3. Bottom edge
@@ -476,7 +473,7 @@ private fun DrawScope.drawDesktopAmbientNineSlice(
             srcSize = IntSize(srcW, 1),
             dstOffset = IntOffset(mX, bottomEdgeY),
             dstSize = IntSize(innerW, bottomMarginH),
-            filterQuality = FilterQuality.Medium,
+            filterQuality = FilterQuality.High,
         )
     }
     // 4. Left edge
@@ -487,7 +484,7 @@ private fun DrawScope.drawDesktopAmbientNineSlice(
             srcSize = IntSize(1, srcH),
             dstOffset = IntOffset(0, mY),
             dstSize = IntSize(mX, innerH),
-            filterQuality = FilterQuality.Medium,
+            filterQuality = FilterQuality.High,
         )
     }
     // 5. Right edge
@@ -498,7 +495,7 @@ private fun DrawScope.drawDesktopAmbientNineSlice(
             srcSize = IntSize(1, srcH),
             dstOffset = IntOffset(rightEdgeX, mY),
             dstSize = IntSize(rightMarginW, innerH),
-            filterQuality = FilterQuality.Medium,
+            filterQuality = FilterQuality.High,
         )
     }
     // 6-9. Corners
