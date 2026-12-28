@@ -146,11 +146,6 @@ class DesktopMpvPlayerController(
 
     init {
         if (isSystemVolumeSynced) {
-            systemVolumeController.read()?.let { snapshot ->
-                _state.update {
-                    it.copy(volume = snapshot.volumePercent, isMuted = snapshot.isMuted)
-                }
-            }
             startSystemVolumeSync()
         }
     }

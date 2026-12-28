@@ -74,7 +74,6 @@ import dev.jdtech.jellyfin.desktop.remote.DesktopRemotePlaybackTarget
 import dev.jdtech.jellyfin.desktop.resources.Res
 import dev.jdtech.jellyfin.desktop.resources.app_name
 import dev.jdtech.jellyfin.desktop.resources.chapter_fallback
-import dev.jdtech.jellyfin.desktop.resources.ic_launcher
 import dev.jdtech.jellyfin.desktop.resources.syncplay_active_summary
 import dev.jdtech.jellyfin.desktop.resources.syncplay_group_left
 import dev.jdtech.jellyfin.desktop.resources.syncplay_group_not_found
@@ -186,7 +185,6 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.SendCommandType
 import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
@@ -867,7 +865,6 @@ private fun ApplicationScope.DesktopRoot() {
             // edge resize cursors are disabled via undecoratedResizerThickness = 0.dp.
             resizable = true,
             title = stringResource(Res.string.app_name),
-            icon = painterResource(Res.drawable.ic_launcher),
             onPreviewKeyEvent = { event ->
                 if (event.type != KeyEventType.KeyDown) return@Window false
 
@@ -1001,8 +998,13 @@ private fun ApplicationScope.DesktopRoot() {
             }
 
             LaunchedEffect(window) {
-                runCatching { Res.readBytes("drawable/ic_launcher.png") }
-                    .onSuccess { applyDesktopWindowIcon(window, it) }
+                runCatching {
+                    val bytes =
+                        withContext(Dispatchers.IO) {
+                            Res.readBytes("drawable/ic_launcher.png")
+                        }
+                    withContext(Dispatchers.IO) { applyDesktopWindowIcon(window, bytes) }
+                }
                     .onFailure { Logger.w(MAIN_LOG_TAG, "Failed to load launcher icon bytes", it) }
             }
 

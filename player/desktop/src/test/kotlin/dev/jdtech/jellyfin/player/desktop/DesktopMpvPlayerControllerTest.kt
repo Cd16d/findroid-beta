@@ -289,8 +289,14 @@ class DesktopMpvPlayerControllerTest {
         try {
             assertTrue(controller.isSystemVolumeSynced)
             assertEquals(100, controller.maxVolumePercent)
-            assertEquals(42, controller.state.value.volume)
-            assertTrue(controller.state.value.isMuted)
+            runBlocking {
+                val hydrated =
+                    withTimeout(2_000L) {
+                        controller.state.first { it.volume == 42 && it.isMuted }
+                    }
+                assertEquals(42, hydrated.volume)
+                assertTrue(hydrated.isMuted)
+            }
         } finally {
             controller.release()
         }
@@ -306,6 +312,11 @@ class DesktopMpvPlayerControllerTest {
                 systemVolumeController = fake,
             )
         try {
+            runBlocking {
+                withTimeout(2_000L) {
+                    controller.state.first { it.volume == 30 && it.isMuted }
+                }
+            }
             controller.setVolume(135)
             assertEquals(100, controller.state.value.volume)
             assertFalse(controller.state.value.isMuted)

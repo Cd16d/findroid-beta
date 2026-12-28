@@ -37,13 +37,7 @@ interface SystemVolumeController : AutoCloseable {
                 return NoOpSystemVolumeController
             }
             return try {
-                val controller = WindowsCoreAudioVolumeController()
-                if (controller.isSupported) {
-                    controller
-                } else {
-                    controller.close()
-                    NoOpSystemVolumeController
-                }
+                WindowsCoreAudioVolumeController()
             } catch (t: Throwable) {
                 Logger.w(TAG, "Windows Core Audio volume sync unavailable; falling back to mpv", t)
                 NoOpSystemVolumeController
@@ -85,19 +79,29 @@ private interface Ole32CoreAudio : StdCallLibrary {
  */
 internal class WindowsCoreAudioVolumeController : SystemVolumeController {
     private val closed = AtomicBoolean(false)
+    private val probeFailed = AtomicBoolean(false)
+    private val probeLogged = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "findroid-sysvol").apply { isDaemon = true }
     }
 
     // All COM state is confined strictly to the executor thread.
     private var comInitialized = false
+    private var ole32Ref: Ole32CoreAudio? = null
     private var enumeratorPtr: Pointer? = null
     private var endpointVolumePtr: Pointer? = null
     private var cachedDeviceId: String? = null
     private var lastDeviceCheckMs = 0L
 
-    private val ole32: Ole32CoreAudio =
-        Native.load("ole32", Ole32CoreAudio::class.java, W32APIOptions.DEFAULT_OPTIONS)
+    private fun ole32(): Ole32CoreAudio {
+        ole32Ref?.let {
+            return it
+        }
+        return Native.load("ole32", Ole32CoreAudio::class.java, W32APIOptions.DEFAULT_OPTIONS)
+            .also {
+                ole32Ref = it
+            }
+    }
 
     private val clsidMMDeviceEnumerator =
         guidMemory(
@@ -140,29 +144,22 @@ internal class WindowsCoreAudioVolumeController : SystemVolumeController {
         )
 
     override val isSupported: Boolean
-
-    init {
-        val probe =
-            try {
-                executor
-                    .submit<SystemVolumeSnapshot?> { readOnThread() }
-                    .get(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            } catch (t: Throwable) {
-                Logger.w(TAG, "Core Audio probe failed", t)
-                null
-            }
-        isSupported = probe != null
-        if (isSupported) {
-            Logger.i(
-                TAG,
-                "Windows Core Audio volume sync active (initial=${probe?.volumePercent}%, muted=${probe?.isMuted})",
-            )
-        }
-    }
+        get() = !probeFailed.get()
 
     override fun read(): SystemVolumeSnapshot? {
         if (closed.get() || !isSupported) return null
-        return runOnComThread(defaultValue = null) { readOnThread() }
+        val snapshot = runOnComThread(defaultValue = null) { readOnThread() }
+        if (snapshot != null && probeLogged.compareAndSet(false, true)) {
+            Logger.i(
+                TAG,
+                "Windows Core Audio volume sync active (initial=${snapshot.volumePercent}%, muted=${snapshot.isMuted})",
+            )
+        } else if (snapshot == null && !probeLogged.get()) {
+            if (probeFailed.compareAndSet(false, true)) {
+                Logger.w(TAG, "Windows Core Audio probe unavailable; falling back to no-op")
+            }
+        }
+        return snapshot
     }
 
     override fun setVolume(volumePercent: Int): Boolean {
@@ -237,7 +234,14 @@ internal class WindowsCoreAudioVolumeController : SystemVolumeController {
 
     private fun ensureComInitialized(): Boolean {
         if (comInitialized) return true
-        val hr = ole32.CoInitializeEx(null, COINIT_MULTITHREADED)
+        val lib =
+            try {
+                ole32()
+            } catch (t: Throwable) {
+                Logger.w(TAG, "Failed to load ole32", t)
+                return false
+            }
+        val hr = lib.CoInitializeEx(null, COINIT_MULTITHREADED)
         // S_OK (0) and S_FALSE (1) both require a matching CoUninitialize on exit.
         if (hr == 0 || hr == 1) {
             comInitialized = true
@@ -254,13 +258,14 @@ internal class WindowsCoreAudioVolumeController : SystemVolumeController {
         if (!ensureComInitialized()) return null
         val outRef = PointerByReference()
         val hr =
-            ole32.CoCreateInstance(
-                clsidMMDeviceEnumerator,
-                null,
-                CLSCTX_ALL,
-                iidIMMDeviceEnumerator,
-                outRef,
-            )
+            ole32()
+                .CoCreateInstance(
+                    clsidMMDeviceEnumerator,
+                    null,
+                    CLSCTX_ALL,
+                    iidIMMDeviceEnumerator,
+                    outRef,
+                )
         val ptr = outRef.value
         if (hr < 0 || ptr == null) {
             Logger.w(
@@ -341,7 +346,7 @@ internal class WindowsCoreAudioVolumeController : SystemVolumeController {
         return try {
             wideStrPtr.getWideString(0L)
         } finally {
-            ole32.CoTaskMemFree(wideStrPtr)
+            ole32().CoTaskMemFree(wideStrPtr)
         }
     }
 
@@ -356,7 +361,7 @@ internal class WindowsCoreAudioVolumeController : SystemVolumeController {
         enumeratorPtr = null
         cachedDeviceId = null
         if (comInitialized) {
-            runCatching { ole32.CoUninitialize() }
+            runCatching { ole32Ref?.CoUninitialize() }
             comInitialized = false
         }
     }
