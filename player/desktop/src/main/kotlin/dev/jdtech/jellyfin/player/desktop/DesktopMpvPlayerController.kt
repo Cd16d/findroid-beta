@@ -76,9 +76,17 @@ class DesktopMpvPlayerController(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val libraryLoader: () -> Result<MpvNativeLibrary> = { MpvNativeLoader.load() },
     private val mpvConfigDir: File? = null,
+    private val systemVolumeController: SystemVolumeController =
+        SystemVolumeController.createDefault(),
 ) : PlayerController {
     private val _state = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    val isSystemVolumeSynced: Boolean
+        get() = systemVolumeController.isSupported
+
+    val maxVolumePercent: Int
+        get() = if (isSystemVolumeSynced) 100 else 150
 
     private val _videoFrame = MutableStateFlow<VideoFrameBuffer?>(null)
     val videoFrame: StateFlow<VideoFrameBuffer?> = _videoFrame.asStateFlow()
@@ -130,7 +138,85 @@ class DesktopMpvPlayerController(
     private var renderLoopJob: Job? = null
     private var eventLoopJob: Job? = null
     private var progressReportJob: Job? = null
+    private var systemVolumeSyncJob: Job? = null
+    private var systemVolumeWriteJob: Job? = null
+    private val pendingSystemVolume = Channel<Int>(Channel.CONFLATED)
+    @Volatile private var lastLocalVolumeWriteMs: Long = 0L
     @Volatile private var lastReportedItemId: String? = null
+
+    init {
+        if (isSystemVolumeSynced) {
+            systemVolumeController.read()?.let { snapshot ->
+                _state.update {
+                    it.copy(volume = snapshot.volumePercent, isMuted = snapshot.isMuted)
+                }
+            }
+            startSystemVolumeSync()
+        }
+    }
+
+    /** Refreshes the player volume state immediately from the OS master output volume. */
+    fun refreshSystemVolume() {
+        if (!isSystemVolumeSynced || released) return
+        scope.launch(Dispatchers.IO) {
+            if (System.currentTimeMillis() - lastLocalVolumeWriteMs < SYSTEM_VOLUME_ECHO_GUARD_MS) {
+                return@launch
+            }
+            val snapshot = systemVolumeController.read() ?: return@launch
+            if (System.currentTimeMillis() - lastLocalVolumeWriteMs < SYSTEM_VOLUME_ECHO_GUARD_MS) {
+                return@launch
+            }
+            applySystemVolumeSnapshot(snapshot)
+        }
+    }
+
+    private fun startSystemVolumeSync() {
+        systemVolumeWriteJob?.cancel()
+        systemVolumeWriteJob =
+            scope.launch(Dispatchers.IO) {
+                for (targetPercent in pendingSystemVolume) {
+                    if (!isActive || released) break
+                    systemVolumeController.setVolume(targetPercent)
+                }
+            }
+
+        systemVolumeSyncJob?.cancel()
+        systemVolumeSyncJob =
+            scope.launch(Dispatchers.IO) {
+                while (isActive && !released) {
+                    if (
+                        System.currentTimeMillis() - lastLocalVolumeWriteMs >=
+                            SYSTEM_VOLUME_ECHO_GUARD_MS
+                    ) {
+                        systemVolumeController.read()?.let { snapshot ->
+                            if (
+                                System.currentTimeMillis() - lastLocalVolumeWriteMs >=
+                                    SYSTEM_VOLUME_ECHO_GUARD_MS
+                            ) {
+                                applySystemVolumeSnapshot(snapshot)
+                            }
+                        }
+                    }
+                    val intervalMs =
+                        if (_state.value.hasActiveMedia) SYSTEM_VOLUME_POLL_ACTIVE_MS
+                        else SYSTEM_VOLUME_POLL_IDLE_MS
+                    delay(intervalMs)
+                }
+            }
+    }
+
+    private fun applySystemVolumeSnapshot(snapshot: SystemVolumeSnapshot) {
+        val current = _state.value
+        if (current.volume != snapshot.volumePercent || current.isMuted != snapshot.isMuted) {
+            _state.update {
+                if (it.volume == snapshot.volumePercent && it.isMuted == snapshot.isMuted) {
+                    it
+                } else {
+                    it.copy(volume = snapshot.volumePercent, isMuted = snapshot.isMuted)
+                }
+            }
+        }
+    }
 
     /**
      * Updates the viewport pixel bounds used to compute the native video aspect-ratio software
@@ -322,8 +408,10 @@ class DesktopMpvPlayerController(
                 "paused-for-cache",
                 MpvNativeLibrary.MPV_FORMAT_FLAG,
             )
-            lib.mpv_observe_property(handle, 6L, "volume", MpvNativeLibrary.MPV_FORMAT_DOUBLE)
-            lib.mpv_observe_property(handle, 7L, "mute", MpvNativeLibrary.MPV_FORMAT_FLAG)
+            if (!isSystemVolumeSynced) {
+                lib.mpv_observe_property(handle, 6L, "volume", MpvNativeLibrary.MPV_FORMAT_DOUBLE)
+                lib.mpv_observe_property(handle, 7L, "mute", MpvNativeLibrary.MPV_FORMAT_FLAG)
+            }
             lib.mpv_observe_property(handle, 8L, "track-list", MpvNativeLibrary.MPV_FORMAT_STRING)
             lib.mpv_observe_property(
                 handle,
@@ -651,6 +739,19 @@ class DesktopMpvPlayerController(
     }
 
     override fun setVolume(volumePercent: Int) {
+        if (isSystemVolumeSynced) {
+            val clamped = volumePercent.coerceIn(0, 100)
+            val shouldUnmute = clamped > 0 && _state.value.isMuted
+            lastLocalVolumeWriteMs = System.currentTimeMillis()
+            _state.update {
+                it.copy(volume = clamped, isMuted = if (shouldUnmute) false else it.isMuted)
+            }
+            pendingSystemVolume.trySend(clamped)
+            if (shouldUnmute) {
+                scope.launch(Dispatchers.IO) { systemVolumeController.setMuted(false) }
+            }
+            return
+        }
         val clamped = volumePercent.coerceIn(0, 150)
         _state.update {
             it.copy(volume = clamped, isMuted = if (clamped == 0) true else it.isMuted)
@@ -659,6 +760,12 @@ class DesktopMpvPlayerController(
     }
 
     override fun setMuted(muted: Boolean) {
+        if (isSystemVolumeSynced) {
+            lastLocalVolumeWriteMs = System.currentTimeMillis()
+            _state.update { it.copy(isMuted = muted) }
+            scope.launch(Dispatchers.IO) { systemVolumeController.setMuted(muted) }
+            return
+        }
         _state.update { it.copy(isMuted = muted) }
         withMpv { lib, handle -> setFlagProperty(lib, handle, "mute", muted) }
     }
@@ -795,7 +902,13 @@ class DesktopMpvPlayerController(
         renderJob?.cancel()
         eventJob?.cancel()
         progressJob?.cancel()
+        systemVolumeSyncJob?.cancel()
+        systemVolumeWriteJob?.cancel()
+        systemVolumeSyncJob = null
+        systemVolumeWriteJob = null
+        pendingSystemVolume.close()
         frameSignal.close()
+        runCatching { systemVolumeController.close() }
         val eventLoopExited =
             if (eventDone != null && Thread.currentThread() !== eventLoopThread) {
                 eventDone.await(EVENT_LOOP_SHUTDOWN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -1078,12 +1191,12 @@ class DesktopMpvPlayerController(
                     _state.update { it.copy(isBuffering = buffering) }
                 }
             "volume" ->
-                if (prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
+                if (!isSystemVolumeSynced && prop.format == MpvNativeLibrary.MPV_FORMAT_DOUBLE) {
                     val vol = ptr.getDouble(0).toInt().coerceIn(0, 150)
                     _state.update { it.copy(volume = vol) }
                 }
             "mute" ->
-                if (prop.format == MpvNativeLibrary.MPV_FORMAT_FLAG) {
+                if (!isSystemVolumeSynced && prop.format == MpvNativeLibrary.MPV_FORMAT_FLAG) {
                     val muted = ptr.getInt(0) != 0
                     _state.update { it.copy(isMuted = muted) }
                 }
@@ -1402,6 +1515,9 @@ class DesktopMpvPlayerController(
         private const val PROGRESS_REPORT_INTERVAL_MS = 10_000L
         private const val TIME_POS_THROTTLE_MS = 250L
         private const val TELEMETRY_THROTTLE_MS = 500L
+        private const val SYSTEM_VOLUME_POLL_ACTIVE_MS = 150L
+        private const val SYSTEM_VOLUME_POLL_IDLE_MS = 500L
+        private const val SYSTEM_VOLUME_ECHO_GUARD_MS = 250L
         private const val EVENT_LOOP_SHUTDOWN_TIMEOUT_MS = 500L
         private const val DEFAULT_HWDEC = "auto-copy"
         private const val DEFAULT_RENDER_WIDTH = 1280

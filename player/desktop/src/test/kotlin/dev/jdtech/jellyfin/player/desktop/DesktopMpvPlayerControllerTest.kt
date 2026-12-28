@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -186,6 +187,7 @@ class DesktopMpvPlayerControllerTest {
             DesktopMpvPlayerController(
                 repository = mockk<JellyfinRepository>(relaxed = true),
                 libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = NoOpSystemVolumeController,
             )
         controller.load(
             MediaPlaybackRequest(
@@ -213,6 +215,7 @@ class DesktopMpvPlayerControllerTest {
             DesktopMpvPlayerController(
                 repository = mockk<JellyfinRepository>(relaxed = true),
                 libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = NoOpSystemVolumeController,
             )
         assertEquals("auto-copy", controller.desiredHwdec)
 
@@ -232,6 +235,7 @@ class DesktopMpvPlayerControllerTest {
             DesktopMpvPlayerController(
                 repository = mockk<JellyfinRepository>(relaxed = true),
                 libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = NoOpSystemVolumeController,
             )
         assertEquals(0L, controller.state.value.subtitleDelayMs)
 
@@ -270,6 +274,151 @@ class DesktopMpvPlayerControllerTest {
             assertEquals(tempDir.absolutePath, opts["config-dir"])
         } finally {
             tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `system volume hydrates initial state and reports synced bounds`() {
+        val fake = FakeSystemVolumeController(initialVolume = 42, initialMuted = true)
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = fake,
+            )
+        try {
+            assertTrue(controller.isSystemVolumeSynced)
+            assertEquals(100, controller.maxVolumePercent)
+            assertEquals(42, controller.state.value.volume)
+            assertTrue(controller.state.value.isMuted)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test
+    fun `setVolume and setMuted forward to system volume and clamp to 0-100`() {
+        val fake = FakeSystemVolumeController(initialVolume = 30, initialMuted = true)
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = fake,
+            )
+        try {
+            controller.setVolume(135)
+            assertEquals(100, controller.state.value.volume)
+            assertFalse(controller.state.value.isMuted)
+            runBlocking {
+                withTimeout(2_000L) {
+                    while (fake.volumePercent != 100 || fake.isMuted) {
+                        kotlinx.coroutines.delay(15L)
+                    }
+                }
+            }
+            assertEquals(100, fake.volumePercent)
+            assertFalse(fake.isMuted)
+
+            controller.setVolume(-10)
+            assertEquals(0, controller.state.value.volume)
+            controller.toggleMute()
+            assertTrue(controller.state.value.isMuted)
+            runBlocking {
+                withTimeout(2_000L) {
+                    while (fake.volumePercent != 0 || !fake.isMuted) {
+                        kotlinx.coroutines.delay(15L)
+                    }
+                }
+            }
+            assertEquals(0, fake.volumePercent)
+            assertTrue(fake.isMuted)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test
+    fun `external system volume changes propagate to player state`() {
+        val fake = FakeSystemVolumeController(initialVolume = 50, initialMuted = false)
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = fake,
+            )
+        try {
+            fake.volumePercent = 77
+            fake.isMuted = true
+            runBlocking {
+                val updated =
+                    withTimeout(2_000L) {
+                        controller.state.first { it.volume == 77 && it.isMuted }
+                    }
+                assertEquals(77, updated.volume)
+                assertTrue(updated.isMuted)
+            }
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test
+    fun `fallback NoOp system volume keeps 150 max volume`() {
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = NoOpSystemVolumeController,
+            )
+        try {
+            assertFalse(controller.isSystemVolumeSynced)
+            assertEquals(150, controller.maxVolumePercent)
+            controller.setVolume(130)
+            assertEquals(130, controller.state.value.volume)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test
+    fun `release closes system volume controller`() {
+        val fake = FakeSystemVolumeController(initialVolume = 60, initialMuted = false)
+        val controller =
+            DesktopMpvPlayerController(
+                repository = mockk<JellyfinRepository>(relaxed = true),
+                libraryLoader = { Result.failure(UnsatisfiedLinkError("missing libmpv")) },
+                systemVolumeController = fake,
+            )
+        assertFalse(fake.closed)
+        controller.release()
+        assertTrue(fake.closed)
+    }
+
+    private class FakeSystemVolumeController(
+        initialVolume: Int,
+        initialMuted: Boolean,
+    ) : SystemVolumeController {
+        @Volatile var volumePercent: Int = initialVolume
+        @Volatile var isMuted: Boolean = initialMuted
+        @Volatile var closed: Boolean = false
+
+        override val isSupported: Boolean = true
+
+        override fun read(): SystemVolumeSnapshot =
+            SystemVolumeSnapshot(volumePercent = volumePercent, isMuted = isMuted)
+
+        override fun setVolume(volumePercent: Int): Boolean {
+            this.volumePercent = volumePercent.coerceIn(0, 100)
+            return true
+        }
+
+        override fun setMuted(muted: Boolean): Boolean {
+            this.isMuted = muted
+            return true
+        }
+
+        override fun close() {
+            closed = true
         }
     }
 

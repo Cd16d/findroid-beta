@@ -635,6 +635,8 @@ fun DesktopInWindowPlayerScreen(
     val hasWindowControls =
         onMinimizeWindow != null && onToggleMaximizeWindow != null && onCloseWindow != null
     val state by controller.state.collectAsState()
+    val maxVolumePercent = controller.maxVolumePercent
+    LaunchedEffect(controller) { controller.refreshSystemVolume() }
     val focusRequester = remember { FocusRequester() }
     var showHud by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
@@ -1051,7 +1053,7 @@ fun DesktopInWindowPlayerScreen(
                     val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                     if (deltaY != 0f) {
                         val step = if (deltaY < 0f) 5 else -5
-                        val nextVol = (currentState.volume + step).coerceIn(0, 150)
+                        val nextVol = (currentState.volume + step).coerceIn(0, maxVolumePercent)
                         controller.setVolume(nextVol)
                         if (nextVol > 0 && currentState.isMuted) {
                             controller.setMuted(false)
@@ -1108,7 +1110,7 @@ fun DesktopInWindowPlayerScreen(
                             true
                         }
                         Key.DirectionUp -> {
-                            val nextVol = (state.volume + 5).coerceIn(0, 150)
+                            val nextVol = (state.volume + 5).coerceIn(0, maxVolumePercent)
                             controller.setVolume(nextVol)
                             if (state.isMuted) controller.setMuted(false)
                             feedbackScope.launch {
@@ -1119,7 +1121,7 @@ fun DesktopInWindowPlayerScreen(
                             true
                         }
                         Key.DirectionDown -> {
-                            val nextVol = (state.volume - 5).coerceIn(0, 150)
+                            val nextVol = (state.volume - 5).coerceIn(0, maxVolumePercent)
                             controller.setVolume(nextVol)
                             feedbackScope.launch {
                                 showShortcutFeedback(
@@ -1747,7 +1749,7 @@ fun DesktopInWindowPlayerScreen(
                                                     val nextVol =
                                                         (currentState.volume + delta).coerceIn(
                                                             0,
-                                                            150,
+                                                            maxVolumePercent,
                                                         )
                                                     controller.setVolume(nextVol)
                                                     if (nextVol > 0 && currentState.isMuted) {
@@ -2029,13 +2031,14 @@ fun DesktopInWindowPlayerScreen(
                         }
                     },
                     onVolumeChange = { ratio ->
-                        val volPercent = (ratio * 100f).roundToInt().coerceIn(0, 150)
+                        val volPercent = (ratio * 100f).roundToInt().coerceIn(0, maxVolumePercent)
                         controller.setVolume(volPercent)
                         if (volPercent > 0 && state.isMuted) {
                             controller.setMuted(false)
                         }
                         lastInteraction++
                     },
+                    maxVolume = maxVolumePercent / 100f,
                     onToggleMute = {
                         controller.toggleMute()
                         lastInteraction++
@@ -2472,6 +2475,7 @@ private fun DesktopPlayerHudContent(
     onHoverChanged: (Boolean, Long, Float) -> Unit = { _, _, _ -> },
     onVolumeChange: (Float) -> Unit,
     onToggleMute: () -> Unit,
+    maxVolume: Float = 1f,
     onToggleFullscreen: () -> Unit,
     onEnterPip: () -> Unit,
     onTogglePopup: (DesktopPlayerPopupType) -> Unit,
@@ -2624,7 +2628,7 @@ private fun DesktopPlayerHudContent(
                         DesktopVolumeSlider(
                             volume = if (state.isMuted) 0f else state.volume / 100f,
                             onValueChange = onVolumeChange,
-                            maxVolume = 1.5f,
+                            maxVolume = maxVolume,
                             isMuted = state.isMuted,
                             inactiveTrackColor =
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
